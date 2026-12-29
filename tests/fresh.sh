@@ -7,6 +7,7 @@ sudo apt-get -qq update
 sudo apt-get -qq -y --no-install-recommends install qemu-system-x86 qemu-utils cloud-image-utils ubuntu-keyring acl
 base=https://cloud-images.ubuntu.com/releases/noble/release
 img=ubuntu-24.04-server-cloudimg-amd64.img
+src=$PWD
 cd "$(mktemp -d)"
 for file in SHA256SUMS SHA256SUMS.gpg "$img"; do
     curl -fLsS --retry 4 -O "$base/$file"
@@ -14,6 +15,9 @@ done
 gpgv --keyring /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg SHA256SUMS.gpg SHA256SUMS
 grep -F "$img" SHA256SUMS | sha256sum -c --ignore-missing -
 qemu-img resize "$img" 18G
+# The second virtual drive is an ordinary scratch file in this temporary folder.
+truncate -s 512M media.raw
+mkfs.ext4 -q -L MBTEST media.raw
 ssh-keygen -q -t ed25519 -N '' -f guest
 cat >user-data <<EOF
 #cloud-config
@@ -39,7 +43,8 @@ fi
 echo "Virtual machine acceleration: ${accel[*]}"
 qemu-system-x86_64 "${accel[@]}" -smp 3 -m 5120 -display none -serial file:boot.log \
     -netdev user,id=nat,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=nat \
-    -drive "file=$img,if=virtio,format=qcow2" -drive file=seed.img,format=raw,if=virtio &
+    -drive "file=$img,if=virtio,format=qcow2" -drive file=seed.img,format=raw,if=virtio \
+    -drive file=media.raw,format=raw,if=virtio &
 vm=$!
 trap 'kill "$vm" 2>/dev/null || true' EXIT
 guest() { ssh -p 2222 -i guest -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
@@ -54,7 +59,17 @@ wait_guest() {
 }
 wait_guest
 guest 'set -e; cat /etc/os-release; if command -v docker || test -d ~/mediabox-rebuild; then exit 1; fi; echo "Verified clean guest without Docker"'
-guest "set -e; curl -fsSL --retry 4 https://raw.githubusercontent.com/jamesvthompson/mediabox2/$GITHUB_SHA/bootstrap.sh -o bootstrap.sh; bash bootstrap.sh --accept-host-setup --revision $GITHUB_SHA -- --preset essential --server jellyfin --yes"
+guest 'set -e
+    sudo mkdir -p /mnt/media-test
+    echo "LABEL=MBTEST /mnt/media-test ext4 defaults 0 2" | sudo tee -a /etc/fstab
+    sudo mount /mnt/media-test
+    mountpoint -q /mnt/media-test
+    sudo chown ubuntu:ubuntu /mnt/media-test
+    mkdir /mnt/media-test/{Movies,TVShows,MP3}
+    echo "keep media" >/mnt/media-test/Movies/existing.txt'
+guest "set -e; curl -fsSL --retry 4 https://raw.githubusercontent.com/jamesvthompson/mediabox2/$GITHUB_SHA/bootstrap.sh -o bootstrap.sh"
+guest "python3 - $GITHUB_SHA" < "$src/tests/fresh_console.py"
+guest 'bash bootstrap.sh | grep -F "Already configured"'
 guest "cd mediabox-rebuild && test \"\$(git rev-parse HEAD)\" = $GITHUB_SHA && bash tests/fresh_guest.sh"
 guest 'sudo systemctl reboot' || true
 sleep 8

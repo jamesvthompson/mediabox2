@@ -163,6 +163,13 @@ def lifecycle(root):
             host = settings.read_env(root / ".env")["IP_ADDRESS"]
             assert len(containers())==6
             wait_for(host,32400,"/identity",b"MediaContainer")
+            tool = ["docker","exec","--user","plex",containers()["plex"],
+                    "/usr/lib/plexmediaserver/Plex Transcoder","-hide_banner"]
+            for detail in ("-encoders","-muxers"):
+                listing = subprocess.check_output(tool+[detail],text=True)
+                for row in listing.splitlines():
+                    if row.startswith(" V") or any(fmt in row for fmt in ("mpegts","rawvideo","h264","null","matroska")):
+                        print("Plex capabilities:",row,flush=True)
             cli("gpu-test","--gpu","none")
             wait_for(host,5055,"/api/v1/settings/public",b"{")
             for port in (8989,7878,9696):

@@ -89,7 +89,8 @@ def _encode(cid, app, vendor, path=None):
     cmd += ['-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '320x192', '-i', 'pipe:0', '-an']
     if path:
         cmd += ['-vf', 'format=nv12,hwupload']
-    cmd += ['-c:v', ENCODERS[vendor], '-f', 'mpegts', 'pipe:1']
+    encoder = 'mpeg2video' if app=='plex' and vendor=='none' else ENCODERS[vendor]
+    cmd += ['-c:v', encoder, '-f', 'mpegts', 'pipe:1']
     pixels = 320 * 192
     clip = b''.join(bytes([40 + 8*i])*pixels + b'\x80'*(pixels//2) for i in range(12))
     try:
@@ -99,9 +100,9 @@ def _encode(cid, app, vendor, path=None):
     data = proc.stdout
     if proc.returncode or len(data) < 188*4 or len(data) % 188 or any(b != 0x47 for b in data[::188]):
         detail = proc.stderr.decode(errors='replace').strip().splitlines()[:2]
-        raise ValueError(f'{app} {ENCODERS[vendor]} test failed. ' + ' '.join(detail)[:300] +
+        raise ValueError(f'{app} {encoder} test failed. ' + ' '.join(detail)[:300] +
                          ' Check the driver, container device access and codec support. See HARDWARE.md.')
-    print(f'{app}: {ENCODERS[vendor]} encoded a silent test clip ({len(data)} bytes).')
+    print(f'{app}: {encoder} encoded a silent test clip ({len(data)} bytes).')
 
 
 def check(stack, requested=None):
