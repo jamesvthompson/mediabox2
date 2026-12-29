@@ -1,7 +1,9 @@
 """Native Compose, scoped to one local installation. Never print a rendered config."""
+import errno
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -133,11 +135,42 @@ def check_hardware(env, ids, setup=False):
         run([sys.executable,str(ROOT/'ovpn/check.py'),str(folder),*options])
 
 
+def check_ports(model, previous=None):
+    """Catch collisions before pulling images or pausing the installed project."""
+    def bindings(services):
+        for name, svc in services.items():
+            for port in svc.get('ports', []):
+                yield name, (port['host_ip'], int(port['published']), port.get('protocol','tcp'))
+
+    existing = {key for _,key in bindings(previous or {})}
+    for name,key in bindings(model):
+        if key in existing:
+            continue
+        ip, port, protocol = key
+        kind = socket.SOCK_DGRAM if protocol == 'udp' else socket.SOCK_STREAM
+        try:
+            with socket.socket(socket.AF_INET,kind) as sock:
+                sock.bind((ip,port))
+        except OSError as exc:
+            if exc.errno == errno.EADDRINUSE:
+                raise ValueError(f'{name} needs {ip}:{port}/{protocol}. This port is already in use. '
+                                 'Check docker ps and other local services before retrying.') from None
+            # Docker can publish privileged host ports on behalf of a regular user.
+            if exc.errno != errno.EACCES:
+                raise
+
+
 def prepare_paths(model, env):
     media = [Path(env[k]) for k in PATHS]
     for p in media + [media[0]/'completed',media[0]/'incomplete']:
         if not p.exists():
             p.mkdir(parents=True,exist_ok=True)
+    if 'couchpotato' in model:
+        # This older image otherwise creates two empty hooks owned by root.
+        for subdir in ('custom-cont-init.d', 'custom-services.d'):
+            path = ROOT/'couchpotato'/subdir
+            require(path.resolve()==path, 'Check linked CouchPotato config directories.')
+            path.mkdir(parents=True,exist_ok=True)
     if 'plex' in model:
         # Plex creates the parent directories as root if they are absent.
         logs = ROOT/'plex/Library/Application Support/Plex Media Server/Logs'
@@ -186,8 +219,11 @@ def deploy(env, apps, old=None, update=False, origin=None):
     candidate = Stack(env,apps)
     model = candidate.model()
     check_project(env,new=old is None)
+    check_ports(model,old.model() if old else None)
     recorded = json.loads((ROOT/'.mounts.json').read_text()) if old else None
     mounts = mount_ids(env,recorded)
+    if not origin:
+        check_hardware(env,candidate.ids,setup=True)
     if not old and not origin:
         existing = [name for name in candidate.ids if (ROOT/name).is_dir() and any((ROOT/name).iterdir())]
         if existing:
@@ -200,7 +236,7 @@ def deploy(env, apps, old=None, update=False, origin=None):
         if origin:
             copied = recovery.import_legacy(ROOT,origin,stack.ids)
             print('Copied:',', '.join(copied))
-        check_hardware(env,stack.ids,setup=True)
+            check_hardware(env,stack.ids,setup=True)
         prepare_paths(model,env)
         require(mounts == mount_ids(env), 'Mount changed during preparation.')
         backup = snapshot(old,restart=False) if old else None

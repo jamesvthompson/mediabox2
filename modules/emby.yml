@@ -21,6 +21,8 @@ services:
       - './emby:/config'
       - '${TVDIR}:/data/tvshows:ro'
       - '${MOVIEDIR}:/data/movies:ro'
+      - '${MUSICDIR}:/data/music:ro'
+      - '${MISCDIR}:/data/misc:ro'
     ports:
       - '${IP_ADDRESS}:8696:8096'
     labels:

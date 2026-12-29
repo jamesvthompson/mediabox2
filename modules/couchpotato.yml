@@ -17,6 +17,7 @@ services:
     ports:
       - '127.0.0.1:5050:5050'
     environment:
+      - TZ=${TZ}
       - PUID=${PUID}
       - PGID=${PGID}
     volumes:

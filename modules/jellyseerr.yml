@@ -13,6 +13,7 @@
 services:
   jellyseerr:
     image: fallenbagel/jellyseerr:2.7.3
+    user: "${PUID}:${PGID}"
     restart: unless-stopped
     ports:
       - '127.0.0.1:5056:5055'

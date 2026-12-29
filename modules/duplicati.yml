@@ -25,4 +25,5 @@ services:
       - './duplicati:/config'
       - './duplicati/backups:/backups'
       - './duplicati/sources:/source:ro'
+      - './duplicati/sources:/config/sources:ro'
       - '/etc/localtime:/etc/localtime:ro'

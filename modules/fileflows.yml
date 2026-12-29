@@ -13,6 +13,10 @@ services:
   fileflows:
     image: revenz/fileflows:latest
     restart: unless-stopped
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
     ports:
       - '${IP_ADDRESS}:19200:5000'
     volumes:

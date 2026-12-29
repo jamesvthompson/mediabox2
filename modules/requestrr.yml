@@ -13,11 +13,13 @@ services:
   requestrr:
     image: thomst08/requestrr:latest
     restart: unless-stopped
+    user: "${PUID}:${PGID}"
     environment:
-      - PUID=${PUID}
-      - PGID=${PGID}
+      - TZ=${TZ}
       - TZ=${TZ}
     ports:
       - '${IP_ADDRESS}:4545:4545'
     volumes:
       - './requestrr:/root/config'
+      - './requestrr/logs:/root/logs'
+      - './requestrr/tmp:/root/tmp'

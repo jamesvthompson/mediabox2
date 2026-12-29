@@ -17,7 +17,7 @@ from contextlib import contextmanager
 import engine
 import integrations
 import recovery
-from settings import (ROOT, CLIENTS, PATHS, addresses, catalog, defaults, mount_ids,
+from settings import (ROOT, CLIENTS, EXCLUSIVE, PATHS, addresses, catalog, defaults, mount_ids,
                       preset, read_env, require, resolve, validate)
 
 ACTIONS = {
@@ -47,7 +47,7 @@ def ask(label, default=''):
 
 def pick(title, options, default=None):
     keys = list(options)
-    default = default or keys[0]
+    default = default if default in options else keys[0]
     if shutil.which('whiptail') and sys.stdin.isatty() and sys.stdout.isatty() and os.getenv('TERM','dumb') != 'dumb':
         h = min(22,shutil.get_terminal_size().lines-1)
         w = min(92,shutil.get_terminal_size().columns-1)
@@ -61,14 +61,16 @@ def pick(title, options, default=None):
                 raise Cancel
             return p.stderr
     print('\n'+title)
+    names = {key.casefold():key for key in keys}
     for i,key in enumerate(keys,1):
         print(f' {i:2}  {key:16} {options[key]}')
     while True:
-        answer = ask('Choose a number or name, :q cancels',default)
-        if answer in options:
-            return answer
-        if answer.isdigit() and 1<=int(answer)<=len(keys):
+        answer = ask('Choose a number or name, :q cancels',default).casefold()
+        if answer.isdecimal() and len(answer)<=len(str(len(keys))) and 1<=int(answer)<=len(keys):
             return keys[int(answer)-1]
+        if answer in names:
+            return names[answer]
+        print('Choose one of the numbers or names shown above.')
 
 
 def show_catalog(apps):
@@ -77,38 +79,64 @@ def show_catalog(apps):
 
 
 def edit(ids, apps):
-    current = list(ids)
+    current = list(dict.fromkeys(ids))
+    groups = sorted({m['category'] for m in apps.values()})
     while True:
         print('\nSelected:', ', '.join(current) or 'none', flush=True)
-        options = {'apply':'Review this selection','cancel':'Discard changes'}
-        groups = sorted(set(m['category'] for m in apps.values()))
-        for i,g in enumerate(groups,1):
-            names = [n for n,m in apps.items() if m['category']==g and n in current]
-            options[str(i)] = g + (' · '+', '.join(names) if names else '')
-        choice = pick('Customize your services',options)
-        if choice=='apply':
-            return current
-        if choice=='cancel':
+        options = {'apply':'Review this selection','cancel':'Discard changes'} if current else {}
+        for group in groups:
+            names = [n for n,m in apps.items() if m['category']==group]
+            active = [n for n in names if n in current]
+            options[group] = ', '.join(active) if active else f'{len(names)} available'
+        if not current:
+            options['cancel'] = 'Discard changes'
+        group = pick(f'Customize your services · {len(current)} selected',options)
+        if group=='apply':
+            try:
+                return resolve(current,apps)
+            except ValueError as error:
+                pick(str(error),{'back':'Return to service selection'})
+                continue
+        if group=='cancel':
             raise Cancel
-        group = groups[int(choice)-1]
         while True:
             choices = {'done':'Return to all categories'}
             for key,m in apps.items():
                 if m['category']==group:
-                    choices[key] = ('[x] ' if key in current else '[ ] ')+m['description']+' '+m.get('risk','')
+                    risk = f"[{m['risk']}] " if m.get('risk') else ''
+                    choices[key] = ('[x] ' if key in current else '[ ] ')+risk+m['description']
             k = pick(group+' — toggle a service', choices)
             if k=='done':
                 break
             if k in current:
-                current.remove(k)
-            else:
-                current.append(k)
-                if k in ('homer','dashy'):
-                    current = [s for s in current if s==k or s not in ('homer','dashy')]
+                dependents = [s for s in current if s!=k and k in resolve([s],apps)]
+                if dependents and pick(f"{', '.join(dependents)} requires {k}",{
+                        'keep':'Keep the current selection',
+                        'remove':'Deselect these services and keep their data'})!='remove':
+                    continue
+                current = [s for s in current if s!=k and s not in dependents]
+                continue
+            try:
+                additions = [s for s in resolve([k],apps) if s not in current]
+            except ValueError as error:
+                pick(str(error),{'back':'Return to service selection'})
+                continue
+            if len(additions)>1 and pick(f"{k} requires {', '.join(additions[1:])}",{
+                    'add':'Select these services together',
+                    'keep':'Keep the current selection'})!='add':
+                continue
+            conflicts = [s for s in current if any(k in pair and s in pair for pair in EXCLUSIVE)]
+            if conflicts and pick(f"Replace {', '.join(conflicts)} with {k}?",{
+                    'keep':'Keep the current selection',
+                    'replace':'Change selection and keep existing data'})!='replace':
+                continue
+            current = [s for s in current if s not in conflicts] + additions
 
 
 def choose(args, apps):
     if args.items:
+        require(args.preset in (None,'custom') and not args.server and not args.client,
+                'Choose a preset with a player or list individual services.')
         return args.items
     kind = args.preset or pick('How will you use this server?',{
         'essential':'Stream an existing library · 1 service',
@@ -116,39 +144,62 @@ def choose(args, apps):
         'family':'Automation plus Seerr requests · 6 services',
         'custom':'Choose individual services'},'standard')
     if kind=='custom':
+        require(not args.server and not args.client,'Choose the player and downloader in the Custom menu.')
         return edit([],apps)
+    require(kind!='essential' or not args.client,'Choose Standard or Family to include a downloader.')
     server = args.server or pick('Choose a player',{'plex':'Plex','jellyfin':'Jellyfin','emby':'Emby'})
     client = args.client
     if kind!='essential' and not client:
-        client = pick('Choose a downloader',{'sabnzbd':'Usenet','qbittorrentvpn':'qBittorrent with PIA',
-                      'delugevpn':'Deluge with PIA','nzbget':'NZBGet'})
+        client = pick('Choose a downloader',{'sabnzbd':'SABnzbd · Usenet account',
+                      'nzbget':'NZBGet · Usenet account','qbittorrentvpn':'qBittorrent · PIA and OpenVPN',
+                      'delugevpn':'Deluge · PIA and OpenVPN'})
     return preset(kind,server,client)
+
+
+def library_paths(folder):
+    """Use existing common folder names without silently picking between two libraries."""
+    base = Path(folder).expanduser()
+    require(base.is_absolute() and base != Path('/') and '..' not in base.parts,
+            'Choose an absolute library folder below the filesystem root.')
+    aliases = {'TVDIR':('tvshows','tv shows'), 'MUSICDIR':('mp3',)}
+    entries = list(base.iterdir()) if base.is_dir() else []
+    result = {}
+    for key, default in PATHS.items():
+        names = (default, *aliases.get(key, ()))
+        matches = [p for p in entries if p.name.lower() in names and p.is_dir()]
+        require(len(matches) <= 1, f'Multiple {default} folders in {base}. Set each path separately.')
+        result[key] = str(matches[0] if matches else base/default)
+    return result
 
 
 def configure(env,ids,apps,args,review=False):
     lan = addresses()
     ip = args.ip or env.get('IP_ADDRESS',next(iter(lan)))
-    if review and not args.yes and (len(lan)>1 or ip not in lan or args.action=='settings'):
+    prompt = review and not args.yes and args.action != 'plan'
+    if not args.ip and len(lan)>1 and args.action=='install' and args.yes:
+        raise ValueError('Multiple interfaces found. Use --ip with one of '+', '.join(lan))
+    if prompt and not args.ip and (len(lan)>1 or ip not in lan or args.action=='settings'):
         ip = pick('LAN address for media services',lan,ip if ip in lan else None)
-    if review and not args.yes:
+    if args.media_root:
+        require(args.action in ('install','settings','plan'), 'Use --media-root with install, plan or settings.')
+        env.update(library_paths(args.media_root))
+    elif prompt:
         layout = pick('Where is your media?',{
             'keep':'Keep current paths' if args.action!='install' else 'Use the local content folder',
-            'single':'One existing or new library folder',
+            'single':'One folder containing movies, TV, music and downloads',
             'custom':'Set each path separately (multiple disks)'})
         if layout=='single':
-            base=Path(ask('Full path to library',str(ROOT/'content'))).expanduser()
-            for k,folder in PATHS.items():
-                env[k]=str(base/folder)
+            env.update(library_paths(ask('Full path to library',str(ROOT/'content'))))
         if layout=='custom':
             labels={'DLDIR':'Downloads','TVDIR':'TV shows','MOVIEDIR':'Movies','MUSICDIR':'Music','MISCDIR':'Other media'}
             for k in PATHS:
-                env[k]=ask(labels[k]+' folder',env[k])
+                env[k]=str(Path(ask(labels[k]+' folder',env[k])).expanduser())
     require(ip in lan,'Choose an IPv4 address on this host with --ip.')
     env.update(IP_ADDRESS=ip,CIDR_ADDRESS=lan[ip])
     env['MEDIABOX_SERVICES']=' '.join(ids)
     if args.gpu:
         env['PLEX_GPU']=args.gpu
-    if 'plex' in ids and review and not args.yes:
+    if 'plex' in ids and prompt and not args.gpu:
         env['PLEX_GPU'] = pick('Plex transcoding',{'none':'Software','intel':'Intel Quick Sync','nvidia':'NVIDIA'},env['PLEX_GPU'])
         if args.action=='settings':
             env['PMSTAG'] = pick('Plex channel',{'latest':'Container release','public':'Public','beta':'Plex Pass beta'},env['PMSTAG'])
@@ -156,7 +207,15 @@ def configure(env,ids,apps,args,review=False):
     for name in ids:
         keys.update(apps[name].get('config_requires','').split(','))
     if 'SPEEDTEST_KEY' in keys and not env.get('SPEEDTEST_KEY'):
-        env['SPEEDTEST_KEY']='base64:'+base64.b64encode(secrets.token_bytes(32)).decode()
+        data = ROOT/'speedtest/current'
+        if args.action!='plan' and data.is_dir() and any(data.iterdir()):
+            require(sys.stdin.isatty(), 'Retained Speedtest data. Restore a backup or enter the original SPEEDTEST_KEY interactively.')
+            key = getpass.getpass('Original Speedtest application key (from the old .env): ')
+            require(key.startswith('base64:') and len(base64.b64decode(key[7:],validate=True))==32,
+                    'Use the saved base64 Speedtest application key.')
+            env['SPEEDTEST_KEY']=key
+        else:
+            env['SPEEDTEST_KEY']='base64:'+base64.b64encode(secrets.token_bytes(32)).decode()
     for k in ('PIAUNAME','PIAPASS','MINIO_PASS','DUPLICATI_PASS','SQLITE_PASS','DUPLICATI_KEY'):
         if k not in keys:
             if k != 'DUPLICATI_KEY':
@@ -299,6 +358,9 @@ def change(args,apps,old):
     approve(args,'Apply this plan?')
     engine.deploy(env,apps,old,act=='update',origin)
     show_links(env,ids,apps)
+    if act in ('install','add','edit','replace','import','settings'):
+        for line in integrations.next_steps(ids):
+            print(line)
 
 
 def show_links(env,ids,apps):
@@ -308,8 +370,14 @@ def show_links(env,ids,apps):
             print(f"  {name:18} {url.replace('locip',env['IP_ADDRESS'])}")
         elif name in ('dashy','homer'):
             print(f"  {name:18} http://{env['IP_ADDRESS']}/")
-        elif apps[name].get('port') and apps[name].get('risk'):
-            print(f"  {name:18} local host port {apps[name]['port']}")
+        elif apps[name].get('port'):
+            scheme='https' if name in ('sqlitebrowser','portainer') else 'http'
+            path='/filebrowser/' if name=='filebrowser' else '/'
+            print(f"  {name:18} {scheme}://127.0.0.1:{apps[name]['port']}{path}  (server only)")
+        elif name=='tdarr-node':
+            print(f"  {name:18} Manage this worker in Tdarr")
+        elif name=='watchtower':
+            print(f"  {name:18} Monitor only. See logs watchtower")
 
 
 def restore(args,apps,old):
@@ -408,8 +476,11 @@ def operate(args,apps):
                     if name!='delugevpn':
                         env['CLIENT_USER']=ask('Web UI username','admin')
                     env['CLIENT_PASS']=getpass.getpass('Web UI password (session only): ')
-                for line in integrations.connect(ROOT,ids,env,apply=True):
+                preview=integrations.connect(ROOT,ids,env,apply=True)
+                for line in preview:
                     print(line)
+            require(not any(line.startswith('Review:') for line in preview),
+                    'Review the connection errors above and rerun after correcting them.')
 
 
 @contextmanager
@@ -455,7 +526,8 @@ def main():
     parser.add_argument('--client',choices=CLIENTS)
     parser.add_argument('--gpu',choices=['none','intel','nvidia'])
     parser.add_argument('--project')
-    parser.add_argument('--ip')
+    parser.add_argument('--ip',help='Local IPv4 address for published services')
+    parser.add_argument('--media-root',metavar='PATH',help='Parent folder for media and downloads on install, plan or settings')
     parser.add_argument('--yes',action='store_true',help='Approve reviewed changes without interactive confirmation')
     parser.add_argument('--allow-risk',action='store_true',help='Allow requested legacy or administrative modules')
     parser.add_argument('--debug',action='store_true')

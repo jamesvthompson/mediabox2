@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from lib import integrations as app
+from lib import settings
 
 
 class Links(unittest.TestCase):
@@ -55,6 +56,28 @@ class Links(unittest.TestCase):
         (self.root / "homer").symlink_to(self.root / "sonarr", target_is_directory=True)
         with self.assertRaises(ValueError):
             app.dashboards(self.root, [], self.env)
+
+    def test_catalog_dashboards_only_publish_selected_lan_targets(self):
+        source = Path(__file__).resolve().parents[1]
+        (self.root / "modules").symlink_to(source / "modules", target_is_directory=True)
+        env = dict(self.env, IP_ADDRESS="192.0.2.45")
+        for service, meta in settings.catalog(source).items():
+            for dashboard, file, key in (("homer", "config.yml", "services"),
+                                         ("dashy", "conf.yml", "sections")):
+                if service in {"homer", "dashy"} and service != dashboard:
+                    continue
+                with self.subTest(service=service, dashboard=dashboard):
+                    app.dashboards(self.root, [service, dashboard], env)
+                    config = (self.root / dashboard / file).read_text()
+                    urls = [item["url"] for section in json.loads(config)[key] for item in section["items"]]
+                    expected = meta.get("homer_url", "")
+                    self.assertEqual(urls, [expected.replace("locip", env["IP_ADDRESS"])] if expected else [])
+                    self.assertNotIn("test-only", config)
+                    self.assertNotIn("127.0.0.1", config)
+                    if expected:
+                        fragment = (source / "modules" / (service + ".yml")).read_text()
+                        self.assertIn("${IP_ADDRESS}:" + meta["port"] + ":", fragment)
+                        self.assertIn("locip:" + meta["port"], expected)
 
     def test_remote_ip_rejected_before_api_access(self):
         with patch.object(app, "_request") as call:
@@ -139,6 +162,63 @@ class Links(unittest.TestCase):
         with self.assertRaises(app._Review):
             app._register(call, "downloadclient", "Deluge", "delugevpn",
                           {"host": "delugevpn", "port": 8112}, True)
+
+    def test_multiple_client_instances_are_checked_before_reporting_conflict(self):
+        def call(endpoint, body=None):
+            self.assertEqual(endpoint, "downloadclient")
+            self.assertIsNone(body)
+            return [{"name": name, "implementation": "Deluge",
+                     "fields": [{"name": "host", "value": name}, {"name": "port", "value": 8112}]}
+                    for name in ("other", "delugevpn")]
+        status = app._register(call, "downloadclient", "Deluge", "delugevpn",
+                               {"host": "delugevpn", "port": 8112, "password": None}, True)
+        self.assertIn("matching entry already present", status)
+
+    def test_only_chosen_client_receives_credentials(self):
+        calls = []
+        saved = []
+        def request(ip, name, key, endpoint, body=None):
+            if endpoint == "rootfolder":
+                return [{"path": "/tv"}]
+            if endpoint == "downloadclient/schema":
+                calls.append(endpoint)
+                return [self.schema("Deluge", ["host", "port", "password"])]
+            if endpoint == "downloadclient" and body is None:
+                return saved
+            self.assertEqual(app._field_map(body)["host"]["value"], "delugevpn")
+            self.assertEqual(app._field_map(body)["password"]["value"], self.env["CLIENT_PASS"])
+            if endpoint == "downloadclient":
+                saved.append(body)
+
+        selected = ["sonarr", "delugevpn", "nzbget"]
+        with patch.object(app, "_request", request):
+            preview = app.connect(self.root, selected, {"IP_ADDRESS": "127.0.0.1"})
+            self.assertEqual(sum(s.startswith("Plan:") for s in preview), 2)
+            self.assertEqual(calls, [])
+            result = app.connect(self.root, selected, dict(self.env, CLIENT_ID="delugevpn"), apply=True)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(saved), 1)
+        self.assertTrue(any(s.startswith("Next: sonarr to nzbget ") for s in result))
+        self.assertNotIn("Review:", str(result))
+        self.assertNotIn(self.env["CLIENT_PASS"], str(result))
+
+    def test_guidance_is_scoped_to_selection_with_internal_ports(self):
+        for server, endpoint, movies in (("emby", "emby:8096", "/data/movies"),
+                                         ("jellyfin", "jellyfin:8096", "/media/movies"),
+                                         ("plex", "plex:32400", "/data/movies")):
+            hints = list(app.next_steps([server, "seerr", "radarr", "sabnzbd"]))
+            self.assertTrue(all(s.startswith("Next:") for s in hints))
+            for expected in (endpoint, movies, "radarr:7878", "/data/incomplete", "/data/completed"):
+                self.assertIn(expected, str(hints))
+            for unrelated in ("sonarr:8989", "8696", "VPN", "Lidarr"):
+                self.assertNotIn(unrelated, str(hints))
+        self.assertEqual(list(app.next_steps(["homer"])), [])
+
+    def test_unavailable_api_key_is_a_review_not_a_reminder(self):
+        (self.root / "sonarr" / "config.xml").unlink()
+        result = app.connect(self.root, ["sonarr", "jellyfin"], self.env)
+        self.assertTrue(result[0].startswith("Review:"))
+        self.assertTrue(result[-1].startswith("Next:"))
 
     def test_failed_client_test_never_saves(self):
         def call(endpoint, body=None):

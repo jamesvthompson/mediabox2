@@ -13,12 +13,12 @@
 services:
   portainer:
     image: portainer/portainer-ce
+    user: "${PUID}:${PGID}"
     restart: unless-stopped
     ports:
       - '127.0.0.1:9443:9443'
-    environment:
-      - PUID=${PUID}
-      - PGID=${PGID}
+    group_add:
+      - "${DOCKERGRP}"
     volumes:
       - './portainer:/data'
       - '/var/run/docker.sock:/var/run/docker.sock'

@@ -167,6 +167,7 @@ def _register(call, resource, implementation, target, values, apply, sab_ip=None
     app = resource == "applications"
     name = "Mediabox " + target
     def existing():
+        conflict = False
         for row in call(resource):
             if row["implementation"].lower() == implementation.lower() or row["name"] == name:
                 fields = _field_map(row)
@@ -174,11 +175,19 @@ def _register(call, resource, implementation, target, values, apply, sab_ip=None
                 if (row["implementation"].lower() != implementation.lower()
                         or any(fields.get(k, {}).get("value") != values[k] for k in check)
                         or row.get("enable") is False or row.get("syncLevel") == "disabled"):
-                    raise _Review("existing connection differs or is disabled. Left unchanged")
+                    # A manager may also have an unrelated instance of the same client.
+                    conflict = True
+                    continue
                 return True
+        if conflict:
+            raise _Review("existing connection differs or is disabled. Left unchanged")
         return False
     if existing():
         return "OK: matching entry already present. Credentials unchanged"
+    if "password" in values and not values["password"]:
+        if apply:
+            return "Next: run connect interactively and enter this client's Web UI credentials"
+        return "Plan: enter Web UI credentials, test connection and register"
     if not apply:
         return ("Plan: add missing SABnzbd category, test and register" if sab_ip
                 else "Plan: test connection and register")
@@ -229,6 +238,36 @@ def _folder(call, path, apply):
     if not present():
         raise _Review("root folder could not be verified")
     return "OK: root folder added"
+
+
+def next_steps(selected):
+    """Manual tasks for this selection. Internal hostnames are for apps, not browsers."""
+    selected = set(selected)
+    players = []
+    for name, port in (("plex", 32400), ("jellyfin", 8096), ("emby", 8096)):
+        if name in selected:
+            players.append(f"{name}:{port}")
+            folders = ("/media/tv, /media/movies, /media/music and /media/misc" if name == "jellyfin"
+                       else "/data/tvshows, /data/movies, /data/music and /data/misc")
+            yield f"Next: {name} — select the libraries you use from {folders}"
+    if selected & _CLIENTS.keys():
+        yield "Next: check completed downloads at /data/completed and temporary files at /data/incomplete"
+    if selected & {"delugevpn", "qbittorrentvpn"}:
+        yield "Next: verify VPN routing and the kill switch before starting transfers"
+    if "prowlarr" in selected:
+        yield "Next: add and test your indexers in Prowlarr"
+    managers = ", ".join(f"{name}:{_APPS[name][0]}" for name in ("sonarr", "radarr") if name in selected)
+    if "seerr" in selected:
+        player = " or ".join(players) or "your media server"
+        yield f"Next: Seerr — select {player} and your libraries, then configure {managers or 'your managers'} and quality profiles"
+    if "bazarr" in selected:
+        yield f"Next: Bazarr — connect {managers or 'your managers'} and select subtitle languages"
+    if "lidarr" in selected:
+        yield "Next: Lidarr — choose /music and configure your indexers and download client manually"
+    for name, path in (("navidrome", "/music"), ("audiobookshelf", "/audiobooks and /podcasts"),
+                       ("komga", "/data")):
+        if name in selected:
+            yield f"Next: {name} — check the library at {path}"
 
 
 def connect(root, selected, env, *, apply=False):
@@ -286,10 +325,7 @@ def connect(root, selected, env, *, apply=False):
                 report(f"Prowlarr to {app}", indexer, app)
             for client in clients:
                 report(f"{app} to {client}", downloader, app, client)
-    if clients:
-        result.append("Review: set completed downloads to /data/completed and test one import")
-    if "prowlarr" in selected:
-        result.append("Review: add and test your indexers in Prowlarr")
-    if "seerr" in selected:
-        result.append("Review: sign in to Seerr, select libraries and choose quality profiles")
-    return result or ["OK: no automatic connections needed for this selection"]
+    if not result:
+        result.append("OK: no automatic connections needed for this selection")
+    result.extend(next_steps(selected))
+    return result

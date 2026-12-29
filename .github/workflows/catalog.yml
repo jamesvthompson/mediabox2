@@ -4,6 +4,7 @@ on:
   push:
     branches: [rebuild]
     paths:
+      - 'modules/*.yml'
       - 'tests/catalog_smoke.py'
       - '.github/workflows/catalog.yml'
 permissions:
@@ -17,9 +18,25 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 2
       - id: apps
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
-          python3 -c 'from lib.settings import catalog; import json; print("names="+json.dumps(sorted(catalog())))' >> "$GITHUB_OUTPUT"
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, subprocess
+          from lib.settings import catalog, resolve
+          apps = catalog()
+          selected = set()
+          before = os.getenv('BEFORE')
+          if before and not subprocess.call(['git','cat-file','-e',before],stderr=subprocess.DEVNULL):
+              changed = subprocess.check_output(['git','diff','--name-only',before,'HEAD'],text=True).splitlines()
+              if 'tests/catalog_smoke.py' not in changed:
+                  for app in apps:
+                      if any(f'modules/{name}.yml' in changed for name in resolve([app],apps)):
+                          selected.add(app)
+          print("names="+json.dumps(sorted(selected or apps)))
+          PY
   test:
     needs: list
     strategy:
