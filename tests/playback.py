@@ -17,7 +17,7 @@ def wizard(root, password):
         os.chdir(root.parent)
         os.environ['TERM']='dumb'
         os.execv(str(root/'mediabox.sh'), ['mediabox.sh','setup'])
-    prompts=[(' › ','create'),(' › ','MediaboxFixture'),(' › ','movies'),
+    prompts=[(' › ','create'),(' › ','MediaboxFixture'),(' › ','movies'),(' › ','local'),
              ('New Jellyfin password: ',password),('Confirm password: ',password),(' › ','y')]
     transcript=b''
     pending=b''
@@ -98,7 +98,11 @@ def check_playback(host,cid,movies,root,after_reboot=False,save_for_reboot=False
     login=request('/Users/AuthenticateByName',{'Username':'MediaboxFixture','Pw':password})
     auth+=', Token="'+login['AccessToken']+'"'
     uid=login['User']['Id']
-    for _ in range(45):
+    libraries=request('/Library/VirtualFolders')
+    assert any('/media/movies' in row['Locations'] for row in libraries)
+    if not after_reboot:
+        request('/Library/Refresh',{})
+    for _ in range(60):
         items=request('/Items?Recursive=true&IncludeItemTypes=Movie&UserId='+uid)['Items']
         if items:
             data=request('/Videos/'+items[0]['Id']+'/stream.mp4?Static=true',stream=True)

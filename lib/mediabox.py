@@ -606,16 +606,19 @@ def finish_setup(stack,args,apps):
             first_run.guide(host,pick,ask)
         else:
             print('Open Jellyfin in your browser to manage your administrator account and libraries.')
-    if 'plex' in ids:
-        print('Sign into Plex in the browser, claim this server and add the folders listed below.')
-    if 'emby' in ids:
-        print('Choose your Emby administrator and libraries in the browser.')
+    print('First steps for your apps')
+    for name in ids:
+        print(f'  {name:18} {first_run.TIPS[name]}')
+    if set(ids)&set(CLIENTS):
+        print('Use /data/completed for completed downloads and /data/incomplete for temporary files.')
     if set(ids)&set(vpncheck.CLIENTS):
         print('Keep transfers paused until you verify your VPN. Run ./mediabox.sh vpn-check.')
-    for line in integrations.next_steps(ids):
-        print(line)
+    if 'seerr' in ids:
+        for line in integrations.next_steps(ids):
+            if line.startswith('Next: Seerr'):
+                print(line)
     if set(ids)&{'sonarr','radarr'}:
-        print('Finish first sign-in for each app before linking them. Add provider credentials inside your downloader.')
+        print('Finish first sign-in for each app before linking them.')
         if interactive and pick('Review library folders and supported connections?',{
                 'link':'Review and add missing connections','later':'Later · run ./mediabox.sh connect'})=='link':
             connections(stack,args,True)

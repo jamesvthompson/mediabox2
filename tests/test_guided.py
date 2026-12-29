@@ -25,6 +25,9 @@ class Guided(unittest.TestCase):
         self.env=settings.defaults(self.root,'192.0.2.40','192.0.2.0/24')
         self.env['MEDIABOX_SERVICES']='jellyfin'
 
+    def test_first_steps_cover_catalog(self):
+        self.assertEqual(set(first_run.TIPS),set(settings.catalog()))
+
     def test_already_configured(self):
         with patch.object(first_run.Jellyfin,'ready',return_value=True), \
              patch.object(first_run.getpass,'getpass',side_effect=AssertionError), redirect_stdout(StringIO()):
@@ -40,7 +43,7 @@ class Guided(unittest.TestCase):
             with patch.object(first_run.Jellyfin,'ready',return_value=False), \
                  patch.object(first_run.Jellyfin,'create',side_effect=AssertionError), \
                  patch.object(first_run.getpass,'getpass',side_effect=passwords),redirect_stdout(StringIO()):
-                args=('127.0.0.1',Mock(side_effect=['create','all']),Mock(side_effect=['user',consent]))
+                args=('127.0.0.1',Mock(side_effect=['create','all','auto']),Mock(side_effect=['user',consent]))
                 if passwords[0]!=passwords[1]:
                     with self.assertRaisesRegex(ValueError,'match'):
                         first_run.guide(*args)
