@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'lib'))
 import settings
 import engine
+import volumes
 
 PATHS = {
     'plex': '/identity', 'jellyfin': '/System/Info/Public', 'emby': '/System/Info/Public',
@@ -180,7 +181,9 @@ def manager_test(app):
     env = settings.read_env(data/'.env')
     assert env['MEDIABOX_SERVICES'].split()==settings.resolve([app],apps)
     assert env['BACKUP_KEEP']=='3'
-    engine.ROOT = settings.ROOT = data
+    # The test process starts in the source checkout. Its independent Compose
+    # render must use the manager's appdata directory, including folder checks.
+    engine.ROOT = settings.ROOT = volumes.ROOT = data
     model = engine.Stack(env,apps,data/'.images.json').model()
     ready(app,model)
     state = api.state()
