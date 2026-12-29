@@ -1,0 +1,22 @@
+name: Fresh Ubuntu install
+on:
+  workflow_dispatch:
+  push:
+    branches: [rebuild]
+    paths:
+      - 'bootstrap.sh'
+      - '.github/workflows/fresh.yml'
+      - 'tests/fresh*'
+      - 'lib/*.py'
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Boot an independent Ubuntu 24.04 guest without Docker
+        run: bash tests/fresh.sh
