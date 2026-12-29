@@ -239,7 +239,14 @@ def review(body):
             warnings.append('Check Tdarr node credentials after the import.')
         warnings.append('Copies stopped application data. Media stays in place. MinIO objects require separate export. Check all paths.')
     else:
-        ids = resolve(array(cfg['services'],APPS),APPS)
+        selected = array(cfg['services'],APPS)
+        collection = body.get('collection','custom')
+        require(collection in ('custom','monitoring','essential','standard','family'),
+                'Choose an application collection.')
+        if collection in ('essential','standard','family') or volumes.PLAYERS.intersection(before):
+            require(volumes.PLAYERS.intersection(selected),
+                    'Choose Plex, Jellyfin or Emby. Add a replacement before removing the last media server.')
+        ids = resolve(selected,APPS)
         require(isinstance(cfg['paths'],dict) and set(cfg['paths'])==set(PATHS)
                 and all(isinstance(x,str) and x.isprintable() for x in cfg['paths'].values()),
                 'Choose absolute media directories.')

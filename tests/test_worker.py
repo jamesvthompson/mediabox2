@@ -109,6 +109,19 @@ class Manager(TestCase):
         self.assertNotIn('fixture-only',json.dumps(draft))
         self.assertNotEqual(draft['revision'],worker.config(self.env)['revision'])
 
+    def test_media_collections_require_a_video_server(self):
+        cfg = worker.config(self.env)
+        with patch.object(worker.project,'current',return_value=None),patch.object(worker,'initial',return_value=self.env):
+            for collection in ('essential','standard','family'):
+                with self.subTest(collection=collection), self.assertRaisesRegex(ValueError,'Plex, Jellyfin or Emby'):
+                    worker.review(dict(collection=collection,config=dict(cfg,services=['sonarr','navidrome'])))
+
+    def test_cannot_remove_the_only_media_server_by_changing_collection(self):
+        cfg = dict(worker.config(self.env),services=['portainer'])
+        for collection in ('custom','monitoring'):
+            with self.subTest(collection=collection), self.assertRaisesRegex(ValueError,'replacement'):
+                worker.review(dict(config=cfg,collection=collection))
+
     def test_preview_shows_only_bind_paths_and_access(self):
         model = dict(jellyfin=dict(environment={'PRIVATE':'fixture-only'},volumes=[
             dict(type='bind',source='/srv/Films',target='/media/movies',read_only=True),

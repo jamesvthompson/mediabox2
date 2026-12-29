@@ -12,7 +12,7 @@ For an existing Compose project, start with **Review registration**. This lets y
 
 ## Catalog collections
 
-**Custom** starts empty. The catalog contains 51 service templates, including six compatibility entries hidden from fresh selections. Additional GPU fragments apply only when selected. The manager starts the chosen services and their dependencies.
+**Custom** starts empty. **Player**, **Automation** and **Family** require an explicit choice of Plex, Jellyfin or Emby. Customizing a media collection keeps that requirement. You can add a second server before removing the first. Monitoring, standalone custom applications and existing Compose projects have no player requirement. The catalog contains 51 service templates, including six compatibility entries hidden from fresh selections. Additional GPU fragments apply only when selected. The manager starts the chosen services and their dependencies.
 
 | Collection | Included applications |
 | --- | --- |

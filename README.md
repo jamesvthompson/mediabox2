@@ -2,7 +2,7 @@
 
 [![Web manager](https://github.com/jamesvthompson/mediabox2/actions/workflows/web.yml/badge.svg?branch=web-manager)](https://github.com/jamesvthompson/mediabox2/actions/workflows/web.yml)
 
-Manage Docker Compose stacks on a home server from your phone or computer. Create a stack from the application catalog, register a trusted Compose directory, or bring over an [original Mediabox installation](#import-an-original-mediabox-server). Each project has its own name, settings and controls. Media apps are optional.
+Manage Docker Compose stacks on a home server from your phone or computer. Create a stack from the application catalog, register a trusted Compose directory, or bring over an [original Mediabox installation](#import-an-original-mediabox-server). Each project has its own name, settings and controls. Media stacks require you to choose Plex, Jellyfin or Emby. Other stacks run independently.
 
 Only two management containers run alongside your projects. The HTTPS interface talks to a private worker over a local socket. Only the worker needs Docker access. The installer builds both images locally. No host application runtime or extra dashboard is required.
 
@@ -25,7 +25,7 @@ To install from a checkout, run `bash install.sh` in the repository. A standalon
 
 ## Create a stack from applications
 
-Give the stack a unique lowercase name. Select individual apps or start with a collection. Review dependencies, published ports, storage and warnings before applying. A monitoring stack can run without a player or media folders. Applications keep their own accounts. Follow each app's setup hints and check its status after deployment.
+Give the stack a unique lowercase name. Select individual apps or start with a collection. For Player, Automation or Family, choose a media server before continuing. None is preselected. To replace the last server later, add its replacement first. Review dependencies, published ports, storage and warnings before applying. A monitoring stack can run without a player or media folders. Applications keep their own accounts. Follow each app's setup hints and check its status after deployment.
 
 Only one application can publish the same address, port and protocol at a time. Catalog templates supply standard ports. Use a Compose project when you want custom ports, builds or networks.
 

@@ -23,6 +23,13 @@ print('51 entries, pairing, socket isolation, non-root services and headless wor
 subprocess.run(['docker','stats','--no-stream','--format','{{.Name}} {{.MemUsage}} {{.CPUPerc}}',
                 'mediabox-management-web-1','mediabox-management-worker-1'], check=True)
 cfg = state['config']
+for collection in ('essential','standard','family'):
+    rejected=api.request('plan',dict(collection=collection,config=dict(cfg,services=['radarr'])),expected=(400,))
+    assert 'Plex, Jellyfin or Emby' in rejected['error']
+for server in ('plex','jellyfin','emby'):
+    proposal=api.request('plan',dict(collection='essential',config=dict(cfg,services=[server])))
+    assert proposal['services']==[server]
+print('Every media collection requires a server and all three choices preview independently')
 cfg['services'] = ['jellyfin']
 cfg['enabledPaths'] = ['MOVIEDIR']
 def plan(refresh=()):
@@ -65,6 +72,11 @@ assert player_started()==started
 rejected = api.request('plan',dict(config=other_tab),expected=(400,))
 assert 'Reload the page' in rejected['error']
 assert 'prowlarr' in api.state()['config']['services']
+rejected=api.request('plan',dict(collection='custom',config=dict(cfg,services=['prowlarr'])),expected=(400,))
+assert 'replacement' in rejected['error']
+replace=api.request('plan',dict(config=dict(cfg,services=['emby','prowlarr'])))
+assert replace['remove']==['jellyfin'] and replace['add']==['emby']
+assert player_started()==started
 print('Stale edits from another device blocked before review')
 print('Adding an independent application kept Jellyfin running')
 rows = {a['id']:a for a in api.state()['apps']}

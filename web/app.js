@@ -494,6 +494,7 @@ function home() {
 function appDialog(id) {
   const a=idOf(id), url=launchUrl(a);
   const tip=a.tip;
+  const lastPlayer=playerApps.includes(id)&&selected().filter(app=>playerApps.includes(app.id)).length===1;
   modal(a.name,`<div class="app-intro">${mark(a)}<div>${appStatus(a)}<p>${esc(a.description)}</p></div></div>
     ${tip?`<div class="hint">${esc(tip)}</div>`:''}
     ${a.local?'<p>This page is local to the server. Use its browser or a trusted tunnel.</p>':''}
@@ -501,7 +502,8 @@ function appDialog(id) {
     ${id==='jellyfin'&&state.jellyfinNew&&healthy(a)?btn('jellyfin','Set up Jellyfin','right'):''}
     ${a.status==='running'?btn('stop','Stop','minus','',id)+btn('restart','Restart','refresh','',id):btn('start','Start','play','',id)}
     ${btn('logs','Logs','activity','',id)}${btn('update','Check for update','refresh','',id)}</div>
-    <div class="actions">${btn('remove','Remove application','minus','danger',id)}${btn('close','Close')}</div>`);
+    ${lastPlayer?'<p class="hint">To replace this media server, add another one to the stack first.</p>':''}
+    <div class="actions">${lastPlayer?'':btn('remove','Remove application','minus','danger',id)}${btn('close','Close')}</div>`);
 }
 const catalogApps=()=>state.apps.filter(a=>a.risk!=='legacy'||a.selected);
 function catalogCards(setup=false) {
@@ -678,6 +680,7 @@ const presets={
   family:['Family','Add Seerr for household requests.',['sonarr','radarr','prowlarr','seerr']]
 };
 const mediaPreset=id=>['essential','standard','family'].includes(id);
+const missingPlayer=()=>mediaPreset(draft.preset)&&!draft.config.services.some(id=>playerApps.includes(id));
 
 function legacyImport() {
   const info=state.legacyInfo||{};
@@ -726,7 +729,7 @@ function setup() {
     draft=edit();
     draft.step=1;
     draft.preset='custom';
-    draft.player='jellyfin';
+    draft.player='';
     draft.client='sabnzbd';
     draft.config.services=[];
   }
@@ -739,7 +742,7 @@ function setup() {
       <details id="media-choices" ${mediaPreset(draft.preset)?'open':''}><summary>Media collections</summary>
         <div class="presets">${presetsHtml(true)}</div>
         <div class="actions" id="preset-options" ${mediaPreset(draft.preset)?'':'hidden'}>
-          <label class="field">Player<select id="player">${options({jellyfin:'Jellyfin',plex:'Plex',emby:'Emby'},draft.player)}</select></label>
+          <label class="field">Media server (required)<select id="player" ${mediaPreset(draft.preset)?'required':'disabled'} aria-describedby="selection-names">${options({'':'Choose a media server',plex:'Plex',jellyfin:'Jellyfin',emby:'Emby'},draft.player)}</select></label>
           <label class="field" id="client-choice" ${draft.preset==='essential'?'hidden':''}>Download client<select id="client">${options({sabnzbd:'SABnzbd',nzbget:'NZBGet',qbittorrentvpn:'qBittorrent · PIA VPN',delugevpn:'Deluge · PIA VPN'},draft.client)}</select></label>
         </div>
       </details>
@@ -756,9 +759,10 @@ function setup() {
 function countSelected() {
   const resolved=withDependencies(draft.config.services);
   const count=resolved.length;
-  $('#selection-names').textContent=count?resolved.map(nameOf).join(', '):'Choose at least one application below.';
+  $('#selection-names').textContent=missingPlayer()?'Choose Plex, Jellyfin or Emby to continue.':
+    count?resolved.map(nameOf).join(', '):'Choose at least one application below.';
   $('#selection-count').textContent=`${count} app${count===1?'':'s'} selected`;
-  $('#choose-storage').disabled=!count;
+  $('#choose-storage').disabled=!count||missingPlayer();
   $('#choose-storage').innerHTML=(pathKeys(resolved).size?'Choose storage':'Review setup')+' '+icon('right');
 }
 const secretLabels={
@@ -790,7 +794,7 @@ async function review(change,ask=true) {
   await requestPlan({});
 }
 async function requestPlan(secrets) {
-  const plan=await api('plan',{stack,legacyServices:proposed.legacyServices,config:proposed.config,legacy:proposed.legacy,update:proposed.update,secrets});
+  const plan=await api('plan',{stack,collection:proposed.preset,legacyServices:proposed.legacyServices,config:proposed.config,legacy:proposed.legacy,update:proposed.update,secrets});
   currentPlan=plan;
   expiry=Date.now()+600000;
   const diff=[['Add',plan.add],['Remove',plan.remove],['Change',plan.change]].map(([title,ids])=>
@@ -1067,6 +1071,7 @@ async function handleClick(control) {
       if (Date.now()>expiry) throw new Error('This review has expired. Go back to check the plan again.');
       return enqueue('apply',{id:currentPlan.id});
     case 'next':
+      if (missingPlayer()) throw new Error('Choose Plex, Jellyfin or Emby to continue.');
       draft.config.services=withDependencies(draft.config.services);
       if (!pathKeys(draft.config.services).size) return review(draft);
       draft.step=2;
@@ -1133,26 +1138,43 @@ document.addEventListener('change',event=>{
   if (el.name==='enabled') {
     for (const input of $$('.path-input input,.path-input button,textarea',el.closest('.path'))) input.disabled=!el.checked;
   }
-  if (el.name==='preset' || ['player','client'].includes(el.id)) {
-    draft.preset=$('[name=preset]:checked').value;
-    draft.player=$('#player').value;
-    draft.client=$('#client').value;
+  if (el.name==='preset') {
+    draft.preset=el.value;
+    const media=mediaPreset(draft.preset);
     const managed=['standard','family'].includes(draft.preset);
+    const player=$('#player');
+    if (!media) draft.player=player.value='';
+    player.required=media;
+    player.disabled=!media;
     $('#client-choice').hidden=!managed;
-    $('#preset-options').hidden=!mediaPreset(draft.preset);
+    $('#preset-options').hidden=!media;
     $('#customize').open=draft.preset==='custom';
-    draft.config.services=mediaPreset(draft.preset)?
-      [draft.player,...presets[draft.preset][2],...(managed?[draft.client]:[])]:[...presets[draft.preset][2]];
-    for (const input of $$('[name=app]')) input.checked=draft.config.services.includes(input.value);
-    countSelected();
-  }
-  if (el.name==='app') {
-    draft.preset='custom';
-    $('#preset-options').hidden=true;
-    $('[name=preset][value=custom]').checked=true;
+    draft.config.services=[...presets[draft.preset][2]];
+    if (media&&draft.player) draft.config.services.unshift(draft.player);
+    if (managed) draft.config.services.push(draft.client);
+  } else if (['player','client'].includes(el.id)) {
+    // Changing a selector must keep any other choices made in Customize.
+    const previous=draft[el.id];
+    draft[el.id]=el.value;
+    const services=new Set(draft.config.services);
+    services.delete(previous);
+    if (el.value) services.add(el.value);
+    draft.config.services=[...services];
+  } else if (el.name==='app') {
     draft.config.services=$$('[name=app]:checked').map(input=>input.value);
-    countSelected();
+    if (!mediaPreset(draft.preset)) {
+      draft.preset='custom';
+      $('[name=preset][value=custom]').checked=true;
+    }
+  } else return;
+  if (mediaPreset(draft.preset)) {
+    // Only reflect servers explicitly selected here or in Customize.
+    const chosen=draft.config.services.filter(id=>playerApps.includes(id));
+    if (!chosen.includes(draft.player)) draft.player=chosen[0]||'';
+    $('#player').value=draft.player;
   }
+  for (const input of $$('[name=app]')) input.checked=draft.config.services.includes(input.value);
+  countSelected();
 });
 dialog.addEventListener('cancel',event=>{
   event.preventDefault();

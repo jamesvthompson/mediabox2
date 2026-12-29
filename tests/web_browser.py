@@ -129,20 +129,39 @@ def provision(page, admin, player):
     assert not page.locator('#storage, [name=gpu], [name=channel]').count()
     check_width(page)
     page.locator('#dialog [data-do=close]').first.click()
-    stage('Reviewing optional media collections')
+    stage('Requiring an explicit server choice for every media collection')
     page.locator('#media-choices summary').first.click()
-    page.locator('[name=preset][value=essential]').check()
-    assert not page.locator('#customize').evaluate('node => node.open')
     selected = page.locator('input[name=app]:checked')
-    assert selected.count() == 1 and selected.first.get_attribute('value') == 'jellyfin'
-    page.locator('[name=preset][value=family]').check()
+    player_select = page.locator('#player')
+    proceed = page.locator('#choose-storage')
+    for collection in ('essential','standard','family'):
+        page.locator(f'[name=preset][value={collection}]').check()
+        assert not page.locator('#customize').evaluate('node => node.open')
+        assert player_select.input_value() == '' and proceed.is_disabled()
+        assert 'Choose Plex, Jellyfin or Emby' in page.locator('#selection-names').inner_text()
+        assert not {'plex','jellyfin','emby'}.intersection(selected.evaluate_all('xs => xs.map(x => x.value)'))
+    page.locator('#customize summary').first.click()
+    add_on=page.locator('[name=app][value=uptimekuma]')
+    add_on.check()
+    assert proceed.is_disabled()
+    player_select.select_option('emby')
+    assert proceed.is_enabled() and add_on.is_checked()
+    page.locator('[name=app][value=emby]').uncheck()
+    assert proceed.is_disabled() and player_select.input_value() == ''
+    add_on.uncheck()
+    player_select.select_option('emby')
+    proceed.click()
+    page.locator('#storage [data-do=back]').click()
+    assert player_select.input_value() == 'emby'
+    player_select.select_option('')
+    assert proceed.is_disabled()
     page.locator('#player').select_option('plex')
     page.locator('#client').select_option('nzbget')
     assert set(selected.evaluate_all('inputs => inputs.map(x => x.value)')) == {
         'plex', 'prowlarr', 'nzbget', 'radarr', 'sonarr', 'seerr'}
     page.locator('[name=preset][value=essential]').check()
     page.locator('#player').select_option('jellyfin')
-    assert selected.count() == 1
+    assert selected.count() == 1 and selected.first.get_attribute('value') == 'jellyfin'
     check_width(page)
     page.locator('#choose-storage').click()
     assert not page.locator('#storage input[name=DLDIR]').count()
@@ -210,6 +229,8 @@ def controls(page):
     assert page.locator(LAUNCH).get_attribute('href') == f'http://{HOST}:8096/'
     for action in ('stop', 'start'):
         page.locator('[data-do=app][data-key=jellyfin]').click()
+        assert not page.locator('#dialog [data-do=remove]').count()
+        assert 'add another one' in page.locator('#dialog').inner_text()
         page.locator(f'#dialog [data-do={action}][data-key=jellyfin]').click()
         job(page)
         assert page.locator(LAUNCH).count() == int(action == 'start')
