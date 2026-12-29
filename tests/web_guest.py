@@ -162,7 +162,7 @@ def main(stage):
             return result
 
     state = wait_for(ready, 'management worker and reboot checks', 240)
-    assert state['installed'] and state['project'] == 'mediabox-media'
+    assert state['installed'] and state['project'] == 'my-stack'
     config = state['config']
     assert config['services'] == ['jellyfin'] and PATHS.items() <= config['paths'].items()
     if stage == 'missing':

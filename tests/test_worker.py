@@ -19,7 +19,7 @@ class Manager(TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve()
         self.env = settings.defaults(self.root,'192.168.1.20','192.168.1.0/24')
-        self.env.update(MEDIABOX_SERVICES='jellyfin portainer',COMPOSE_PROJECT_NAME='mediabox-media',
+        self.env.update(MEDIABOX_SERVICES='jellyfin portainer',COMPOSE_PROJECT_NAME='my-stack',
                         MB_STORAGE='{}',MB_SHARED='["jellyfin","portainer"]',PIAPASS='fixture-only')
         self.old = Mock(env=self.env,ids=['jellyfin','portainer'])
         for target in (patch.object(worker,'ROOT',self.root),

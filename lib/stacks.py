@@ -8,7 +8,7 @@ import re
 import engine
 from settings import PROJECT, ROOT, read_env, require
 
-DEFAULT = 'mediabox-media'
+DEFAULT = 'my-stack'
 MANAGER = 'mediabox-management'
 NAME = re.compile('[a-z0-9][a-z0-9_-]{0,47}')
 IDENTITY = 'com.docker.compose.project'
@@ -57,17 +57,22 @@ def catalogs():
 def inventory():
     """A single label-only query. Never read arbitrary container environments."""
     fields = [IDENTITY,IDENTITY+'.working_dir','com.docker.compose.service','com.docker.compose.oneoff']
-    fmt = '\t'.join(['{{json (.Label "'+k+'")}}' for k in fields]+['{{json .State}}','{{json .Ports}}'])
+    fmt = '\t'.join(['{{json (.Label "'+k+'")}}' for k in fields]+['{{json .State}}','{{json .Ports}}','{{json .Status}}'])
     result = engine.run(['docker','ps','-a','--filter','label='+IDENTITY,'--format',fmt],capture=True)
     groups = {}
     for line in result.splitlines():
-        name, path, app, oneoff, state, ports = map(json.loads,line.split('\t'))
+        name, path, app, oneoff, state, ports, status = map(json.loads,line.split('\t'))
         if not name or name == MANAGER:
             continue
         group = groups.setdefault(name,dict(paths=set(),services={}))
         group['paths'].add(path)
         if not app or oneoff.lower()=='true':
             continue
+        if state == 'running':
+            if '(unhealthy)' in status:
+                state = 'unhealthy'
+            elif '(health: starting)' in status:
+                state = 'starting'
         svc = group['services'].setdefault(app,dict(name=app,state=state,ports=[]))
         if state != svc['state']:
             svc['state']='mixed'

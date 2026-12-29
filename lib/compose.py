@@ -1,6 +1,7 @@
 """Manage trusted Compose projects without rewriting their source or restart policies."""
 import datetime
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import re
 import secrets
 import subprocess
 
+import engine
 import stacks
 from settings import ROOT, atomic, require
 
@@ -55,7 +57,7 @@ def overview():
     managed = {i['name'] for i in items}
     unmanaged = [dict(name=n,path=next(iter(row['paths'])) if len(row['paths'])==1 else '')
                  for n,row in sorted(groups.items()) if n not in managed]
-    return dict(stacks=items,available=list(stacks.suggestions(groups,registered)),unmanaged=unmanaged)
+    return dict(stacks=items,version=os.getenv('MB_VERSION','development'),available=list(stacks.suggestions(groups,registered)),unmanaged=unmanaged)
 
 
 def validate_spec(spec):
@@ -85,7 +87,9 @@ def call(name, spec, args, frozen=None):
     envfile = path/(spec['envFile'] or '.env')
     command = ['docker','compose','--project-directory',str(path),'-p',name,'--env-file',
                str(envfile) if frozen is None and envfile.exists() else '/dev/null']
-    for profile in spec['profiles']:
+    # The saved model already contains only the services enabled at review,
+    # including any profiles originally selected by the project's environment.
+    for profile in spec['profiles'] if frozen is None else ['*']:
         command.extend(['--profile',profile])
     for file in spec['files'] if frozen is None else ['-']:
         command.extend(['-f',str(path/file) if frozen is None else file])
@@ -113,7 +117,28 @@ def check(name, spec):
     require(name not in stacks.catalogs(), 'This name belongs to an application collection.')
     require(all(k==name or v['path']!=spec['path'] for k,v in index().items()),
             'This directory is already registered.')
-    stacks.check_owner(name,spec['path'],stacks.inventory())
+    groups = stacks.inventory()
+    stacks.check_owner(name,spec['path'],groups)
+    return groups
+
+
+def check_ports(name,model,groups):
+    # Test fixed IPv4 bindings for a new deployment. Existing projects may
+    # already own their ports. Docker resolves address ranges and IPv6.
+    if name in groups:
+        return
+    fixed = {}
+    for service,config in model['services'].items():
+        ports = []
+        for p in config.get('ports',[]):
+            host = p.get('host_ip') or '0.0.0.0'
+            port = str(p.get('published',''))
+            if (not port.isdigit() or int(port)==0 or p.get('protocol','tcp') not in ('udp','tcp')
+                    or ipaddress.ip_address(host).version != 4):
+                continue
+            ports.append(dict(p,host_ip=host))
+        fixed[service] = dict(ports=ports)
+    engine.check_ports(fixed)
 
 
 def describe(model):
@@ -161,7 +186,7 @@ def review(body):
         spec = dict(path=body['path'],files=body['files'],profiles=body.get('profiles',[]),
                     envFile=body.get('envFile',''))
         validate_spec(spec)
-    check(name,spec)
+    groups = check(name,spec)
     backup = None
     if operation=='restore':
         backup = body.get('backup')
@@ -173,6 +198,8 @@ def review(body):
     else:
         model = render(name,spec)
     ports,access,warnings = describe(model)
+    if operation!='register':
+        check_ports(name,model,groups)
     services = list(model['services'])
     previous = current['services'] if current else []
     omitted = [s for s in previous if s not in services]
@@ -198,7 +225,7 @@ def snapshot(name,spec,model):
 def apply(plan):
     name,spec,model = plan['stack'],plan['spec'],plan['model']
     operation = plan['operation']
-    check(name,spec)
+    groups = check(name,spec)
     current = record(name)
     require(revision(current)==plan['current'],'Registration changed. Review the stack again.')
     frozen = None
@@ -211,6 +238,7 @@ def apply(plan):
     directory = location(name)
     directory.mkdir(parents=True,exist_ok=True,mode=0o700)
     if operation!='register':
+        check_ports(name,model,groups)
         if current and current['model']!=model:
             snapshot(name,spec,current['model'])
         if operation=='update':

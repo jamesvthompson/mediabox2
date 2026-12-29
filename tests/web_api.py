@@ -56,7 +56,7 @@ api.job('action',dict(action='backup'))
 snapshot = api.state()['backups'][0]['id']
 def player_started():
     return subprocess.check_output(['docker','inspect','--format','{{.State.StartedAt}}',
-                                    'mediabox-media-jellyfin-1'])
+                                    'my-stack-jellyfin-1'])
 started = player_started()
 other_tab = dict(cfg,services=list(cfg['services']),keep=1)
 cfg['services'].append('prowlarr')

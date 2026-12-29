@@ -10,7 +10,7 @@ Define paths in your Compose files. Relative paths resolve under the project dir
 
 ## App catalog stacks
 
-Select **Storage** within the stack. The default `mediabox-media` stack uses `~/mediabox-web/appdata/content`. Other catalog stacks use `~/mediabox-web/appdata/projects/<stack>/content`. Adjust the installation prefix if you used `--dir`. Each stack creates only folders its applications need.
+Select **Storage** within the stack. The default `my-stack` stack uses `~/mediabox-web/appdata/content`. Other catalog stacks use `~/mediabox-web/appdata/projects/<stack>/content`. Adjust the installation prefix if you used `--dir`. Each stack creates only folders its applications need.
 
 Mount external disks on the host first and approve each external media folder with the installer’s `--storage` option. Those approvals are visible to all catalog stacks. Use the same absolute paths in the picker. Avoid multiple writers to the same library or download queue. Keep settings and backups outside shared media folders.
 

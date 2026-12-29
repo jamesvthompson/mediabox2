@@ -110,7 +110,7 @@ def provision(page, admin, player):
     page.locator('#dialog [data-do=close]').first.click()
     check_width(page)
     page.locator('[data-do=new-stack]').click()
-    assert page.locator('[name=stack]').input_value() == 'mediabox-media'
+    assert page.locator('[name=stack]').input_value() == 'my-stack'
     page.locator('#name-stack button[type=submit]').click()
     page.locator('[name=preset][value=custom]').wait_for()
     assert page.locator('[name=preset][value=custom]').is_checked()
@@ -201,7 +201,7 @@ def compose_stack(page):
     page.locator('[data-do=restore-config]').first.wait_for()
     assert before == source.read_bytes()
     page.locator('nav a[href="#stacks"]').click()
-    page.locator('a[href="#home/mediabox-media"]').click()
+    page.locator('a[href="#home/my-stack"]').click()
     page.locator('a[data-launch=jellyfin]').wait_for()
 
 
@@ -214,10 +214,10 @@ def controls(page):
         job(page)
         assert page.locator(LAUNCH).count() == int(action == 'start')
     stage('Creating a manual backup')
-    page.locator('nav a[href="#maintenance/mediabox-media"]').click()
+    page.locator('nav a[href="#maintenance/my-stack"]').click()
     for action in ('stop','start'):
         page.locator(f'[data-do={action}][data-key=""]').click()
-        page.locator('#dialog-title').filter(has_text='all services in mediabox-media').wait_for()
+        page.locator('#dialog-title').filter(has_text='all services in my-stack').wait_for()
         job(page)
     page.locator('[data-do=action][data-key=backup]').click()
     job(page)
@@ -226,15 +226,15 @@ def controls(page):
 
 def refresh_storage(page):
     stage('Refreshing storage warnings and space while preserving an unsaved edit')
-    page.locator('nav a[href="#storage/mediabox-media"]').click()
+    page.locator('nav a[href="#storage/my-stack"]').click()
     movies = page.locator('#storage input[name=MOVIEDIR]')
     edited = movies.input_value() + ' draft'
     movies.fill(edited)
     # Simulate a drive change for one response without touching the host filesystem.
-    state = page.evaluate("async () => (await fetch('/api/state?stack=mediabox-media')).json()")
+    state = page.evaluate("async () => (await fetch('/api/state?stack=my-stack')).json()")
     state['issues'] = ['Check the library disk']
     state['drives'] = [dict(path='/media/test', fs='ext4', readonly=True, free=2**30, total=2**32)]
-    page.route(URL+'/api/state?stack=mediabox-media', lambda route: route.fulfill(json=state), times=1)
+    page.route(URL+'/api/state?stack=my-stack', lambda route: route.fulfill(json=state), times=1)
     refresh = page.locator('[data-do=refresh]')
     refresh.click()
     page.locator('#issues').filter(has_text='Check the library disk').wait_for()
@@ -287,13 +287,13 @@ def find_folders(page):
 
 def share(page, admin, household):
     stage('Enabling a separate household password and sharing only Jellyfin')
-    page.locator('nav a[href="#settings/mediabox-media"]').click()
+    page.locator('nav a[href="#settings/my-stack"]').click()
     mode = page.locator('#refresh-mode')
     assert mode.input_value() == 'manual'
     mode.select_option('live')
-    page.locator('nav a[href="#home/mediabox-media"]').click()
+    page.locator('nav a[href="#home/my-stack"]').click()
     page.locator('.bar small.status').filter(has_text='Live').wait_for()
-    page.locator('nav a[href="#settings/mediabox-media"]').click()
+    page.locator('nav a[href="#settings/my-stack"]').click()
     assert mode.input_value() == 'live'
     mode.select_option('manual')
     form = page.locator('#household')
@@ -321,10 +321,10 @@ def verify_household(page, password):
 def restore(page, snapshot, player):
     stage('Restoring the saved configuration and verifying Jellyfin sign-in')
     page.bring_to_front()
-    page.locator('nav a[href="#maintenance/mediabox-media"]').click()
+    page.locator('nav a[href="#maintenance/my-stack"]').click()
     page.locator(f'[data-do=restore][data-key="{snapshot}"]').click()
     job(page)
-    page.locator('nav a[href="#settings/mediabox-media"]').click()
+    page.locator('nav a[href="#settings/my-stack"]').click()
     assert not page.locator('#sharing input[value=jellyfin]').is_checked()
     verify_player(player)
 

@@ -401,7 +401,7 @@ function nameStack(importing) {
       <div class="actions">${btn('close','Close')}</div>`);
     return;
   }
-  const name=state.stacks.some(s=>s.name==='mediabox-media')?'':'mediabox-media';
+  const name=state.stacks.some(s=>s.name==='my-stack')?'':'my-stack';
   modal(importing?'Import Mediabox':'Create a stack',`<form id="name-stack" data-route="${importing?'import':'setup'}">
     <p>Use lowercase letters, numbers, hyphens or underscores. Each stack gets its own project and application data.</p>
     ${nameInput(name)}<div class="actions">${btn('close','Cancel')}${submit(importing?'Review services':'Choose applications')}</div></form>`);

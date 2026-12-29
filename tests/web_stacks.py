@@ -3,9 +3,10 @@ import json
 import os
 from pathlib import Path
 import secrets
+import socket
 import subprocess
 
-from web_guest import Manager, ROOT, wait_for
+from web_guest import Manager, ROOT
 
 assert os.getenv('GITHUB_ACTIONS')=='true' and os.getenv('RUNNER_ENVIRONMENT')=='github-hosted'
 api = Manager()
@@ -88,6 +89,11 @@ assert set(preview['services'])=={'db','web'} and len(preview['access'])==2
 assert 'changed' in api.job('apply',dict(id=preview['id']),failure=True)
 apply(reg)
 assert not docker('ps','-aq','--filter','label=com.docker.compose.project=sample')
+with socket.socket() as blocker:
+    blocker.bind(('127.0.0.1',18765))
+    blocker.listen()
+    conflict=api.request('plan',dict(custom,operation='deploy'),expected=(400,))
+    assert 'already in use' in conflict['error']
 apply(dict(custom,operation='deploy'))
 assert 'TITLE=second' in container('sample-web-1')['Config']['Env']
 assert container('sample-web-1')['Config']['Labels']['release']=='team'
@@ -130,4 +136,9 @@ operation('forget')
 overview=api.request('stacks')
 assert any(i['name']=='sample' for i in overview['unmanaged'])
 assert container('sample-web-1')['State']['Running']
+original_id=container('sample-web-1')['Id']
+apply(reg)
+assert container('sample-web-1')['Id']==original_id and unchanged()==started
+assert not any(i['name']=='sample' for i in api.request('stacks')['unmanaged'])
+print('Registered running Compose containers without recreating them')
 print('Three isolated stacks, configuration replay, original files, privileges and unmanaged containers passed')
