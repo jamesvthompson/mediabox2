@@ -25,7 +25,7 @@ cid=subprocess.check_output(['docker','ps','-q','--filter','label=com.docker.com
 check_playback(host,cid,env['MOVIEDIR'],ROOT,after_reboot=sys.argv[1]=='reboot',save_for_reboot=True)
 PY
 if [[ ${1:-} != reboot ]]; then
-    ./mediabox.sh drives
+    ./mediabox.sh drives | grep -F "/mnt/media-test"
     ./mediabox.sh gpu-test --gpu none
     ./mediabox.sh benchmark --samples 2
     ./mediabox.sh backup --yes

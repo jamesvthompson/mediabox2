@@ -1,10 +1,12 @@
 # Connect your apps
 
-Run `./mediabox.sh status` to find your browser links. Finish each app’s first-run wizard on your trusted network and set unique sign-in credentials. The automation uses the local machine’s IPv4 address over HTTP. It does not support remote Docker contexts, reverse-proxy subpaths or custom TLS endpoints.
+Run `./mediabox.sh setup` to see the links and first actions for just your apps. Finish sign-in on a trusted network and set unique credentials. The automation uses the local machine’s IPv4 address over HTTP. It does not support remote Docker contexts, reverse-proxy subpaths or custom TLS endpoints.
 
 ## Set up your player
 
-Open the player in your browser and select folders **inside its container**. You can stop after verifying playback if you only need a player. Use the last column when another app in the same stack asks how to reach your server.
+On a **new Jellyfin installation**, the terminal can create the first administrator and add Movies, TV Shows and Music. Choose the folders, decide whether to use online metadata or local artwork and descriptions, and enter a unique password twice. Confirm the final prompt to make changes. The installer sends the password directly to the local server and keeps it out of its settings and logs. Use the browser for an existing, imported or partially configured account. If a scan or library step fails after the account is created, sign in there to finish it.
+
+For browser setup, open the player and select folders **inside its container**. You can stop after verifying playback if you only need a player. Use the last column when another app in the same stack asks how to reach your server.
 
 | Player | Browser port | TV | Movies | Music | Other media | Internal host and port |
 | --- | --- | --- | --- | --- | --- | --- |

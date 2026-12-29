@@ -17,22 +17,32 @@ SABnzbd and NZBGet support Usenet. qBittorrent VPN and Deluge VPN require PIA an
 
 ## New installation
 
-Use an Ubuntu 24.04 host with local [Docker Engine and the Compose plugin](https://docs.docker.com/engine/install/ubuntu/). Choose a regular account with trusted Docker access. Access to the Docker daemon is administrator-level. The installer will not replace your Docker packages. Use a trusted LAN. Keep published ports off the public internet.
+On a **fresh Ubuntu Server 24.04** machine, sign in as your regular sudo user on a trusted LAN. Run this from your home directory with curl installed.
 
 ```bash
-sudo apt install git python3 whiptail iproute2 util-linux openssl
+curl -fsSL https://raw.githubusercontent.com/jamesvthompson/mediabox2/rebuild/bootstrap.sh -o mediabox-bootstrap.sh && bash mediabox-bootstrap.sh
+```
+
+[Review the script](bootstrap.sh) before running it. It lists missing packages and asks before installing them or granting this user administrator-level Docker access. It uses Ubuntu's Docker and Compose packages on a clean system and keeps an existing Docker installation. It clones this branch into `~/mediabox-rebuild`, checks the host and starts setup. If Docker access changed, sign in again for future commands. Keep service ports off the public internet.
+
+1. **Choose your apps.** For playback alone, accept Essential and Jellyfin. Choose Plex or Emby if you already use them. Add automation later from the menu.
+2. **Choose your storage.** Keep the local content folder, select a mounted drive by free space, enter one library parent, or choose each folder separately. Mediabox never formats or mounts a drive. See the example below for existing media.
+3. **Review and approve.** Confirm the LAN address, storage paths, apps, ports and backup policy. Software encoding works without a GPU. [Optional hardware acceleration](HARDWARE.md) requires host drivers and player settings.
+4. **Finish setup.** Choose the walkthrough to create a new Jellyfin account and add selected libraries, or complete first sign-in in your browser. Try a title from another device. For an automated stack, follow the [connection guide](INTEGRATIONS.md).
+
+Return to the menu with `mediabox` after signing in again, or `~/mediabox-rebuild/mediabox.sh`. The bootstrap adds a shortcut when `~/.local/bin/mediabox` is free. Running it again on a configured checkout checks the server and shows status. It does not update Git or reinstall the apps.
+
+### Manual installation
+
+If you already manage [Docker Engine and the Compose plugin](https://docs.docker.com/engine/install/ubuntu/), use the regular Docker account. A plain text menu works without Whiptail. Use `:q` at text prompts or Ctrl+C to cancel.
+
+```bash
+sudo apt install git python3 whiptail iproute2 util-linux openssl curl
 git clone --branch rebuild --single-branch https://github.com/jamesvthompson/mediabox2.git mediabox-rebuild
 cd mediabox-rebuild
 ./mediabox.sh doctor
 ./mediabox.sh
 ```
-
-1. Run **Check this computer before setup** or use `doctor` as above. Check Docker access, LAN addresses, optional VPN prerequisites and local free space. Choose **Set up a new server**. For playback alone, pick Essential.
-2. Confirm your LAN interface and storage. Choose **Use the local content folder** for an empty library, **One folder** for an existing parent directory, or **Set each path separately** if your library or download folder spans disks. The installer shows the selected paths before you commit.
-3. Review the changes. Cancel leaves your previous settings intact. The installer validates native Compose output, pulls images and records the selected image digests.
-4. Finish first sign-in in your player. Use **Connect applications** for library roots, Prowlarr and supported downloaders. Verify an authorized sample end to end using [the setup guide](INTEGRATIONS.md).
-
-Run `./mediabox.sh link` to add a user-owned shortcut at `~/.local/bin/mediabox`. With that directory on your PATH you can run `mediabox` from anywhere. A plain terminal menu is available without Whiptail. Use `:q` in ordinary text prompts or Ctrl+C to cancel.
 
 ### Already have a library?
 
@@ -49,7 +59,7 @@ The final screen shows browser links and library paths inside each player. An ad
 
 ## Everyday commands
 
-Run `./mediabox.sh` for the menu. The old `mediabox2.sh` entry point remains supported.
+From the checkout, run `./mediabox.sh` for the menu. The old `mediabox2.sh` entry point remains supported.
 
 ```bash
 ./mediabox.sh catalog
@@ -72,9 +82,22 @@ These are separate examples. Run install only on a clean checkout. Changing a se
 
 - **Review** with `plan`. It does not pull images, write an active configuration or start containers. It may create the private activity log and operation lock.
 - **Start and stop** with `start`, `stop` or `restart`, optionally followed by selected services. Use `rebuild` to reapply definitions at saved image versions. Use `update` to pull new images. Neither updates Git source.
-- **Protect data.** Changes to an installed stack pause services for a verified local backup. Allow space for the entire app data copy. Snapshots are not automatically pruned. Keep off-host copies. Media libraries need independent backups. Use `restore /path/to/snapshot` to recover. Reset backs up and removes project containers and archives the settings. It retains bind-mounted data.
+- **Protect data.** Changes to an installed stack pause services for a verified local backup. Allow space for the entire app data copy. New installs keep three automatic restore points. Existing installs and imports keep all by default. Manual backups stay protected. Keep off-host copies. Media libraries need independent backups. Use `restore /path/to/snapshot` to recover. Reset backs up and removes project containers and archives the settings. It retains bind-mounted data.
 - **Automation.** Use `--yes` only with a reviewed selection. Adding legacy or admin modules without prompts also requires `--allow-risk`. Enter new passwords interactively. Do not put credentials in command arguments. Use `--project` for a new distinct Compose project and `--ip` for a specific local address. Check port conflicts when multiple projects share a host.
 - **Troubleshooting.** Run `status`, `doctor` and `logs SERVICE`. The installer checks new port bindings before pulling images. If a port is busy, identify the existing owner before making changes. On a host with several IPv4 addresses, include `--ip` for unattended installation or import. The local install.log records operations. Debug mode prints command structure. Application logs can contain sensitive values. Redact them before sharing.
+
+## First-run and maintenance tools
+
+| Command | What it does |
+| --- | --- |
+| `./mediabox.sh setup` | Resume first sign-in, review folders and add supported connections with approval |
+| `./mediabox.sh drives` | List mounted media disks, free space and write access |
+| `./mediabox.sh vpn-check` | With permission, compare public IPv4 addresses and inspect tunnel, firewall, DNS and IPv6 routes. [Limits and privacy](ovpn/README.md) |
+| `./mediabox.sh gpu-test` | Run a short synthetic encode in Plex or Jellyfin. [GPU guide](HARDWARE.md) |
+| `./mediabox.sh backups` | Preview space requirements and eligible automatic backups. Change retention in Settings |
+| `./mediabox.sh benchmark --samples 3` | Measure per-app CPU, memory and local TCP connection time |
+
+Mediabox takes a brief sample when apps are installed, changed or updated. Run the benchmark again after library scans settle. It keeps only the latest measurement in the private `.benchmark.json` and compares memory for matching apps and measurement type. Choose 1–10 samples. TCP time measures connection setup. Use playback on your intended devices to evaluate streaming quality. No monitoring service runs in the background.
 
 ## How it works
 
@@ -88,6 +111,7 @@ The generated .mounts.json records storage identity. The .images.json override r
 | [Connections](INTEGRATIONS.md) | Credentials, root folders and dashboard setup |
 | [Recovery](RECOVERY.md) | Read-only legacy check, copy, backup and restore |
 | [VPN](ovpn/README.md) | Profile selection and tunnel checks |
+| [Hardware](HARDWARE.md) | Encoder setup and checks for Intel, AMD and NVIDIA |
 | [Testing](TESTING.md) | Automated coverage, remaining hardware and account tests |
 
 ## Attribution

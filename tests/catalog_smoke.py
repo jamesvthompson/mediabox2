@@ -42,6 +42,7 @@ runpy.run_path('lib/mediabox.py',run_name='__main__')
     if p.returncode:
         print(p.stdout[-2000:])
         raise RuntimeError(f'{args[0]} exited {p.returncode}')
+    return p.stdout
 
 
 def running():
@@ -117,8 +118,17 @@ def main(app):
     cli('install',app,'--yes','--allow-risk')
     env = settings.read_env(ROOT/'.env')
     assert env['MEDIABOX_SERVICES'].split() == settings.resolve([app],apps)
+    assert env['BACKUP_KEEP']=='3'
     model = engine.Stack(env,apps,ROOT/'.images.json').model()
     ready(app,model)
+    from first_run import TIPS
+    guidance=cli('setup','--yes')
+    assert TIPS[app] in guidance
+    report=ROOT/'.benchmark.json'
+    assert report.stat().st_mode & 0o777 == 0o600
+    baseline=json.loads(report.read_text())
+    assert baseline['stage']=='startup' and set(baseline['apps'])==set(model)
+    assert 'Backup preview only' in cli('backups')
     cli('status')
     cli('doctor')
     cli('restart')
@@ -129,7 +139,7 @@ def main(app):
     cli('restore',str(checkpoint.parent),'--yes')
     assert settings.read_env(ROOT/'.env')==env
     ready(app,model)
-    print('PASS',app,'plan, install, readiness, status, doctor, restart, backup and restore')
+    print('PASS',app,'install, guidance, benchmark, readiness, restart, backup and restore')
 
 
 if __name__ == '__main__':

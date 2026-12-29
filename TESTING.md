@@ -14,11 +14,20 @@ python3 -m unittest ovpn.test_check -v
 
 The tests use temporary fixtures and injected failures for service resolution, cancellation, private settings, mount identity, missing or mismatched modules, failed start/pull/down, manifest verification, migration, partial restore, dashboards, application APIs and VPN configuration. The VPN parser tests use synthetic files. Registry checks require Docker Buildx and make requests for public image manifests.
 
+## From a clean Ubuntu server to playback
+
+[Fresh Ubuntu install](https://github.com/jamesvthompson/mediabox2/actions/workflows/fresh.yml) boots an independent Ubuntu 24.04 amd64 guest from a signed, checksum-verified cloud image. It starts without Docker. The runner attaches a temporary second disk with existing Movies, TVShows and MP3 folders. The test account has passwordless sudo only in this throwaway VM. The installer still requires explicit consent for host changes.
+
+1. Fetch the bootstrap at the tested commit, use the text menus to approve package installation and select Essential, Jellyfin and the media drive. Rerun the installer and check that configuration stays intact.
+2. Drive the account wizard through a terminal with a generated password. Add a movie library with local metadata, index a two-second synthetic silent video and compare the streamed bytes with the source.
+3. Check storage, the software encoder, benchmark, backup and diagnostics. From outside the guest, sign in through a loopback-only forwarded port, verify a partial read and decode the entire video.
+4. Reboot the guest and verify a new boot ID, the mounted disk, the original file, the account and playback. The test password lives briefly in a private guest file, outside the backup inventory. The test removes it at the second login and destroys the VM.
+
 ## Disposable Ubuntu 24.04 jobs
 
-- **Ubuntu** validates the catalog and preset matrix with native Compose. It installs Jellyfin in a temporary checkout, verifies the published information endpoint, serves a synthetic silent test clip via the local API and checks the media mount. It applies and removes Homer, performs a backup, update, start, stop and restore, and checks that reset preserves the sample file.
+- **Ubuntu** validates all 51 apps and 81 preset and encoder combinations with native Compose. It installs Jellyfin in a temporary checkout, verifies the published information endpoint, serves a synthetic silent test clip via the local API and checks the media mount. It applies and removes Homer, checks automatic retention with a protected manual copy, update, start, stop and restore, and checks that reset preserves the sample file.
 - **Standard** starts Jellyfin, Sonarr, Radarr, Prowlarr and SABnzbd. It verifies the same completed file from three containers, exercises the API integrations twice, then checks a local backup.
-- **Family** starts Plex and Seerr with the same four automation services, checks first-run availability and takes a backup. It does not use a Plex account.
+- **Family** starts Plex and Seerr with the same four automation services, checks first-run availability, encodes a silent MJPEG sample with the bundled Plex transcoder and takes a backup. It does not use a Plex account.
 - **Migration** checks a separate synthetic installation with local media paths, copies a settings marker into a fresh Jellyfin installation and checks both the original and new paths.
 - **Registry** resolves the default manifest for each module. Alternative Plex tags and platform-specific images still require separate testing. An unavailable image or registry timeout fails this job.
 
@@ -28,7 +37,7 @@ The startup statistics in the logs are snapshots on fresh hosts. They do not mea
 
 Use [Individual app checks](https://github.com/jamesvthompson/mediabox2/actions/workflows/catalog.yml) on the rebuild branch. The workflow can run the entire catalog on separate Ubuntu 24.04 machines. Pushing changes to individual modules selects those modules and any dependent apps. Updating the catalog test itself requests the full matrix. Check the job list for the scope of a particular run.
 
-Each job previews one selection. For the 49 selections without a VPN, the test runs install, checks the published web endpoint or service process, runs status and doctor, restarts, makes a verified backup, restores it and checks availability again. It checks that the recovered settings match. Required passwords are generated inside the disposable job. The tests never submit real household information.
+Each job previews one selection. For the 49 selections without a VPN, the test runs install, checks the published web endpoint or service process, checks the setup guide, startup benchmark, backup forecast, status and doctor, restarts, makes a verified backup, restores it and checks availability again. It checks that the recovered settings match. Required passwords are generated inside the disposable job. The tests never submit real household information.
 
 - A successful web check accepts an initial page, redirect or authentication prompt. It cannot validate all controls behind a login. The Plex and Jellyfin preset jobs check specific responses. The Jellyfin playback job also indexes and streams a synthetic clip.
 - Tdarr Node includes the required server. Its own image health check must report the worker connected. Watchtower has no web UI. The test checks for the running scheduler.
