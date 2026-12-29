@@ -6,6 +6,7 @@ on:
     paths:
       - 'modules/*.yml'
       - 'tests/catalog_smoke.py'
+      - 'tests/vpn_smoke.py'
       - '.github/workflows/catalog.yml'
 permissions:
   contents: read
@@ -32,10 +33,13 @@ jobs:
           if before and not subprocess.call(['git','cat-file','-e',before],stderr=subprocess.DEVNULL):
               changed = subprocess.check_output(['git','diff','--name-only',before,'HEAD'],text=True).splitlines()
               if 'tests/catalog_smoke.py' not in changed:
+                  if 'tests/vpn_smoke.py' in changed:
+                      selected.update({'delugevpn','qbittorrentvpn'})
                   for app in apps:
                       if any(f'modules/{name}.yml' in changed for name in resolve([app],apps)):
                           selected.add(app)
-          print("names="+json.dumps(sorted(selected or apps)))
+          priority = {'tdarr-node','delugevpn','qbittorrentvpn'}
+          print("names="+json.dumps(sorted(selected or apps, key=lambda app:(app not in priority,app))))
           PY
   test:
     needs: list

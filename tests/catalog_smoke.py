@@ -3,7 +3,6 @@ import http.client
 import json
 import os
 from pathlib import Path
-import secrets
 import ssl
 import subprocess
 import sys
@@ -107,64 +106,13 @@ def ready(app, model):
                     raise TimeoutError('Tdarr worker did not register')
 
 
-def offline_client(app, image, port):
-    """Exercise only the client UI on loopback, in a separate container without a NIC."""
-    cid = docker('run','-d','--network','none','-e','VPN_ENABLED=no','-e','ENABLE_PRIVOXY=no',
-                 '-e',f'PUID={os.getuid()}','-e',f'PGID={os.getgid()}',image)
-    try:
-        state = json.loads(docker('inspect',cid))[0]
-        assert state['HostConfig']['NetworkMode']=='none' and not state['HostConfig']['PortBindings']
-        for attempt in range(2):
-            if attempt:
-                docker('restart',cid)
-            deadline=time.monotonic()+60
-            while time.monotonic()<deadline:
-                p=subprocess.run(['docker','exec',cid,'curl','-s','-o','/dev/null','-w','%{http_code}',
-                                  '--max-time','3',f'http://127.0.0.1:{port}/'],
-                                 text=True,capture_output=True,timeout=8)
-                if p.returncode==0 and p.stdout in ('200','301','302','303','307','401'):
-                    print("OFFLINE",app,"HTTP",p.stdout,"after",('restart' if attempt else 'startup'))
-                    break
-                time.sleep(2)
-            else:
-                raise TimeoutError(f'{app} did not answer on isolated loopback')
-    finally:
-        docker('rm','-f','-v',cid)
-
-
-def vpn(app, apps):
-    # No credentials, public VPN endpoint or real tunnel. Keep the client isolated.
-    p = subprocess.run([str(ROOT/'mediabox.sh'),'install',app,'--yes'],stdin=subprocess.DEVNULL,
-                       capture_output=True,text=True,timeout=60)
-    assert p.returncode and 'PIA' in p.stderr and not running() and not (ROOT/'.env').exists()
-    ip, network = next(iter(settings.addresses().items()))
-    env = settings.defaults(ROOT, ip, network)
-    env.update(MEDIABOX_SERVICES=app, PIAUNAME='fixture', PIAPASS=secrets.token_hex(18))
-    stack = engine.Stack(env,apps)
-    model = stack.model()
-    assert model[app]['environment']['VPN_ENABLED'] == 'yes'
-    stack.lock_images(model, ROOT/'.fixture.json')
-    engine.prepare_paths(model,env)
-    offline = ROOT/'.offline.json'
-    offline.write_text(json.dumps({'networks':{'default':{'internal':True}}}))
-    stack.files.append(offline)
-    stack.call('up','-d')
-    time.sleep(8)
-    data = json.loads(docker('inspect',running()[app]))[0]
-    assert data['State']['StartedAt'].startswith('20')
-    assert data['RestartCount'] or not data['State']['Running'], 'Expected rejection without profile'
-    print('VPN guard',app,'did not remain up without a provider profile',data['State']['Status'])
-    stack.call('down')
-    offline_client(app, data['Image'], apps[app]['port'])
-    print('LIMITED',app,'credential refusal and client-only startup/restart. No live tunnel.')
-
-
 def main(app):
     apps = settings.catalog()
     assert app in apps and not running() and not (ROOT/'.env').exists()
     cli('plan',app)
     if app in ('delugevpn','qbittorrentvpn'):
-        return vpn(app,apps)
+        from vpn_smoke import vpn
+        return vpn(app,apps,ROOT,docker,running)
     assert not (ROOT/'.env').exists() and not running()
     cli('install',app,'--yes','--allow-risk')
     env = settings.read_env(ROOT/'.env')
