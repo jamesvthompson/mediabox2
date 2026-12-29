@@ -129,6 +129,11 @@ def prepare_paths(model, env):
     for p in media + [media[0]/'completed',media[0]/'incomplete']:
         if not p.exists():
             p.mkdir(parents=True,exist_ok=True)
+    if 'plex' in model:
+        # Plex creates the parent directories as root if they are absent.
+        logs = ROOT/'plex/Library/Application Support/Plex Media Server/Logs'
+        require(logs.resolve()==logs, 'Check linked Plex config directories.')
+        logs.mkdir(parents=True,exist_ok=True)
     for name,svc in model.items():
         for vol in svc.get('volumes',[]):
             if vol.get('type') != 'bind':

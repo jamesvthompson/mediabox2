@@ -12,6 +12,7 @@
 services:
   sabnzbd:
     image: lscr.io/linuxserver/sabnzbd:latest
+    hostname: sabnzbd
     restart: unless-stopped
     ports:
       - '${IP_ADDRESS}:8085:8080'

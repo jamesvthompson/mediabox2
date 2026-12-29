@@ -112,7 +112,17 @@ def _request(ip, app, key, resource, body=None):
                      None if body is None else json.dumps(body), headers)
         response = conn.getresponse()
         if response.status not in (200, 201, 204):
-            raise _Review(f"{app} {resource} returned HTTP {response.status}. Check its settings")
+            # Expose only known non-sensitive field names for validation errors.
+            fields = set()
+            if response.status == 400:
+                try:
+                    errors = json.loads(response.read(65536))
+                    fields = {row.get("propertyName","").lower() for row in errors}
+                except (ValueError, AttributeError, TypeError):
+                    pass
+            known = fields & {"apikey","host","port","category","tvcategory","moviecategory","baseurl","username","password","version"}
+            hint = ", ".join(sorted(known)) or "settings"
+            raise _Review(f"{app} {resource} returned HTTP {response.status}. Check {hint}")
         data = response.read(2**20 + 1)
         if len(data) > 2**20:
             raise _Review("unexpectedly large API response")
@@ -155,6 +165,10 @@ def _register(call, resource, implementation, target, values, apply):
     else:
         schema["enable"] = True
     fields = _field_map(schema)
+    if implementation == "Sabnzbd":
+        for category, value in (("tvcategory","tv"),("moviecategory","movies")):
+            if category in fields:
+                fields[category]["value"] = value
     for key, value in values.items():
         if key not in fields:
             raise _Review("installed API uses unfamiliar fields")

@@ -128,7 +128,11 @@ def lifecycle(root):
                 assert subprocess.check_output(["docker","exec",cid,"cat","/data/completed/sample.txt"])==shared.read_bytes()
             cli("doctor")
             cli("connect","--yes")
-            cli("connect","--yes")
+            second = subprocess.check_output([str(root/"mediabox.sh"),"connect","--yes"],
+                                             cwd=root.parent,text=True,stdin=subprocess.DEVNULL)
+            print(second,flush=True)
+            assert second.count("matching entry already present")==4
+            assert second.count("root folder present")==2
             stats(containers())
             cli("backup","--yes")
             print("Five-service stack and completed download mapping passed",flush=True)
