@@ -1,0 +1,23 @@
+name: Mediabox rebuild checks
+on:
+  push:
+    branches: [rebuild]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Shell and Python tests
+        run: |
+          for f in *.sh lib/*.sh; do if test -f "$f"; then bash -n "$f"; fi; done
+          python3 -m unittest discover -s tests -v
+      - name: Docker Compose and disposable smoke test
+        run: |
+          docker compose version
+          if test -f tests/compose_smoke.py; then python3 tests/compose_smoke.py; fi
