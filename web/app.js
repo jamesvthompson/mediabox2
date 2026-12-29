@@ -609,7 +609,7 @@ const actions={
   backups:'Check disk space and automatic backup retention.',
   restore:'Replace the current settings and app data with the selected backup. This will interrupt running applications.',
   'storage-check':'Check library paths and disk access.',
-  'gpu-test':'Run a short test encode with your configured hardware.',
+  'gpu-test':'Run a short test encode using the configured CPU or GPU.',
   'vpn-check':'Compare public IP addresses through api.ipify.org. This sends a request from the host and the VPN container.',
   probe:'Inspect connections between supported services without changing them.',
   connect:'Configure connections between supported applications. Run Check connections first and review the results.',
@@ -633,7 +633,7 @@ function maintenance() {
   const tests=installed?['doctor']:[];
   if (installed) {
     tests.push('storage-check','benchmark');
-    if (state.config.gpu!=='none') tests.push('gpu-test');
+    if (selected().some(a=>['plex','jellyfin'].includes(a.id))) tests.push('gpu-test');
     if (selected().some(a=>a.id.includes('vpn'))) tests.push('vpn-check');
     if (selected().some(a=>['sonarr','radarr','prowlarr','lidarr'].includes(a.id))) tests.push('probe','connect');
   }
@@ -641,6 +641,8 @@ function maintenance() {
    `${installed?`<div class="panel">${section('Diagnostics')}${tests.map(actionRow).join('')}</div>`:''}
     ${installed||snapshots?`<div class="panel">${section('Backups')}
       ${installed?actionRow('backup')+actionRow('backups'):''}${snapshots||'<p>No backups yet.</p>'}</div>`:''}
+    ${installed?`<div class="panel">${section('All media applications','The manager stays available. Stopping or restarting apps interrupts playback and transfers.')}
+      <div class="buttons">${btn('start','Start all','play')}${btn('restart','Restart all','refresh')}${btn('stop','Stop all','minus','danger')}</div></div>`:''}
     <div class="panel">${section('Task history','Open a task to view its output.')}${jobs||'<p>No tasks recorded yet.</p>'}</div>`,
     installed?btn('update-all','Update applications','refresh'):'');
 }
@@ -648,7 +650,8 @@ function confirmAction(action,appId='',snapshot='') {
   task={action};
   if (appId) task.app=appId;
   if (snapshot) task.snapshot=snapshot;
-  const title=actionNames[action]+(appId?' '+nameOf(appId):'');
+  const wholeStack=!appId && ['start','stop','restart'].includes(action);
+  const title=actionNames[action]+(appId?' '+nameOf(appId):wholeStack?' all media applications':'');
   if (action==='connect') {
     const clients=selected().filter(a=>['qbittorrentvpn','delugevpn','nzbget'].includes(a.id));
     const choices={'':'Skip password-based clients',...Object.fromEntries(clients.map(a=>[a.id,a.name]))};
@@ -659,7 +662,7 @@ function confirmAction(action,appId='',snapshot='') {
       <div class="actions">${btn('close','Cancel')}${submit('Connect apps','confirm-action')}</div></form>`);
     return;
   }
-  modal(title,`<p>${esc(actions[action])}</p>${snapshot?warn(snapshot):''}
+  modal(title,`<p>${esc(wholeStack?(action==='start'?'This will start all installed apps, including any you stopped individually.':'This interrupts playback and transfers. The management page stays online.'):actions[action])}</p>${snapshot?warn(snapshot):''}
     <div class="actions">${btn('close','Cancel')}<button type="button" id="confirm-action" data-do="confirm" class="${action==='restore'?'danger':'primary'}">${esc(actionNames[action])}</button></div>`);
 }
 function jellyfin() {

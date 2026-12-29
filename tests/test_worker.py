@@ -39,6 +39,24 @@ class Manager(TestCase):
             with self.assertRaises(ValueError):
                 worker.dispatch('GET',path,'household',{})
 
+    def test_poll_during_restore_uses_last_coherent_view(self):
+        with patch.dict(worker.last_view,{'admin':{'apps':[], 'installed':True}}), \
+             patch.object(worker,'jobs',[dict(status='running',action='restore')]), \
+             patch.object(worker,'busy') as busy,patch.object(worker,'state') as state:
+            busy.is_set.return_value=True
+            view=worker.dispatch('GET','/api/state','admin',{})
+            state.assert_not_called()
+            self.assertTrue(view['installed'])
+            self.assertEqual('restore',view['jobs'][0]['action'])
+            worker.dispatch('GET','/api/state','household',{})
+            state.assert_called_once_with(True)
+
+    def test_transient_interface_with_missing_address(self):
+        rows = [{},{'ifname':'eth0','addr_info':[{'scope':'global'},
+                {'scope':'global','local':'192.168.1.4','prefixlen':24}]}]
+        with patch.object(settings.subprocess,'run',return_value=Mock(returncode=0,stdout=json.dumps(rows))):
+            self.assertEqual({'192.168.1.4':'192.168.1.0/24'},settings.addresses())
+
     def test_closed_routes(self):
         for method,role,path,obj in [('POST','admin','/api/action',dict(action='exec')),
               ('GET',None,'/api/state',{}),('POST','admin','/api/apply',{'id':'x'}),

@@ -5,6 +5,9 @@ on:
     branches: [rebuild, web-manager]
     paths:
       - 'modules/*.yml'
+      - 'lib/worker.py'
+      - 'lib/volumes.py'
+      - 'lib/engine.py'
       - 'tests/catalog_smoke.py'
       - 'tests/vpn_smoke.py'
       - '.github/workflows/catalog.yml'
@@ -32,13 +35,13 @@ jobs:
           before = os.getenv('BEFORE')
           if before and not subprocess.call(['git','cat-file','-e',before],stderr=subprocess.DEVNULL):
               changed = subprocess.check_output(['git','diff','--name-only',before,'HEAD'],text=True).splitlines()
-              if 'tests/catalog_smoke.py' not in changed:
+              if not set(changed) & {'tests/catalog_smoke.py','lib/worker.py','lib/volumes.py','lib/engine.py'}:
                   if 'tests/vpn_smoke.py' in changed:
                       selected.update({'delugevpn','qbittorrentvpn'})
                   for app in apps:
                       if any(f'modules/{name}.yml' in changed for name in resolve([app],apps)):
                           selected.add(app)
-          priority = {'tdarr-node','delugevpn','qbittorrentvpn','couchpotato','headphones','emby','jackett'}
+          priority = {'tdarr-node','delugevpn','qbittorrentvpn','couchpotato','headphones','emby','jackett','netdata','speedtest'}
           print("names="+json.dumps(sorted(selected or apps, key=lambda app:(app not in priority,app))))
           PY
   test:

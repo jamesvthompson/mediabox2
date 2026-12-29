@@ -73,7 +73,12 @@ if [[ -n $revision || ! -f "$source_dir/manager/Dockerfile" ]]; then
     (umask 022; tar -xzf "$work/src.tgz" --strip-components=1 -C "$work")
     source_dir=$work
 fi
-version=${revision:-$(sha256sum "$source_dir"/lib/*.py "$source_dir"/web/* "$source_dir"/webserver/*.py "$source_dir"/manager/{init.py,Dockerfile} "$source_dir"/modules/*.yml "$source_dir"/ovpn/check.py "$source_dir"/compose.base.yml "$source_dir"/legacy-migration-prep.sh | sha256sum | cut -c1-16)}
+version=${revision:-$(
+    cd "$source_dir"
+    sha256sum lib/*.py web/* webserver/*.py manager/{init.py,Dockerfile} modules/*.yml \
+        ovpn/check.py compose.base.yml legacy-migration-prep.sh homer_assets/icons/*.png |
+        sha256sum | cut -c1-16
+)}
 tag=${version:0:16}
 for component in worker web; do
     "${d[@]}" build --target "$component" -f "$source_dir/manager/Dockerfile" \

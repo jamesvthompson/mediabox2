@@ -8,7 +8,7 @@
 - **Migration** imports a synthetic stopped legacy server with existing media folders. It verifies the original files, saved approvals, pairing and paused state after reinstalling.
 - **Guest** boots an independent Ubuntu 24.04 image without Docker. It downloads this commit’s installer, mounts a test disk, runs Jellyfin through HTTPS setup, plays a video, reboots with and without storage and verifies playback after recovery.
 
-[Individual app checks](https://github.com/jamesvthompson/mediabox2/actions/workflows/catalog.yml?query=branch%3Aweb-manager) run each selection on a separate host through the Docker manager. The VPN cases validate refusal without credentials, isolation and client startup without using a real subscription. The full catalog runs on manual dispatch and catalog test changes. Module-only pushes can target a subset.
+[Individual app checks](https://github.com/jamesvthompson/mediabox2/actions/workflows/catalog.yml?query=branch%3Aweb-manager) run each selection on a separate host through the Docker manager. The VPN cases validate refusal without credentials, isolation and client startup without using a real subscription. The full catalog runs on manual dispatch and changes to the main catalog test, worker, engine or storage implementation. Module-only pushes can target a subset.
 
 Allow for registry throttling, network failures and startup timeouts. Review the job logs for each failed test before treating a build as verified. Check actual hardware encoding, VPN egress, commercial accounts, mergerfs hardware and existing databases on a separate test host before cutover.
 

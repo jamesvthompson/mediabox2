@@ -104,10 +104,10 @@ def addresses():
     require(cmd.returncode == 0, 'Cannot inspect network interfaces. Check iproute2 access.')
     addrs = {}
     for row in json.loads(cmd.stdout):
-        if row['ifname'].startswith(('docker','br-','veth')):
+        if not row.get('ifname') or row['ifname'].startswith(('docker','br-','veth')):
             continue
         for a in row.get('addr_info', []):
-            if a.get('scope') == 'global':
+            if a.get('scope') == 'global' and a.get('local') and 'prefixlen' in a:
                 ip = a['local']
                 addrs[ip] = str(ipaddress.ip_interface(f"{ip}/{a['prefixlen']}").network)
     require(addrs, 'No active LAN IPv4 address found.')

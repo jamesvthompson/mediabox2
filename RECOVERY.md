@@ -1,6 +1,18 @@
 # Backups, migration and rollback
 
-Use a local Docker host and the same Linux account that owns the installation. Start from the rebuild checkout. The original installation stays where it is.
+## Docker web manager
+
+Use the original Linux account and host. Before a change, select **Maintenance → Create backup** and wait for verification. This briefly pauses running applications. The HTTPS menu remains available. Record the backup name. The default location is `~/mediabox-web/appdata/backups`. Store an independent offline copy of the full manager directory and back up media separately. Keep ownership, permissions and symlinks intact. Exclude the live IPC socket.
+
+For a normal rollback, restore the media mounts first, then select the verified snapshot in **Maintenance**. Restore replaces the selected application data and manager preferences and starts the saved application set. Existing application data is kept under a private `.recovery-*` directory. Check the previous and restored applications, playback, libraries, queues and household sharing before removing any recovery files. A snapshot does not roll back edits made to media. The web pairing secret, account hashes and TLS identity are separate from application snapshots.
+
+If the menu is unavailable, check `sudo docker compose -p mediabox-management -f "$HOME/mediabox-web/compose.yaml" ps` and the same command with `logs --tail 50` instead of `ps`. Treat logs as private. If a disk is missing, restore its original mount and rerun the installer to refresh the worker’s view. An interrupted install or a damaged image lock can require manual recovery. Do not point the installer at an unrelated project or overwrite missing control files. Preserve any remaining application data before attempting another restore.
+
+For a stopped original installation, use [the browser import instructions](README.md#keep-your-existing-folders). The installer accepts one old directory with `--legacy`. Supply its media locations separately via `--storage`. Switch back by stopping the new media applications in Maintenance, checking that all are stopped, then starting the original project from its own directory. Avoid concurrent writes.
+
+## Earlier terminal workflow
+
+The following commands apply only to the earlier terminal checkout. Use a local Docker host and the same Linux account that owns the installation. Start from the rebuild checkout. The original installation stays where it is.
 
 ## Upgrading an earlier rebuild
 

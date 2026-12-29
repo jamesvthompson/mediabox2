@@ -48,6 +48,7 @@ jobs = []
 gate = threading.RLock()
 journal = threading.RLock()
 busy = threading.Event()
+last_view = {}
 
 
 def initial():
@@ -464,11 +465,14 @@ def execute(job, op, payload):
             try:
                 persist()
             finally:
+                last_view.clear()
                 busy.clear()
 
 
 def submit(op,payload):
     require(not busy.is_set(),'Wait for the current task to finish.')
+    if op!='resume' and 'admin' not in last_view:
+        last_view['admin'] = state()
     job = dict(id=secrets.token_hex(12),action=op,status='queued',message='Waiting',output='',
                started=datetime.datetime.now(datetime.timezone.utc).isoformat())
     with journal:
@@ -480,11 +484,25 @@ def submit(op,payload):
     return dict(id=job['id'])
 
 
+def view(role):
+    # While a job is replacing settings or containers, return the most recent
+    # consistent view plus live job status. Do not poll Docker during every refresh.
+    with gate:
+        with journal:
+            if busy.is_set() and role in last_view:
+                if role=='household':
+                    return last_view[role]
+                return dict(last_view[role],jobs=[dict(j) for j in jobs])
+        result = state(role=='household')
+        last_view[role] = result
+        return result
+
+
 def dispatch(method,url,role,body):
     require(role in ('admin','household'),'Sign in to continue.')
     route = urlsplit(url)
     if method=='GET' and route.path=='/api/state':
-        return state(role=='household')
+        return view(role)
     require(role=='admin','Administrator required.')
     if method=='GET' and route.path=='/api/regions':
         names = json.loads(engine.run([sys.executable,str(SOURCE/'ovpn/check.py'),'--regions'],capture=True))
@@ -518,7 +536,10 @@ class Handler(BaseHTTPRequestHandler):
             code = 200
         except (ValueError,RuntimeError,OSError) as err:
             reply,code = {'error':str(err)},400
-        except (KeyError,TypeError,AttributeError):
+        except (KeyError,TypeError,AttributeError) as err:
+            import traceback
+            frame = traceback.extract_tb(err.__traceback__)[-1]
+            print('Bad request',type(err).__name__,Path(frame.filename).name,frame.lineno,flush=True)
             reply,code = {'error':'Check settings and try again.'},400
         except Exception as err:
             print('Request error type:',type(err).__name__,flush=True)

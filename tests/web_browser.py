@@ -148,6 +148,10 @@ def controls(page):
         assert page.locator(LAUNCH).count() == int(action == 'start')
     stage('Creating a manual backup')
     page.locator('nav a[href="#maintenance"]').click()
+    for action in ('stop','start'):
+        page.locator(f'[data-do={action}][data-key=""]').click()
+        page.locator('#dialog-title').filter(has_text='all media applications').wait_for()
+        job(page)
     page.locator('[data-do=action][data-key=backup]').click()
     job(page)
     return page.locator('.row').filter(has_text='Manual').locator('[data-do=restore]').first.get_attribute('data-key')

@@ -42,6 +42,8 @@ assert set(os.listdir(ROOT/'appdata/content'))=={'movies'}
 assert plan()['unchanged']
 print('No arbitrary directories, no replay, no unused media folders')
 api.job('action',dict(action='doctor'))
+api.job('action',dict(action='gpu-test'))
+api.job('action',dict(action='storage-check'))
 api.job('action',dict(action='backup'))
 snapshot = api.state()['backups'][0]['id']
 def player_started():
