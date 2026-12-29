@@ -178,6 +178,26 @@ class Storage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'missing'):
             v.mount_ids(self.env,fresh)
 
+    def test_worker_requires_host_mount_table(self):
+        self.info.unlink()
+        with patch.dict(os.environ, MB_WORKER='1'):
+            with self.assertRaisesRegex(ValueError,'mount information'):
+                self.prepare()
+        self.assertFalse(self.root.exists())
+
+    def test_exchanging_a_folder_for_a_link_cannot_redirect_the_picker(self):
+        child = self.disk/'folder'
+        child.mkdir()
+        inspect = v._existing
+        def swap(path):
+            result = inspect(path)
+            child.rmdir()
+            child.symlink_to(self.project)
+            return result
+        with patch.object(v, '_existing', side_effect=swap):
+            with self.assertRaises(OSError):
+                v.browse(str(child))
+
     def test_readonly_or_stale_host_mount(self):
         self.env['MOVIEDIR'] = str(self.disk)
         self.mount(self.disk,'/dev/sdb',flags='ro')

@@ -4,12 +4,11 @@ import os
 import re
 import shutil
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
-import settings
-from settings import CLIENTS, PATHS, ROOT, require
+from settings import CLIENTS, PATHS, ROOT, SOURCE, require
 
-SOURCE = getattr(settings, 'SOURCE', ROOT)
 HOSTINFO = Path('/host/mountinfo')
 UUIDS = Path('/host/uuid')
 PLAYERS = {'plex', 'emby', 'jellyfin'}
@@ -287,8 +286,9 @@ def mount_ids(env, previous=None):
     return saved
 
 
-def _mkdir(path):
-    """Create missing components without following links, even if one is swapped in."""
+@contextmanager
+def _directory(path, create=False):
+    """Walk directory handles without following links, even if a link is swapped in."""
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     fd = os.open('/', flags)
     try:
@@ -296,10 +296,13 @@ def _mkdir(path):
             try:
                 child = os.open(part, flags, dir_fd=fd)
             except FileNotFoundError:
+                if not create:
+                    raise
                 os.mkdir(part, mode=0o775, dir_fd=fd)
                 child = os.open(part, flags, dir_fd=fd)
             os.close(fd)
             fd = child
+        yield fd
     finally:
         os.close(fd)
 
@@ -309,7 +312,8 @@ def prepare(model, env):
     mount_ids(dict(env, MEDIABOX_SERVICES=' '.join(model)))
     for path in plan.paths:
         if not path.exists():
-            _mkdir(path)
+            with _directory(path, create=True):
+                pass
     for path in plan.probes:
         try:
             with tempfile.NamedTemporaryFile(dir=Path(env['DLDIR'])/'completed') as source, \
@@ -328,14 +332,15 @@ def browse(path=''):
     existing = _existing(folder)
     children = []
     if existing == folder:
-        with os.scandir(folder) as entries:
+        with _directory(folder) as fd, os.scandir(fd) as entries:
             for entry in entries:
                 if entry.is_dir(follow_symlinks=False):
+                    child = str(folder/entry.name)
                     try:
-                        _approved(_path(entry.path), browsing=True)
+                        _approved(_path(child), browsing=True)
                     except ValueError:
                         continue
-                    children.append(entry.path)
+                    children.append(child)
     else:
         require(folder == ROOT/'content', f'Missing directory {folder}.')
     return dict(path=str(folder), parent='' if folder == base else str(folder.parent),

@@ -6,7 +6,11 @@ on:
 permissions:
   contents: read
 jobs:
-  browser:
+  menu:
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [api, browser, migration]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -17,10 +21,17 @@ jobs:
         run: |
           export MB_HOST=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}')
           echo "MB_HOST=$MB_HOST" >> "$GITHUB_ENV"
-          bash install.sh --ip "$MB_HOST" > /tmp/receipt
-      - name: Check the manager API and media lifecycle
-        run: |
-          python3 -u tests/web_api.py
+          opts=()
+          if [[ "${{ matrix.test }}" == migration ]]; then
+            mkdir -p "$HOME/old-media" "$HOME/content"
+            opts+=(--legacy "$HOME/old-media" --storage "$HOME/content")
+          fi
+          bash install.sh --ip "$MB_HOST" "${opts[@]}" > /tmp/receipt
+      - name: Prepare Chrome
+        if: matrix.test == 'browser'
+        run: python3 -m pip install --quiet playwright
+      - name: Verify the management workflow
+        run: python3 -u tests/web_${{ matrix.test }}.py
       - name: Inspect service health on failure
         if: failure()
         run: |

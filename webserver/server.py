@@ -311,7 +311,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             new = access.change(path.path[5:], data, self.client_address[0], token, csrf)
             return self.json(200, access.session(new), new)
 
-        allowed = ('/api/plan','/api/apply','/api/action') if post else ('/api/state','/api/browse')
+        allowed = ('/api/plan','/api/apply','/api/action') if post else ('/api/state','/api/browse','/api/regions')
         check(path.path in allowed, 404, 'Unknown path.')
         check(session['role'], 401, 'Sign in again.')
         check(session['role'] == 'admin' or path.path == '/api/state', 403,

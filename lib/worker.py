@@ -10,6 +10,7 @@ import re
 import secrets
 import shutil
 import signal
+import sys
 import socketserver
 import threading
 import time
@@ -477,6 +478,9 @@ def dispatch(method,url,role,body):
     if method=='GET' and route.path=='/api/state':
         return state(role=='household')
     require(role=='admin','Administrator required.')
+    if method=='GET' and route.path=='/api/regions':
+        names = json.loads(engine.run([sys.executable,str(SOURCE/'ovpn/check.py'),'--regions'],capture=True))
+        return dict(regions=names)
     if method=='GET' and route.path=='/api/browse':
         return volumes.browse(parse_qs(route.query).get('path',[''])[0])
     require(method=='POST' and type(body) is dict,'Unsupported operation.')

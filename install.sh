@@ -68,7 +68,8 @@ if [[ -n $revision || ! -f "$source_dir/manager/Dockerfile" ]]; then
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     curl -fsSL --retry 4 "https://codeload.github.com/jamesvthompson/mediabox2/tar.gz/${revision:-refs/heads/web-manager}" -o "$work/src.tgz"
-    tar -xzf "$work/src.tgz" --strip-components=1 -C "$work"
+    # Keep the download private but retain normal read access inside the images.
+    (umask 022; tar -xzf "$work/src.tgz" --strip-components=1 -C "$work")
     source_dir=$work
 fi
 version=${revision:-$(sha256sum "$source_dir"/lib/*.py "$source_dir"/web/* "$source_dir"/webserver/*.py "$source_dir"/manager/* "$source_dir"/modules/* | sha256sum | cut -c1-16)}

@@ -1,0 +1,224 @@
+"""Exercise the actual phone and desktop manager on a disposable GitHub runner."""
+import base64
+import hashlib
+import http.client
+import ipaddress
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import sys
+import traceback
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path.home() / 'mediabox-web'
+HOST = os.environ.get('MB_HOST', '')
+URL = f'https://{HOST}:8443'
+JELLYFIN = 'MediaboxBrowser'
+LAUNCH = 'a[data-launch=jellyfin]'
+PHONE = dict(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
+DESKTOP = dict(viewport={'width': 1440, 'height': 900})
+step = 'initialization'
+
+
+def stage(label):
+    global step
+    step = label
+    print(label, flush=True)
+
+
+def certificate_pin():
+    # Trust the ephemeral installer's key only, leaving other certificate checks intact.
+    pem = subprocess.check_output(['openssl', 'x509', '-in', ROOT/'web/cert.pem', '-pubkey', '-noout'])
+    key = subprocess.check_output(['openssl', 'pkey', '-pubin', '-outform', 'DER'], input=pem)
+    return base64.b64encode(hashlib.sha256(key).digest()).decode()
+
+
+def open_page(browser, profile, errors):
+    page = browser.new_page(**profile)
+    page.set_default_timeout(30_000)
+    page.on('pageerror', lambda error: errors.append(type(error).__name__))
+    page.goto(URL, wait_until='domcontentloaded')
+    return page
+
+
+def check_width(page):
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'), 'Horizontal overflow'
+    assert not page.locator('#error').count(), 'Manager reported an error'
+
+
+def credentials(form, password):
+    form.locator('input[name=password]').fill(password)
+    form.locator('input[name=confirm]').fill(password)
+    form.locator('button[type=submit]').click()
+
+
+def login(page, password, household=False):
+    form = page.locator('#login')
+    if household:
+        form.locator('select[name=role]').select_option('household')
+    form.locator('input[name=password]').fill(password)
+    form.locator('button[type=submit]').click()
+    page.locator('.shell').wait_for()
+    check_width(page)
+
+
+def job(page, submit='#confirm-action', endpoint='action'):
+    # Match the newly issued task. A previous success banner can still be visible.
+    with page.expect_response(lambda r: r.url == URL+'/api/'+endpoint and r.request.method == 'POST') as event:
+        page.locator(submit).click()
+    reply = event.value
+    assert reply.ok, f'{endpoint} returned HTTP {reply.status}'
+    identifier = str(reply.json()['id'])
+    page.wait_for_function("""id => {
+        const job = document.querySelector('#job');
+        return job?.dataset.key === id && ['success', 'failed'].includes(job.dataset.state);
+    }""", arg=identifier, timeout=600_000)
+    assert page.locator('#job').get_attribute('data-state') == 'success', 'Manager task failed'
+    check_width(page)
+
+
+def verify_player(password):
+    # The web setup must create a working Jellyfin account, including after restore.
+    client = http.client.HTTPConnection(HOST, 8096, timeout=20)
+    try:
+        auth = 'MediaBrowser Client="Mediabox", Device="Chrome", DeviceId="ci-web", Version="1.0"'
+        client.request('POST', '/Users/AuthenticateByName',
+                       json.dumps({'Username': JELLYFIN, 'Pw': password}),
+                       {'Authorization': auth, 'Content-Type': 'application/json'})
+        reply = client.getresponse()
+        assert reply.status == 200 and json.loads(reply.read())['AccessToken'], 'Jellyfin sign-in failed'
+    finally:
+        client.close()
+
+
+def provision(page, admin, player):
+    stage('Pairing a phone and reviewing the Essential preset')
+    pairing = ROOT/'web/pairing'
+    form = page.locator('#pair')
+    form.locator('input[name=code]').fill(pairing.read_text().strip())
+    check_width(page)
+    credentials(form, admin)
+    assert page.locator('[name=preset][value=essential]').is_checked()
+    assert not pairing.exists()
+    selected = page.locator('input[name=app]:checked')
+    assert selected.count() == 1 and selected.first.get_attribute('value') == 'jellyfin'
+    check_width(page)
+    page.locator('#choose-storage').click()
+    assert page.locator('#storage input[name=MOVIEDIR]').input_value().startswith(str(ROOT/'appdata/content')+'/')
+    check_width(page)
+    page.locator('#review').click()
+    page.locator('#dialog .diff').filter(has_text='Jellyfin').first.wait_for()
+    stage('Installing Jellyfin from the phone review screen')
+    job(page, '#apply', 'apply')
+    page.locator('#setup-jellyfin').click()
+    stage('Creating and testing the first Jellyfin account')
+    form = page.locator('#jellyfin')
+    form.locator('[name=username]').fill(JELLYFIN)
+    form.locator('[name=password]').fill(player)
+    form.locator('[name=confirm]').fill(player)
+    assert form.locator('input[name=libraries][value=movies]').is_checked()
+    form.locator('input[name=localOnly]').check()
+    job(page, '#jellyfin button[type=submit]')
+    assert not page.locator('#setup-jellyfin').count()
+    verify_player(player)
+    page.locator('#logout').click()
+    page.locator('#login').wait_for()
+    page.close()
+
+
+def controls(page):
+    stage('Checking desktop launch links and stopping and starting one application')
+    assert page.locator(LAUNCH).get_attribute('href') == f'http://{HOST}:8096/'
+    for action in ('stop', 'start'):
+        page.locator('[data-do=app][data-key=jellyfin]').click()
+        page.locator(f'#dialog [data-do={action}][data-key=jellyfin]').click()
+        job(page)
+        assert page.locator(LAUNCH).count() == int(action == 'start')
+    stage('Creating a manual backup')
+    page.locator('nav a[href="#maintenance"]').click()
+    page.locator('[data-do=action][data-key=backup]').click()
+    job(page)
+    return page.locator('.row').filter(has_text='Manual').locator('[data-do=restore]').first.get_attribute('data-key')
+
+
+def share(page, admin, household):
+    stage('Enabling a separate household password and sharing only Jellyfin')
+    page.locator('nav a[href="#settings"]').click()
+    mode = page.locator('#refresh-mode')
+    assert mode.input_value() == 'manual'
+    mode.select_option('live')
+    page.locator('nav a[href="#home"]').click()
+    page.locator('.bar small.status').filter(has_text='Live').wait_for()
+    page.locator('nav a[href="#settings"]').click()
+    assert mode.input_value() == 'live'
+    mode.select_option('manual')
+    form = page.locator('#household')
+    form.locator('[name=current]').fill(admin)
+    credentials(form, household)
+    page.locator('#household [data-do=disable]').wait_for()
+    page.locator('#sharing input[value=jellyfin]').check()
+    page.locator('#sharing button[type=submit]').click()
+    job(page, '#apply', 'apply')
+
+
+def verify_household(page, password):
+    stage('Checking the household menu in an independent phone session')
+    login(page, password, household=True)
+    page.locator('.shell.household').wait_for()
+    assert page.locator('[data-launch]').count() == 1
+    assert page.locator(LAUNCH).get_attribute('href') == f'http://{HOST}:8096/'
+    page.goto(URL+'/#settings')
+    assert not page.locator('nav, [data-do=app], #preferences, #sharing, #job').count()
+    page.locator('#logout').click()
+    page.locator('#login').wait_for()
+    page.close()
+
+
+def restore(page, snapshot, player):
+    stage('Restoring the saved configuration and verifying Jellyfin sign-in')
+    page.bring_to_front()
+    page.locator('nav a[href="#maintenance"]').click()
+    page.locator(f'[data-do=restore][data-key="{snapshot}"]').click()
+    job(page)
+    page.locator('nav a[href="#settings"]').click()
+    assert not page.locator('#sharing input[value=jellyfin]').is_checked()
+    verify_player(player)
+
+
+def main():
+    if os.getenv('GITHUB_ACTIONS') != 'true' or os.getenv('RUNNER_ENVIRONMENT') != 'github-hosted':
+        raise SystemExit('Run only on a disposable GitHub-hosted runner.')
+    assert ipaddress.IPv4Address(HOST).is_private
+    assert json.loads((ROOT/'installation.json').read_text())['host'] == HOST
+    assert not (ROOT/'web/auth.json').exists() and not (ROOT/'appdata/.env').exists()
+    admin, player, household = (secrets.token_urlsafe(32) for _ in range(3))
+    errors = []
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=shutil.which('google-chrome'),
+            args=['--ignore-certificate-errors-spki-list='+certificate_pin()])
+        try:
+            provision(open_page(browser, PHONE, errors), admin, player)
+            desktop = open_page(browser, DESKTOP, errors)
+            login(desktop, admin)
+            snapshot = controls(desktop)
+            share(desktop, admin, household)
+            verify_household(open_page(browser, PHONE, errors), household)
+            restore(desktop, snapshot, player)
+            assert not errors, 'Unexpected JavaScript errors'
+        finally:
+            browser.close()
+    print('Desktop and phone manager checks passed')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as exc:
+        # Browser diagnostics can include field values. Do not upload traces or credentials.
+        line = [frame.lineno for frame in traceback.extract_tb(exc.__traceback__) if frame.filename == __file__]
+        print(f'Failed during {step} ({type(exc).__name__}, test lines {line})', file=sys.stderr)
+        sys.exit(1)

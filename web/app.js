@@ -225,6 +225,7 @@ async function refresh(initial=false,silent=false) {
   }
   const latestJob=latest();
   if (pending(oldJob) && latestJob && !pending(latestJob)) notice(`${jobTitle(latestJob)} · ${jobLabel(latestJob)}`);
+  if (page==='setup' && pending(oldJob) && !pending(latestJob)) return route();
   if (!silent && !pending(oldJob)) notice('Server status refreshed.');
   // Preserve unsubmitted edits and scroll position during job updates.
   if (['storage','setup','settings'].includes(page) || document.activeElement?.matches('input,select')) {
@@ -376,6 +377,22 @@ function withDependencies(ids) {
 function edit() {
   return {config:copy(state.config),update:[],legacy:''};
 }
+function poolFields(c) {
+  const pools=[...new Set([...(state.drives||[]).filter(d=>d.pool).map(d=>d.mount||d.path),...Object.keys(c.members)])];
+  return pools.map(path=>{
+    const detected=state.drives?.find(d=>d.mount===path&&d.members?.length)?.members;
+    return `<label class="field">Member disks for ${esc(path)} · one absolute path per line
+      ${detected?`<small>Detected disks · ${esc(detected.join(', '))}</small>`:''}
+      <textarea data-pool="${esc(path)}" spellcheck="false">${esc((c.members[path]||[]).join('\n'))}</textarea></label>`;
+  }).join('');
+}
+function readPools(form,c) {
+  for (const input of $$('[data-pool]',form)) {
+    const paths=input.value.split('\n').map(line=>line.trim()).filter(Boolean);
+    if (paths.length) c.members[input.dataset.pool]=paths;
+    else delete c.members[input.dataset.pool];
+  }
+}
 function storageInputs(c) {
   const paths=Object.entries(folders).map(([key,title])=>{
     const enabled=c.enabledPaths.includes(key);
@@ -386,7 +403,6 @@ function storageInputs(c) {
       ${key==='DLDIR'?'':details('Additional folders',`<label class="field">One path per line<textarea name="extra-${key}" spellcheck="false" ${enabled?'':'disabled'}>${esc((c.extra[key]||[]).join('\n'))}</textarea></label>`)}
     </div>`;
   }).join('');
-  const pools=[...new Set([...(state.drives||[]).filter(d=>d.pool).map(d=>d.mount||d.path),...Object.keys(c.members)])];
   return `<div class="panel">
       ${section('Media folders','Choose existing folders or enter full server paths. Uncheck unused libraries. Apps that need download queues still create them.')}
       <p>Additional folders are read-only libraries for Plex, Emby and Jellyfin. Each has a separate numbered path, such as <code>/media/movies-2</code>.</p>
@@ -394,7 +410,7 @@ function storageInputs(c) {
       ${details('Advanced storage',`<div class="stack">
         ${check('optimized','Use a shared parent folder for hardlinks',c.optimized)}
         <p>Choose sibling folders under one parent with the download folder named <code>downloads</code>. This exposes the common parent to participating apps. Use <code>/data/downloads/completed</code> instead of <code>/data/completed</code> in those apps.</p>
-        ${pools.map((path,i)=>`<label class="field">Member disks for ${esc(path)} · one path per line<textarea name="pool-${i}" data-pool="${esc(path)}">${esc((c.members[path]||[]).join('\n'))}</textarea></label>`).join('')}
+        ${poolFields(c)}
       </div>`)}
     </div>`;
 }
@@ -422,11 +438,7 @@ function readStorage(form,c) {
     if (extra.length) c.extra[key]=extra;
     else delete c.extra[key];
   }
-  for (const input of $$('[data-pool]',form)) {
-    const paths=split(input.value);
-    if (paths.length) c.members[input.dataset.pool]=paths;
-    else delete c.members[input.dataset.pool];
-  }
+  readPools(form,c);
 }
 async function browse(path) {
   modal('Choose a folder','<p>Finding folders…</p>');
@@ -458,13 +470,17 @@ function setup() {
   const presetsHtml=Object.entries(presets).map(([id,[title,copy]])=>
     `<label class="preset"><input type="radio" name="preset" value="${id}" ${id===draft.preset?'checked':''}>
     <span><b>${title}</b><small>${copy}</small></span></label>`).join('');
+  const poolInputs=poolFields(state.config);
   const importPanel=details('Import an existing Mediabox server',
     `<form id="import"><p>Review the services and paths found in the old installation before applying changes.</p>
+      ${!state.legacy?.length?'<p>First approve the old project with <code>install.sh --legacy</code> and allow its storage locations.</p>':''}
       ${field('Existing project folder','legacy',`required pattern="/.*" list="previous" value="${esc(state.legacy?.[0]||'')}" placeholder="/path/to/mediabox"`)}
       <datalist id="previous">${(state.legacy||[]).map(p=>`<option value="${esc(p)}"></option>`).join('')}</datalist>
+      ${poolInputs?details('MergerFS member disks',poolInputs):''}
       ${details('Missing credentials (optional)',`<p>Only fill in values missing from the old configuration. Keep existing encryption keys to access old data.</p>${credentialFields(Object.keys(secretLabels))}`)}
       ${submit('Review import')}</form>`);
-  const body=`<div class="steps"><span class="${first?'current':'complete'}">1 &nbsp; Applications</span><span class="${first?'':'current'}">2 &nbsp; Storage</span><span>3 &nbsp; Review</span></div>`+
+  const recovery=state.backups?.length?`<div class="panel">${section('Recover an existing server','Choose a backup to restore your settings and app data.')}${snapshotRows()}</div>`:'';
+  const body=recovery+`<div class="steps"><span class="${first?'current':'complete'}">1 &nbsp; Applications</span><span class="${first?'':'current'}">2 &nbsp; Storage</span><span>3 &nbsp; Review</span></div>`+
     (first?`${section('Choose a starting point','You can add or remove applications at any time.')}
       <div class="presets">${presetsHtml}</div>
       <div class="actions"><span id="selection-count"></span><button class="primary" type="button" id="choose-storage" data-do="next">Choose storage ${icon('right')}</button></div>
@@ -488,8 +504,10 @@ const secretLabels={
   TDARR_API_KEY:'Tdarr API key',TDARR_ADMIN_PASS:'Tdarr administrator password'
 };
 function credentialFields(keys) {
-  return keys.map(k=>field(secretLabels[k]||k,esc(k),k==='MB_REGION'?
-    'type="text" autocomplete="off" autocapitalize="none"':'type="password" autocomplete="off"')).join('');
+  return keys.map(k=>k==='MB_REGION'?
+    `<div class="regions">${field(secretLabels[k],k,'type="text" autocomplete="off" autocapitalize="none"')}
+       ${btn('regions','Load regions from PIA','refresh')}</div>`:
+    field(secretLabels[k]||k,esc(k),'type="password" autocomplete="off"')).join('');
 }
 async function review(change,ask=true) {
   proposed=change;
@@ -580,13 +598,16 @@ const actions={
 function actionRow(id) {
   return `<div class="row"><div>${icon(id==='doctor'?'activity':id==='backup'?'layers':'server')}<p>${esc(actions[id])}</p></div>${btn('action',actionNames[id],'','',id)}</div>`;
 }
-function maintenance() {
-  const snapshots=(state.backups||[]).map(b=>
+function snapshotRows() {
+  return (state.backups||[]).map(b=>
     `<div class="row"><div><b>${esc(b.id)}</b><small>${b.automatic?'Automatic':'Manual'}</small></div>${btn('restore','Restore','','',b.id)}</div>`).join('');
+}
+function maintenance() {
+  const snapshots=snapshotRows();
   const jobs=(state.jobs||[]).map(j=>`<button class="row" type="button" data-do="job" data-key="${esc(j.id)}"><div><b>${esc(jobTitle(j))}</b><small>${esc(when(j.started))}</small></div>
       <span class="inline">${esc(jobLabel(j))}${icon('chevron')}</span></button>`).join('');
   const installed=state.installed;
-  const tests=['doctor'];
+  const tests=installed?['doctor']:[];
   if (installed) {
     tests.push('storage-check','benchmark');
     if (state.config.gpu!=='none') tests.push('gpu-test');
@@ -594,7 +615,7 @@ function maintenance() {
     if (selected().some(a=>['sonarr','radarr','prowlarr','lidarr'].includes(a.id))) tests.push('probe','connect');
   }
   shell('Maintenance','Check server health and manage recovery.',
-   `<div class="panel">${section('Diagnostics')}${tests.map(actionRow).join('')}</div>
+   `${installed?`<div class="panel">${section('Diagnostics')}${tests.map(actionRow).join('')}</div>`:''}
     ${installed||snapshots?`<div class="panel">${section('Backups')}
       ${installed?actionRow('backup')+actionRow('backups'):''}${snapshots||'<p>No backups yet.</p>'}</div>`:''}
     <div class="panel">${section('Task history','Open a task to view its output.')}${jobs||'<p>No tasks recorded yet.</p>'}</div>`,
@@ -656,6 +677,7 @@ async function handleForm(form) {
       return review(draft);
     case 'import': {
       proposed={...edit(),legacy:data.get('legacy').trim()};
+      readPools(form,proposed.config);
       data.delete('legacy');
       const secrets=Object.fromEntries([...data].filter(([,value])=>value));
       const result=await requestPlan(secrets);
@@ -695,9 +717,21 @@ async function handleClick(control) {
       return boot();
     case 'job': return showJob(key);
     case 'refresh-job':
-      state=await api('state');
-      return showJob(key);
+      await refresh(false,true);
+      if (dialog.open) {
+        if (!pending(latest()) && ['home','maintenance'].includes(page)) render();
+        showJob(key);
+      }
+      return;
     case 'jellyfin': return jellyfin();
+    case 'regions': {
+      const {regions}=await api('regions');
+      const input=$('input[name=MB_REGION]',control.closest('.regions'));
+      const names=[...new Set([input.value,...regions])].filter(Boolean);
+      input.outerHTML=`<select name="MB_REGION">${options({'':'Use existing profile',...Object.fromEntries(names.map(name=>[name,name]))},input.value)}</select>`;
+      control.remove();
+      return;
+    }
     case 'app': return appDialog(key);
     case 'action': return confirmAction(key);
     case 'start': case 'stop': case 'restart': case 'logs': return confirmAction(op,key);
