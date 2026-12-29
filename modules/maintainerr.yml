@@ -4,10 +4,9 @@
 # depends: (none)
 # config_requires:
 # port: 6246
-# homer_group: manage
-# homer_name: Maintainerr
-# homer_icon: assets/icons/maintainerr.png
-# homer_url: http://locip:6246
+# display_name: Maintainerr
+# icon: maintainerr.png
+# url: http://{host}:6246
 
 services:
   maintainerr:

@@ -14,7 +14,7 @@ The web workflow tests several boundaries that matter for existing installations
 
 - **Stacks** registers an Nginx and PostgreSQL project using an override file, environment file, profile, file bind and named volume. It runs alongside Uptime Kuma and a separate imported Jellyfin stack. The test checks stale-plan rejection, per-service controls, updates, configuration recovery, preservation of source files, and that other stacks keep running.
 - **Migration** selects a subset of a stopped installation with nested and external media. It checks original file contents, withheld credentials, a stale review, manual export notices, folder permissions and removal of the old settings mount.
-- **Browser and API** cover pairing, guided setup, browsing stacks, monitoring without a player, explicit media server and download client choices, changing servers, app links, administrator controls, access restrictions, advanced Compose registration, folder discovery, updates and recovery.
+- **Browser and API** cover pairing, guided setup, browsing stacks, monitoring without a player, multiple media servers, download client selection, a simulated port collision, release recommendations, app links, administrator controls, access restrictions, advanced Compose registration, folder discovery, updates and recovery.
 - **Guest** boots without Docker, downloads the exact commit's installer, attaches a test disk and provisions Jellyfin. It checks a synthetic video byte for byte and decodes it from another machine. It repeats playback after reboot and after recovering from a deliberately missing disk.
 
 ## Run local checks

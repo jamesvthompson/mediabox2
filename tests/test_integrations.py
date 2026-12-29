@@ -7,7 +7,6 @@ import unittest
 from unittest.mock import patch
 
 from lib import integrations as app
-from lib import settings
 
 
 class Links(unittest.TestCase):
@@ -24,60 +23,6 @@ class Links(unittest.TestCase):
                 (folder / "sabnzbd.ini").write_text("[misc]\napi_key = " + "b" * 32)
             else:
                 (folder / "config.xml").write_text("<ApiKey>" + "a" * 32 + "</ApiKey>")
-
-    def test_public_dashboards_and_purge(self):
-        modules, icons = self.root / "modules", self.root / "homer_assets/icons"
-        modules.mkdir()
-        icons.mkdir(parents=True)
-        (icons / "sonarr.png").write_bytes(b"mock icon")
-        for module, url in [("sonarr", "http://locip:8989"), ("plex", "http://locip:32400/web"),
-                            ("private", "http://127.0.0.1:5555")]:
-            (modules / (module + ".yml")).write_text(
-                f'# homer_group: watch\n# homer_name: {module} "Title"\n'
-                f'# homer_icon: assets/icons/{module}.png\n# homer_url: {url}\n')
-        for dashboard, file, key in [("homer", "config.yml", "services"),
-                                     ("dashy", "conf.yml", "sections")]:
-            (modules / (dashboard + ".yml")).write_text("# homer_group:\n")
-            app.dashboards(self.root, [dashboard, "sonarr", "plex", "private"], self.env)
-            path = self.root / dashboard / file
-            items = json.loads(path.read_text())[key][0]["items"]
-            self.assertEqual(len(items), 2)
-            self.assertEqual(items[0]["icon"], "fas fa-link")
-            self.assertIn("sonarr.png", str(items[1]))
-            self.assertNotIn("test-only", path.read_text())
-            app.dashboards(self.root, [dashboard, "plex"], self.env)
-            self.assertNotIn("sonarr", path.read_text())
-        for f in ("env.txt", "mediaboxconfig.html", "ports.txt", "portmap.html"):
-            (self.root / "homer" / f).write_text("private")
-        app.dashboards(self.root, [], self.env)
-        self.assertEqual({p.name for p in (self.root / "homer").iterdir()}, {"icons", "config.yml"})
-
-    def test_public_directory_symlink_rejected(self):
-        (self.root / "homer").symlink_to(self.root / "sonarr", target_is_directory=True)
-        with self.assertRaises(ValueError):
-            app.dashboards(self.root, [], self.env)
-
-    def test_catalog_dashboards_only_publish_selected_lan_targets(self):
-        source = Path(__file__).resolve().parents[1]
-        (self.root / "modules").symlink_to(source / "modules", target_is_directory=True)
-        env = dict(self.env, IP_ADDRESS="192.0.2.45")
-        for service, meta in settings.catalog(source).items():
-            for dashboard, file, key in (("homer", "config.yml", "services"),
-                                         ("dashy", "conf.yml", "sections")):
-                if service in {"homer", "dashy"} and service != dashboard:
-                    continue
-                with self.subTest(service=service, dashboard=dashboard):
-                    app.dashboards(self.root, [service, dashboard], env)
-                    config = (self.root / dashboard / file).read_text()
-                    urls = [item["url"] for section in json.loads(config)[key] for item in section["items"]]
-                    expected = meta.get("homer_url", "")
-                    self.assertEqual(urls, [expected.replace("locip", env["IP_ADDRESS"])] if expected else [])
-                    self.assertNotIn("test-only", config)
-                    self.assertNotIn("127.0.0.1", config)
-                    if expected:
-                        fragment = (source / "modules" / (service + ".yml")).read_text()
-                        self.assertIn("${IP_ADDRESS}:" + meta["port"] + ":", fragment)
-                        self.assertIn("locip:" + meta["port"], expected)
 
     def test_remote_ip_rejected_before_api_access(self):
         with patch.object(app, "_request") as call:
@@ -212,7 +157,7 @@ class Links(unittest.TestCase):
                 self.assertIn(expected, str(hints))
             for unrelated in ("sonarr:8989", "8696", "VPN", "Lidarr"):
                 self.assertNotIn(unrelated, str(hints))
-        self.assertEqual(list(app.next_steps(["homer"])), [])
+        self.assertEqual(list(app.next_steps(["uptimekuma"])), [])
 
     def test_unavailable_api_key_is_a_review_not_a_reminder(self):
         (self.root / "sonarr" / "config.xml").unlink()

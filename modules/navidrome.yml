@@ -4,10 +4,8 @@
 # depends: (none)
 # config_requires:
 # port: 4533
-# homer_group: watch
-# homer_name: Navidrome
-# homer_icon:
-# homer_url: http://locip:4533
+# display_name: Navidrome
+# url: http://{host}:4533
 
 services:
   navidrome:

@@ -4,10 +4,9 @@
 # depends: (none)
 # config_requires:
 # port: 6789
-# homer_group: get
-# homer_name: NZBGet
-# homer_icon: assets/icons/nzbget.png
-# homer_url: http://locip:6789
+# display_name: NZBGet
+# icon: nzbget.png
+# url: http://{host}:6789
 
 services:
   nzbget:

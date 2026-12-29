@@ -85,7 +85,7 @@ if [[ -z $version ]]; then
   version=$(
     cd "$source_dir"
     sha256sum lib/*.py web/* webserver/*.py manager/{init.py,Dockerfile} modules/*.yml \
-        ovpn/check.py compose.base.yml homer_assets/icons/*.png .dockerignore |
+        ovpn/check.py compose.base.yml icons/*.png .dockerignore |
         sha256sum | cut -c1-16
   )
 fi

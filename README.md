@@ -27,7 +27,7 @@ To install from a checkout, run `bash install.sh` in the repository. A standalon
 
 1. Choose **Guide me** for a recommendation or **Browse stacks** to compare [the options](ECOSYSTEM.md).
 2. Choose your stack. For example, **Stream your library** plays files you already have. **Server monitoring** watches services and logs without requiring a player or media folders.
-3. For a media stack, choose Plex, Jellyfin or Emby. If the stack includes downloads, choose a download client too. Neither choice has a default. Use **Customize apps** to adjust the selection.
+3. For a media stack, select one or more of Plex, Jellyfin and Emby. They can share the same media folders. If the stack includes downloads, choose a download client too. Neither choice has a default. Use **Customize apps** to adjust the selection.
 4. Check any requested folders and credentials. Review the apps, dependencies, ports, storage permissions and warnings before installing.
 
 ## Open and manage your apps
@@ -36,7 +36,7 @@ After installation, **Your apps** shows the stack's app links. Select an app to 
 
 As administrator, open **Settings → Add apps** to browse the catalog or **Settings → Update stack** to review updates for the current stack. Apply the changes when ready. To replace your only media server, add its replacement first.
 
-Only one application can publish the same address, port and protocol at a time. Catalog templates supply standard ports. Use a Compose project when you want custom ports, builds or networks.
+Only one application can publish the same address, port and protocol at a time. Catalog templates supply standard ports. Choose **Advanced** to register your own Compose project with custom ports, builds or networks. [See how Mediabox handles conflicts and checks releases.](ECOSYSTEM.md#conflicts-and-maintenance)
 
 - [Compare stacks and apps](ECOSYSTEM.md)
 - [Storage and multiple drives](STORAGE.md)

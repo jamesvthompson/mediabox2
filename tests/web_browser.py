@@ -102,6 +102,15 @@ def setup_choices(page):
     back = page.locator('[data-do=setup-back]')
     proceed = page.locator('#choose-storage')
     selected = page.locator('input[name=app]:checked')
+    advice = page.locator('#advice')
+    # Keep the release comparison deterministic and independent of external services.
+    releases = {
+        'sabnzbd': dict(date='2026-10-20', kind='release', archived=False,
+                        source='https://github.com/sabnzbd/sabnzbd/releases/latest'),
+        'nzbget': dict(date='2026-04-10', kind='release', archived=False,
+                       source='https://github.com/nzbgetcom/nzbget/releases/latest'),
+    }
+    page.route('**/api/releases?*', lambda route: route.fulfill(json={'apps': releases}))
 
     def answer(key):
         page.locator(f'[data-do=answer][data-key={key}]').click()
@@ -164,6 +173,13 @@ def setup_choices(page):
     back.click()  # Start
 
     stage('Browsing templates and picking individual apps with dependencies')
+    browse.wait_for()
+    # Simulate colliding published ports for one catalog response, leaving the real apps unchanged.
+    state = page.evaluate("async () => (await fetch('/api/state?stack=my-stack')).json()")
+    for app in state['apps']:
+        if app['id'] in ('sabnzbd', 'nzbget'):
+            app['published'] = ['lan:8085/tcp']
+    page.route(URL+'/api/state?stack=my-stack', lambda route: route.fulfill(json=state), times=1)
     browse.click()
     page.locator('[data-do=preset][data-key=custom]').wait_for()
     assert page.locator('[data-do=preset]').count() == 6
@@ -173,6 +189,19 @@ def setup_choices(page):
     assert not page.locator('[name=app]:checked, [name=app][value=overseerr], [name=app][value=minio]').count()
     assert proceed.is_disabled()
     assert not page.locator('[name=player], [name=client]').count()
+    assert not page.locator('#customize input[value=homer], #customize input[value=dashy]').count()
+    stage('Resolving a simulated downloader port conflict using the newest release recommendation')
+    sabnzbd = page.locator('[name=app][value=sabnzbd]')
+    sabnzbd.check()
+    page.locator('[name=app][value=nzbget]').check()
+    advice.filter(has_text='Newest release · SABnzbd').wait_for()
+    assert all(text in advice.inner_text() for text in ('8085', 'SABnzbd', 'NZBGet'))
+    assert proceed.is_disabled()
+    check_width(page)
+    advice.locator('[data-do=drop-choice][data-key=nzbget]').click()
+    page.locator('#choose-storage:enabled').wait_for()
+    assert choices() == {'sabnzbd'}
+    sabnzbd.uncheck()
     page.locator('[name=app][value=tdarr-node]').check()
     assert '2 apps selected' in page.locator('#selection-count').inner_text()
     assert proceed.is_enabled()
@@ -186,7 +215,7 @@ def setup_choices(page):
         preset(key)
         assert choices() == apps
         assert not page.locator('#customize').evaluate('node => node.open')
-        assert page.locator('[name=player]').count() == 3
+        assert page.locator('input[type=checkbox][name=player]').count() == 3
         assert page.locator('[name=client]').count() == (4 if apps else 0)
         assert not page.locator('[name=player]:checked, [name=client]:checked').count()
         assert 'Choose Plex, Jellyfin or Emby' in page.locator('#selection-names').inner_text()
@@ -211,10 +240,23 @@ def setup_choices(page):
     page.locator('[name=app][value=sabnzbd]').uncheck()
     assert proceed.is_disabled() and not page.locator('[name=client]:checked').count()
     page.locator('[name=client][value=sabnzbd]').check()
+
+    stage('Keeping multiple media servers with a nonblocking overlap notice')
+    players = [page.locator(f'[name=player][value={key}]') for key in ('emby', 'jellyfin', 'plex')]
+    for player in players:
+        player.check()
+    advice.filter(has_text='media servers').wait_for()
+    assert choices() == family | {'emby', 'jellyfin', 'plex', 'sabnzbd', 'uptimekuma'}
+    assert proceed.is_enabled()
+    check_width(page)
     proceed.click()
     page.locator('#storage [data-do=back]').click()
-    assert page.locator('[name=player][value=emby]').is_checked()
+    assert all(player.is_checked() for player in players)
     assert page.locator('[name=client][value=sabnzbd]').is_checked()
+    for player in players:
+        assert proceed.is_enabled()
+        player.uncheck()
+    assert proceed.is_disabled() and not page.locator('[name=player]:checked').count()
     page.locator('[name=player][value=plex]').check()
     page.locator('[name=client][value=nzbget]').check()
     assert choices() == family | {'plex', 'nzbget', 'uptimekuma'}

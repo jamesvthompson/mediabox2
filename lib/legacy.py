@@ -15,13 +15,15 @@ else:
 # Source layout at tom472/mediabox 4b411469fd6719c653761c03d60eb11facb222bc.
 TARGETS = frozenset("""
     bazarr couchpotato delugevpn dozzle duplicati emby filebrowser flaresolverr
-    glances headphones homer jackett jellyfin lidarr maintainerr metube netdata
+    glances headphones jackett jellyfin lidarr maintainerr metube netdata
     nzbget nzbhydra2 ombi seerr plex portainer prowlarr radarr requestrr sickchill
     sonarr speedtest sqlitebrowser tdarr tdarr-node tautulli tubesync watchtower
 """.split())
 ALIASES = {"overseerr": "seerr", "jellyseerr": "seerr"}
-# tdarr-node shares ./tdarr. MinIO exported the entire working tree and must
-# be handled by an object-level export instead of a recursive folder copy.
+# Show these in the import review but never read or copy their folders. The
+# launcher replaces both dashboards. MinIO requires a separate object export.
+MANUAL_ONLY = frozenset({"homer", "dashy", "minio"})
+# tdarr-node shares ./tdarr.
 NO_FOLDER = frozenset({"dozzle", "netdata", "tdarr-node", "watchtower"})
 
 
@@ -87,7 +89,7 @@ def inspect_legacy(path):
                 targets.append(target)
         else:
             manual.append(name)
-    require(targets or "minio" in manual, "No recognized Mediabox services.")
+    require(targets or MANUAL_ONLY.intersection(manual), "No recognized Mediabox services.")
     explicit = re.search(r"^name:\s*([a-z0-9_-]+)\s*$", text, re.M)
     project = pairs.get("COMPOSE_PROJECT_NAME") or (explicit[1] if explicit else root.name.lower())
     require(re.fullmatch("[a-z0-9][a-z0-9_-]*", project),
@@ -100,7 +102,7 @@ def inspect_legacy(path):
 
 def selection(info, selected=None):
     if selected is None:
-        unknown = sorted(set(info["manual"]) - {"minio"})
+        unknown = sorted(set(info["manual"]) - MANUAL_ONLY)
         require(not unknown, "Select which apps to import. Unmapped services: " + ", ".join(unknown))
         selected = info["targets"]
     require(isinstance(selected, list) and selected and

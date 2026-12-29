@@ -4,10 +4,8 @@
 # depends: (none)
 # config_requires:
 # port: 25600
-# homer_group: watch
-# homer_name: Komga
-# homer_icon:
-# homer_url: http://locip:25600
+# display_name: Komga
+# url: http://{host}:25600
 
 services:
   komga:

@@ -4,10 +4,9 @@
 # depends: (none)
 # config_requires:
 # port: 8265
-# homer_group: monitor
-# homer_name: Tdarr
-# homer_icon: assets/icons/tdarr.png
-# homer_url: http://locip:8265
+# display_name: Tdarr
+# icon: tdarr.png
+# url: http://{host}:8265
 
 services:
   tdarr:

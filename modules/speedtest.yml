@@ -4,10 +4,8 @@
 # depends: (none)
 # config_requires: SPEEDTEST_KEY
 # port: 8765
-# homer_group:
-# homer_name: Speedtest
-# homer_icon: assets/icons/librespeed.png
-# homer_url:
+# display_name: Speedtest
+# icon: librespeed.png
 # risk: admin
 
 services:

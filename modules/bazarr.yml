@@ -4,10 +4,8 @@
 # depends: (none)
 # config_requires:
 # port: 6767
-# homer_group: manage
-# homer_name: Bazarr
-# homer_icon:
-# homer_url: http://locip:6767
+# display_name: Bazarr
+# url: http://{host}:6767
 
 services:
   bazarr:

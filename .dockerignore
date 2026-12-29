@@ -12,9 +12,8 @@
 !modules/*.yml
 !ovpn/
 !ovpn/check.py
-!homer_assets/
-!homer_assets/icons/
-!homer_assets/icons/**
+!icons/
+!icons/**
 **/__pycache__
 **/*.pyc
 **/.env

@@ -64,9 +64,9 @@ Select **Tdarr** for the server alone or **Tdarr-Node** to include the worker an
 
 Check for **MediaboxWorker** under Nodes. It connects to `http://tdarr:8266`, keeps configuration and logs under `tdarr/worker`, and shares the server’s media and cache paths. Test a copy before scheduling work. Revoke retired keys in Tdarr after removing a worker. See [authentication](https://docs.tdarr.io/docs/other/authentication/) and [container health checks](https://docs.tdarr.io/docs/installation/docker/run-compose/).
 
-## Optional dashboards
+## Open your apps
 
-The catalog stack includes launchers. If you also want Homer or Dashy, choose one. Deployments regenerate its links and icons from public app metadata. Treat `homer` and `dashy` as public web roots. Keep notes, tokens and backups elsewhere. Each app still needs its own authentication.
+Home lists the stack’s apps and opens each reachable web interface in a new tab. Use **Settings → Add apps** or **Settings → Update stack** to make changes. Each app handles its own authentication.
 
 ## Upstream references
 
@@ -74,5 +74,3 @@ The catalog stack includes launchers. If you also want Homer or Dashy, choose on
 - [Radarr API](https://github.com/Radarr/Radarr/blob/develop/src/Radarr.Api.V3/openapi.json)
 - [Prowlarr API](https://github.com/Prowlarr/Prowlarr/blob/develop/src/Prowlarr.Api.V1/openapi.json)
 - [Radarr path mapping](https://radarr.video/docs/download_clients)
-- [Homer directory permissions](https://github.com/bastienwirtz/homer/blob/main/docs/troubleshooting.md)
-- [Dashy local icons](https://docs.dashy.to/docs/icons/)

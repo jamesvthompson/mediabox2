@@ -8,7 +8,6 @@ from pathlib import Path
 import secrets
 
 import engine
-import integrations
 import legacy
 import recovery
 import volumes
@@ -104,7 +103,6 @@ def restore(path,apps,old):
         old.call('down')
     recovery.restore(root,path)
     restored = current(apps)
-    integrations.dashboards(root,restored.ids,restored.env)
     if 'MB_STORAGE' in restored.env:
         engine.verify_mounts(restored)
     restored.up()

@@ -176,8 +176,13 @@ def lifecycle(tier):
     fixture.write_text('1\n00:00:00,000 --> 00:00:01,000\nMediabox sample\n')
     assert subprocess.check_output(['docker','exec',containers()['jellyfin'],'cat',
                                     '/media/movies/fixture.srt']) == fixture.read_bytes()
-    install(['jellyfin','homer'])
-    wait_for(host,80,'/assets/config.yml',b'Jellyfin')
+    install(['jellyfin','plex','emby'])
+    wait_for(host,8096,'/System/Info/Public',b'Version')
+    wait_for(host,32400,'/identity',b'MediaContainer')
+    wait_for(host,8696,'/System/Info/Public',b'Version')
+    active = {a['id']:a for a in api.state()['apps'] if a['selected']}
+    assert set(active)=={'jellyfin','plex','emby'} and len({a['url'] for a in active.values()})==3
+    print('PASS three media servers with separate launch links on the same library')
     install(['jellyfin'])
     backups = api.state()['backups']
     assert checkpoint in backups and sum(b['automatic'] for b in backups) == 1
@@ -186,7 +191,7 @@ def lifecycle(tier):
     run('restore', snapshot=checkpoint['id'])
     wait_for(host,8096,'/System/Info/Public',b'Version')
     assert fixture.read_text().endswith('Mediabox sample\n')
-    print('PASS dashboard add/remove, backup rotation, service controls and media preservation')
+    print('PASS app add/remove, backup rotation, service controls and media preservation')
 
 
 if __name__ == '__main__':

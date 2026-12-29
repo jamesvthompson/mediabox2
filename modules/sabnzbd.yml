@@ -4,10 +4,8 @@
 # depends: (none)
 # config_requires:
 # port: 8085
-# homer_group: get
-# homer_name: SABnzbd
-# homer_icon:
-# homer_url: http://locip:8085
+# display_name: SABnzbd
+# url: http://{host}:8085
 
 services:
   sabnzbd:

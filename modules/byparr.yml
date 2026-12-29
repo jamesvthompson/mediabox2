@@ -4,10 +4,7 @@
 # depends: (none)
 # config_requires:
 # port: 8192
-# homer_group:
-# homer_name: Byparr
-# homer_icon:
-# homer_url:
+# display_name: Byparr
 
 services:
   byparr:

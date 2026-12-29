@@ -4,10 +4,8 @@
 # depends: (none)
 # config_requires: PIAUNAME,PIAPASS,CIDR_ADDRESS
 # port: 8080
-# homer_group: get
-# homer_name: qBittorrentVPN
-# homer_icon:
-# homer_url: http://locip:8080
+# display_name: qBittorrentVPN
+# url: http://{host}:8080
 
 services:
   qbittorrentvpn:

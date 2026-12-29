@@ -4,10 +4,9 @@
 # depends: (none)
 # config_requires: PIAUNAME,PIAPASS,CIDR_ADDRESS
 # port: 8112
-# homer_group: get
-# homer_name: Deluge
-# homer_icon: assets/icons/deluge.png
-# homer_url: http://locip:8112
+# display_name: Deluge
+# icon: deluge.png
+# url: http://{host}:8112
 
 services:
   delugevpn:

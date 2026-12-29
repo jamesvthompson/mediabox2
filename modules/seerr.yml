@@ -4,10 +4,8 @@
 # depends: (none)
 # config_requires:
 # port: 5055
-# homer_group: get
-# homer_name: Seerr
-# homer_icon:
-# homer_url: http://locip:5055
+# display_name: Seerr
+# url: http://{host}:5055
 
 services:
   seerr:

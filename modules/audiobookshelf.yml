@@ -4,10 +4,8 @@
 # depends: (none)
 # config_requires:
 # port: 13378
-# homer_group: watch
-# homer_name: Audiobookshelf
-# homer_icon:
-# homer_url: http://locip:13378
+# display_name: Audiobookshelf
+# url: http://{host}:13378
 
 services:
   audiobookshelf:

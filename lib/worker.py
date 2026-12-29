@@ -26,9 +26,10 @@ import hardware
 import integrations
 import project
 import recovery
+import releases
 import volumes
 import vpncheck
-from settings import (ROOT, project_root, SOURCE, PATHS, addresses, atomic, catalog, defaults,
+from settings import (ROOT, project_root, SOURCE, PATHS, EXCLUSIVE, addresses, atomic, catalog, defaults,
                       encode, mount_ids, read_env, require, resolve)
 
 HOST = os.environ.get('MB_HOST','')
@@ -92,22 +93,20 @@ def status(env):
 
 def application(name, env, states, household=False):
     meta = APPS[name]
-    url = meta.get('homer_url','')
+    url = meta.get('url','')
     local = False
-    if url.startswith(('http://locip:', 'https://locip:')):
-        url = url.replace('locip',env['IP_ADDRESS'])
-    elif name in ('homer','dashy'):
-        url = 'http://'+env['IP_ADDRESS']+'/'
+    if url.startswith(('http://{host}:', 'https://{host}:')):
+        url = url.replace('{host}',env['IP_ADDRESS'])
     else:
         local = bool(meta.get('port'))
         scheme = 'https' if name in ('sqlitebrowser','portainer') else 'http'
         suffix = '/filebrowser/' if name=='filebrowser' else '/'
         url = scheme+'://127.0.0.1:'+meta['port']+suffix if local else ''
     status_, health = states.get(name,('missing',''))
-    icon = Path(meta.get('homer_icon','')).name
-    row = dict(id=name,name=meta.get('homer_name') or meta['description'].split(' - ')[0],
+    icon = Path(meta.get('icon','')).name
+    row = dict(id=name,name=meta.get('display_name') or meta['description'].split(' - ')[0],
                selected=name in env.get('MEDIABOX_SERVICES','').split(),url=url,
-               icon=icon if icon and (SOURCE/'homer_assets/icons'/icon).is_file() else '',
+               icon=icon if icon and (SOURCE/'icons'/icon).is_file() else '',
                status=status_,health=health)
     if household:
         return row
@@ -120,8 +119,13 @@ def application(name, env, states, household=False):
         needs.add('MB_REGION')
     if name=='tdarr-node':
         needs.add('TDARR_ADMIN_PASS')
-    return dict(**row,category=meta.get('category','Other'),description=meta['description'],
-                folderKeys=sorted(set(re.findall(r'\$\{([A-Z]+DIR)\}',(SOURCE/'modules'/(name+'.yml')).read_text()))),
+    module = (SOURCE/'modules'/(name+'.yml')).read_text()
+    ports = re.findall(r"""^\s*-\s*['"]?(\$\{IP_ADDRESS\}|127\.0\.0\.1):(\d+):\d+(?:/(udp|tcp))?['"]?\s*$""",
+                       module, re.M)
+    published = [('local' if host=='127.0.0.1' else 'lan')+':'+port+'/'+(protocol or 'tcp')
+                 for host,port,protocol in ports]
+    return dict(**row,published=published,category=meta.get('category','Other'),description=meta['description'],
+                folderKeys=sorted(set(re.findall(r'\$\{([A-Z]+DIR)\}',module))),
                 local=local,requires=sorted(k for k in needs if not env.get(k)),
                 depends=resolve([name],APPS)[1:],tip=first_run.setup_tip(name,env) if row['selected'] else '',
                 risk=meta.get('risk',''),shareable=bool(name in SHAREABLE and url and not local))
@@ -183,7 +187,7 @@ def state(household=False):
         except (OSError,ValueError,RuntimeError) as err:
             legacy_info['issue'] = str(err)
     return dict(installed=bool(old), legacyInfo=legacy_info, host=HOST, project=env['COMPOSE_PROJECT_NAME'],
-                apps=[application(s,env,states) for s in APPS],config=settings,issues=issues,
+                apps=[application(s,env,states) for s in APPS],config=settings,issues=issues,exclusive=EXCLUSIVE,
                 drives=drives,gpus=hardware.available(),backups=backups(),jobs=history,
                 legacy=[LEGACY] if LEGACY else [],version=os.getenv('MB_VERSION','development'),
                 jellyfinNew=bool(old and 'jellyfin' in old.ids and env.get('JELLYFIN_NEW')=='1'),
@@ -618,6 +622,13 @@ def dispatch(method,url,role,body):
         with stacks.scope(name):
             return view(role)
     require(role=='admin','Administrator required.')
+    if method=='GET' and route.path=='/api/releases':
+        args = parse_qs(route.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
+        require(set(args)=={'apps'},'Choose catalog applications.')
+        names = args['apps'][0].split(',')
+        require(len(names)<=len(APPS) and len(set(names))==len(names) and
+                all(n in APPS and n in releases.SOURCES for n in names),'Choose distinct catalog applications.')
+        return dict(apps=releases.statuses(names))
     if method=='GET' and route.path=='/api/stacks':
         disk = shutil.disk_usage(ROOT)
         with journal:

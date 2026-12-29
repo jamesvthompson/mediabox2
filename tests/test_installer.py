@@ -45,8 +45,9 @@ class Core(unittest.TestCase):
 
     def test_deps(self):
         self.assertEqual(['tdarr-node','tdarr'],settings.resolve(['tdarr-node','tdarr-node'],self.apps))
-        with self.assertRaises(ValueError):
-            settings.resolve(['homer','dashy'],self.apps)
+        for name in ('homer','dashy'):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError,'Unknown service'):
+                settings.resolve([name],self.apps)
         with self.assertRaises(ValueError):
             settings.resolve(['seerr','overseerr'],self.apps)
 
@@ -133,7 +134,7 @@ class Core(unittest.TestCase):
         with patch.object(engine,'check_project'), patch.object(engine,'mount_ids',return_value={}), \
              patch.object(engine,'Stack',side_effect=[candidate,locked]), \
              patch.object(engine,'prepare_paths'), patch.object(engine,'verify_mounts') as verify, \
-             patch.object(engine,'dashboards'), patch.object(engine.recovery,'check_space'), \
+             patch.object(engine.recovery,'check_space'), \
              patch.object(engine.recovery,'restore') as restore, redirect_stderr(StringIO()), \
              patch.object(engine,'snapshot',return_value=checkpoint) as snapshot, \
              self.assertRaisesRegex(RuntimeError,'start failed'):

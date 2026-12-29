@@ -1,13 +1,11 @@
-"""Public service links and optional, additive local media application setup."""
+"""Optional, additive local media application setup."""
 
 import http.client
 import ipaddress
 import json
-import os
 from pathlib import Path
 import re
 import socket
-import tempfile
 from urllib.parse import urlencode
 
 if __package__:
@@ -15,78 +13,6 @@ if __package__:
 else:
     import first_run
     import volumes
-
-
-def _write_public(path, data):
-    """Atomic replacement, including if an old file was a symlink."""
-    if path.parent.is_symlink():
-        raise ValueError("Dashboard directory cannot be a symlink")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(dir=path.parent)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        os.chmod(name, 0o644)
-        os.replace(name, path)
-    finally:
-        Path(name).unlink(missing_ok=True)
-
-
-def dashboards(root, selected, env):
-    """Rebuild from public metadata only. Never expose .env or Docker inventory."""
-    root = Path(root)
-    if (root / "homer").is_symlink():
-        raise ValueError("Check the Homer path and remove legacy credential files")
-    for old in ("env.txt", "mediaboxconfig.html", "ports.txt", "portmap.html"):
-        (root / "homer" / old).unlink(missing_ok=True)
-
-    active = set(selected) & {"dashy", "homer"}
-    if not active:
-        return
-    if len(active) != 1:
-        raise ValueError("Select only one dashboard")
-    host = str(ipaddress.IPv4Address(env["IP_ADDRESS"]))
-    dashy = "dashy" in active
-    folder = root / ("dashy" if dashy else "homer")
-    if folder.is_symlink():
-        raise ValueError("Dashboard directory cannot be a symlink")
-    groups = {"watch": "Watch and listen", "manage": "Library",
-              "get": "Downloads and requests", "monitor": "Monitoring"}
-    sections = {key: {"name": name, "items": []} for key, name in groups.items()}
-    source = root
-    if "MB_STORAGE" in env:
-        from settings import SOURCE
-        source = SOURCE
-    assets = source / "homer_assets" / "icons"
-
-    for module in sorted(set(selected)):
-        if not re.fullmatch(r"[a-z0-9_-]+", module):
-            raise ValueError("Invalid module ID")
-        text = (source / "modules" / (module + ".yml")).read_text()
-        meta = dict(re.findall(r"^# (\w+):[ \t]*(.*)$", text, re.M))
-        group = meta.get("homer_group")
-        url, name = meta.get("homer_url", ""), meta.get("homer_name", "")
-        if group not in groups or not name or any(c in name for c in "<>"):
-            continue
-        if not re.fullmatch(r"https?://locip:[0-9]{1,5}(/[\w./-]*)?", url):
-            continue
-        item = {"title" if dashy else "name": name, "url": url.replace("locip", host),
-                "target": "newtab" if dashy else "_blank", "icon": "fas fa-link"}
-        icon = Path(meta.get("homer_icon", "")).name
-        src = assets / icon
-        if (re.fullmatch(r"[\w-]+\.png", icon) and src.is_file()
-                and src.resolve() == source.resolve() / "homer_assets" / "icons" / icon):
-            dst = folder / ("item-icons" if dashy else "icons") / icon
-            _write_public(dst, src.read_bytes())
-            item.pop("icon")
-            item["icon" if dashy else "logo"] = (
-                "" if dashy else "assets/icons/") + icon
-        sections[group]["items"].append(item)
-    rows = [s for s in sections.values() if s["items"]]
-    doc = ({"pageInfo": {"title": "Mediabox"}, "sections": rows} if dashy
-           else {"title": "Mediabox", "services": rows, "footer": False})
-    _write_public(folder / ("conf.yml" if dashy else "config.yml"),
-                  (json.dumps(doc, indent=2) + "\n").encode())
 
 
 # Published UI ports match the application ports for these three services.

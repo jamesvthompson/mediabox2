@@ -4,7 +4,6 @@
 # depends: (none)
 # config_requires:
 # port: 11011
-# homer_group:
 # risk: admin
 
 services:

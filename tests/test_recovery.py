@@ -176,14 +176,17 @@ class Recovery(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 rec._catalog([name], restoring=True)
 
-    def test_no_html_credentials_copied(self):
-        self.compose.write_text("services:\n  homer:\n    image: test\n")
+    def test_legacy_dashboards_and_credentials_stay_on_the_original_server(self):
+        self.compose.write_text("services:\n  homer:\n    image: test\n  dashy:\n    image: test\n  dozzle:\n    image: test\n")
         app = self.old / "homer"
         app.mkdir()
         (app / "env.txt").write_text("private")
-        rec.import_legacy(self.root, self.old)
-        self.assertFalse((self.root / "homer" / "env.txt").exists())
-        self.assertTrue((app / "env.txt").exists())
+        (self.old / "dashy").symlink_to(app, target_is_directory=True)
+        self.assertEqual(rec.import_legacy(self.root, self.old), [])
+        self.assertFalse((self.root / "homer").exists())
+        self.assertFalse((self.root / "dashy").exists())
+        self.assertEqual((app / "env.txt").read_text(), "private")
+        self.assertTrue((self.old / "dashy").is_symlink())
 
     def test_bad_owner_and_group_rejected(self):
         for prop, identity in [("getuid", os.getuid()), ("getgid", os.getgid())]:

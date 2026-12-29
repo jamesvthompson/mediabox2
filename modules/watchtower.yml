@@ -4,7 +4,6 @@
 # depends: (none)
 # config_requires:
 # port:
-# homer_group:
 # risk: admin
 
 services:

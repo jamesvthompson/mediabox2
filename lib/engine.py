@@ -12,7 +12,6 @@ from pathlib import Path
 from settings import ROOT, project_root, SOURCE, atomic, encode, require, mount_ids, validate
 import hardware
 import recovery
-from integrations import dashboards
 
 DEBUG = False
 
@@ -274,8 +273,7 @@ def verify_mounts(stack):
 def independent_additions(old, candidate, apps, model, refresh=()):
     """Only skip the pause when old app configuration and dependencies are unchanged."""
     if (not old or 'MB_STORAGE' not in candidate.env or refresh
-            or not set(old.ids) < set(candidate.ids)
-            or set(candidate.ids) & {'homer','dashy'}):
+            or not set(old.ids) < set(candidate.ids)):
         return []
     added = [s for s in candidate.ids if s not in old.ids]
     if any(apps[s].get('depends','') not in ('','(none)') for s in added):
@@ -325,7 +323,6 @@ def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh
             if independent:
                 stack.call('up','-d','--wait','--wait-timeout','180','--no-deps',*independent)
             else:
-                dashboards(project_root(ROOT),stack.ids,env)
                 stack.up()
             removed = sorted(set(old.ids)-set(stack.ids)) if old else []
             if removed:
@@ -344,7 +341,6 @@ def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh
                     stack.call('down')
                 if backup:
                     recovery.restore(project_root(ROOT),backup)
-                    dashboards(project_root(ROOT),old.ids,old.env)
                     verify_mounts(old)
                     old.up()
                     print('Previous stack restored.', file=sys.stderr)

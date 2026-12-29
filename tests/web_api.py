@@ -10,7 +10,7 @@ api = Manager()
 password = secrets.token_urlsafe(24)
 api.request('pair',{'code':(ROOT/'web/pairing').read_text().strip(),'password':password})
 state = api.state()
-assert len(state['apps'])==51 and not state['installed'] and not state['issues'], state['issues']
+assert len(state['apps'])==49 and not state['installed'] and not state['issues'], state['issues']
 for component in ('worker','web'):
     raw = subprocess.check_output(['docker','inspect','mediabox-management-'+component+'-1'])
     container = json.loads(raw)[0]
@@ -19,7 +19,7 @@ for component in ('worker','web'):
     assert not container['Config']['User'].startswith('0:')
 subprocess.run(['docker','exec','mediabox-management-worker-1','python3','-c',
                 "from pathlib import Path; assert not any(Path('/opt/mediabox/lib', name).exists() for name in ('mediabox.py','storage.py'))"], check=True)
-print('51 entries, pairing, socket isolation, non-root services and headless worker verified')
+print('49 entries, pairing, socket isolation, non-root services and headless worker verified')
 subprocess.run(['docker','stats','--no-stream','--format','{{.Name}} {{.MemUsage}} {{.CPUPerc}}',
                 'mediabox-management-web-1','mediabox-management-worker-1'], check=True)
 cfg = state['config']
@@ -29,7 +29,12 @@ for collection in ('essential','standard','family'):
 for server in ('plex','jellyfin','emby'):
     proposal=api.request('plan',dict(collection='essential',config=dict(cfg,services=[server])))
     assert proposal['services']==[server]
-print('Every media collection requires a server and all three choices preview independently')
+players = ['plex','jellyfin','emby']
+proposal = api.request('plan',dict(collection='essential',config=dict(cfg,services=players)))
+assert set(proposal['services'])==set(players)
+assert {row['app'] for row in proposal['access'] if row['readonly'] and
+        row['source']==cfg['paths']['MOVIEDIR']}==set(players)
+print('Media collections require a server and all three can share the same library')
 cfg['services'] = ['jellyfin']
 cfg['enabledPaths'] = ['MOVIEDIR']
 def plan(refresh=()):

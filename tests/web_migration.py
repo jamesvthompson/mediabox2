@@ -24,11 +24,14 @@ for p in paths.values():
 (paths['TVDIR']/'untouched.txt').write_text('show')
 (old/'sonarr').mkdir()
 (old/'sonarr/marker').write_text('unselected')
+(old/'homer').mkdir()
+(old/'homer/env.txt').write_text('dashboard-secret')
 source = dict(paths, TVDIR=os.path.relpath(paths['TVDIR'], old), MOVIEDIR='content/Movies')
 (old/'.env').write_text('PMSTAG=public\nCIDR_ADDRESS=192.168.1.0/24\nPIAPASS=fixture-only\n' +
                         ''.join(f'{k}={v}\n' for k,v in source.items()))
 (old/'docker-compose.yml').write_text(
-    "services:\n  jellyfin:\n    image: unused\n  sonarr:\n    image: unused\n  minio:\n    image: unused\n")
+    "services:\n  jellyfin:\n    image: unused\n  sonarr:\n    image: unused\n  minio:\n    image: unused\n"
+    "  homer:\n    image: unused\n  dashy:\n    image: unused\n")
 def original():
     return {p:p.read_bytes() for root in (old,external) for p in root.rglob('*') if p.is_file()}
 
@@ -55,7 +58,7 @@ api.request('pair',dict(code=(ROOT/'web/pairing').read_text().strip(),password=p
 api.request('browse?path='+str(old/'jellyfin'),expected=(400,))
 state = api.state()
 info = state['legacyInfo']
-assert info['targets'] == ['jellyfin', 'sonarr'] and info['manual'] == ['minio'] and not info['issue']
+assert info['targets'] == ['jellyfin', 'sonarr'] and info['manual'] == ['minio', 'homer', 'dashy'] and not info['issue']
 cfg = state['config']
 api.request('plan',dict(config=cfg,legacy=str(content)),expected=(400,))
 api.request('plan',dict(config=cfg,legacy=str(old),legacyServices=['plex']),expected=(400,))
@@ -66,14 +69,15 @@ assert 'changed' in api.job('apply', dict(id=stale['id']), failure=True).lower()
 assert not (ROOT/'appdata/jellyfin').exists()
 (old/'.env').write_bytes(before[old/'.env'])
 p = api.request('plan',selection)
-assert 'fixture-only' not in json.dumps([api.state(),p])
+assert all(name in ' '.join(p['warnings']) for name in ('homer', 'dashy'))
+assert all(secret not in json.dumps([api.state(),p]) for secret in ('fixture-only', 'dashboard-secret'))
 assert p['add']==['jellyfin'] and p['paths']['TVDIR']==str(paths['TVDIR'])
 assert not (ROOT/'appdata/jellyfin').exists()
 api.job('apply',dict(id=p['id']))
 state = api.state()
 assert not state['jellyfinNew'] and state['config']['paths']=={k:str(v) for k,v in paths.items()}
 assert (ROOT/'appdata/jellyfin/marker').read_text()=='legacy'
-assert not (ROOT/'appdata/sonarr').exists() and not (ROOT/'appdata/minio').exists()
+assert not any((ROOT/'appdata'/name).exists() for name in ('sonarr','minio','homer','dashy'))
 assert 'fixture-only' not in (ROOT/'appdata/.env').read_text()
 assert original()==before
 assert not (content/'completed').exists()

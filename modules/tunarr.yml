@@ -4,10 +4,8 @@
 # depends: (none)
 # config_requires:
 # port: 8000
-# homer_group: watch
-# homer_name: Tunarr
-# homer_icon:
-# homer_url: http://locip:8000
+# display_name: Tunarr
+# url: http://{host}:8000
 
 services:
   tunarr:

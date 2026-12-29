@@ -124,6 +124,7 @@ class Web(unittest.TestCase):
         self.req('/icons/../auth.json',expected=404)
         self.req('/api/state',expected=401)
         self.req('/api/stacks',expected=401)
+        self.req('/api/releases?apps=plex',expected=401)
         self.req('/api/action',{},401)
         self.assertEqual(self.backend.calls,[])
 
@@ -169,6 +170,7 @@ class Web(unittest.TestCase):
         self.req('/api/action',{},403)
         self.req('/api/browse?path=/tmp',expected=403)
         self.req('/api/stacks',expected=403)
+        self.req('/api/releases?apps=jellyfin',expected=403)
         self.req('/api/password',{'current':self.admin,'password':self.other},403)
         self.assertEqual(len(self.backend.calls),1)
         self.cookie,self.csrf=administrator

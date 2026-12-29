@@ -17,7 +17,7 @@ PATHS = {
     'plex': '/identity', 'jellyfin': '/System/Info/Public', 'emby': '/System/Info/Public',
     'seerr': '/api/v1/settings/public', 'sonarr': '/ping', 'radarr': '/ping',
     'prowlarr': '/ping', 'lidarr': '/ping', 'filebrowser': '/filebrowser/',
-    'homer': '/assets/config.yml', 'minio': '/minio/health/live',
+    'minio': '/minio/health/live',
     'portainer': '/api/status', 'tdarr-node': '/', 'byparr': '/docs',
 }
 

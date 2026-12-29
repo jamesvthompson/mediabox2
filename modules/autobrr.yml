@@ -4,10 +4,8 @@
 # depends: (none)
 # config_requires:
 # port: 7474
-# homer_group: get
-# homer_name: Autobrr
-# homer_icon:
-# homer_url: http://locip:7474
+# display_name: Autobrr
+# url: http://{host}:7474
 
 services:
   autobrr:

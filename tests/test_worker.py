@@ -33,6 +33,20 @@ class Manager(TestCase):
             target.start()
             self.addCleanup(target.stop)
 
+    def test_built_in_launcher_targets_are_catalog_lan_ports(self):
+        for name, meta in worker.APPS.items():
+            with self.subTest(name=name):
+                row = worker.application(name, self.env, {})
+                self.assertNotIn("fixture-only", json.dumps(row))
+                self.assertEqual(row["icon"], meta.get("icon", ""))
+                if meta.get("url"):
+                    self.assertFalse(row["local"])
+                    self.assertEqual(row["url"], meta["url"].replace("{host}", self.env["IP_ADDRESS"]))
+                    self.assertIn(f"://{self.env['IP_ADDRESS']}:{meta['port']}", row["url"])
+                    self.assertIn(f"lan:{meta['port']}/tcp", row["published"])
+                else:
+                    self.assertTrue(not row["url"] or row["local"])
+
     def test_shared_response(self):
         state = worker.dispatch('GET','/api/state','household',{})
         self.assertEqual({'installed','apps'},set(state))

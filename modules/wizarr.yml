@@ -4,10 +4,8 @@
 # depends: (none)
 # config_requires:
 # port: 5690
-# homer_group: manage
-# homer_name: Wizarr
-# homer_icon:
-# homer_url: http://locip:5690
+# display_name: Wizarr
+# url: http://{host}:5690
 
 services:
   wizarr:

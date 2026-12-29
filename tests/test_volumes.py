@@ -77,7 +77,7 @@ class Storage(unittest.TestCase):
         self.assertEqual(v.override(self.env,['plex']),'')
 
     def test_storage_follows_services_only(self):
-        self.choose('homer')
+        self.choose('uptimekuma')
         self.prepare()
         self.assertFalse(self.root.exists())
         self.choose('audiobookshelf komga')

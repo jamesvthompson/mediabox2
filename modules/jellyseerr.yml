@@ -4,10 +4,7 @@
 # depends: (none)
 # config_requires:
 # port: 5056
-# homer_group:
-# homer_name: Jellyseerr
-# homer_icon:
-# homer_url:
+# display_name: Jellyseerr
 # risk: legacy
 
 services:

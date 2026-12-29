@@ -9,7 +9,7 @@
 !/lib/
 !/modules/
 !/tests/
-!/homer_assets/
+!/icons/
 !/ovpn/
 __pycache__/
 *.pyc

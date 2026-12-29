@@ -4,10 +4,9 @@
 # depends: (none)
 # config_requires:
 # port: 9117
-# homer_group: get
-# homer_name: Jackett
-# homer_icon: assets/icons/jackett.png
-# homer_url: http://locip:9117
+# display_name: Jackett
+# icon: jackett.png
+# url: http://{host}:9117
 
 services:
   jackett:

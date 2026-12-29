@@ -4,10 +4,8 @@
 # depends: (none)
 # config_requires:
 # port: 8008
-# homer_group:
-# homer_name: FileBrowser
-# homer_icon: assets/icons/filebrowser.png
-# homer_url:
+# display_name: FileBrowser
+# icon: filebrowser.png
 # risk: admin
 
 services:

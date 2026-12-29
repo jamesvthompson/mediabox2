@@ -601,6 +601,7 @@ function appDialog(id) {
   const tip=a.tip;
   const lastPlayer=playerApps.includes(id)&&selected().filter(app=>playerApps.includes(app.id)).length===1;
   modal(a.name,`<div class="app-intro">${mark(a)}<div>${appStatus(a)}<p>${esc(a.description)}</p></div></div>
+    <div id="app-advice" class="advice"></div>
     ${tip?`<div class="hint">${esc(tip)}</div>`:''}
     ${a.local?'<p>This page is local to the server. Use its browser or a trusted tunnel.</p>':''}
     <div class="buttons">${url&&healthy(a)?`<a class="button primary" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Open ${esc(a.name)}${icon('external')}</a>`:''}
@@ -609,6 +610,7 @@ function appDialog(id) {
     ${btn('logs','Logs','activity','',id)}${btn('update','Check for update','refresh','',id)}</div>
     ${lastPlayer?'<p class="hint">To replace this media server, add another one to the stack first.</p>':''}
     <div class="actions">${lastPlayer?'':btn('remove','Remove application','minus','danger',id)}${btn('close','Close')}</div>`);
+  showAdvice($('#app-advice'),[id]);
 }
 const catalogApps=()=>state.apps.filter(a=>a.risk!=='legacy'||a.selected);
 function catalogCards(setup=false) {
@@ -621,7 +623,7 @@ function catalogCards(setup=false) {
     const desc=a.description?.replace(a.name+' - ','');
     return `<article class="app-card" data-filter="${esc([a.id,a.name,a.description].join(' ').toLowerCase())}" data-group="${esc(a.category)}" data-installed="${included}">
       ${mark(a)}<div class="app-meta"><div class="inline"><b>${esc(a.name)}</b>${risk?`<small class="risk">${risk}</small>`:''}</div>
-      <p>${esc(desc)}</p>${included&&!setup?appStatus(a):''}</div>
+      <p>${esc(desc)}</p>${supportWarning(a.id)?`<small class="risk">${esc(supportWarning(a.id))}</small>`:''}${included&&!setup?appStatus(a):''}</div>
       ${setup?`<label class="check"><input type="checkbox" aria-label="Select ${esc(a.name)}" name="app" value="${id}" ${included?'checked':''}></label>`:
          (included?btn('app','Manage','','',a.id):btn('add','Add','plus','',a.id))}
       </article>`;
@@ -644,7 +646,8 @@ function filterApps() {
 function applications() {
   const tabs=`<div class="tabs">${[['installed','Installed',selected().length],['all','All apps',catalogApps().length]].map(([id,label,n])=>
    `<button type="button" aria-pressed="${id===filter}" data-do="filter" data-key="${id}">${label} · ${n}</button>`).join('')}</div>`;
-  shell('Applications','Manage existing services or add more when you need them.',tabs+catalogCards());
+  shell('Applications','Manage existing services or add more when you need them.',tabs+'<div id="installed-advice" class="advice" aria-live="polite"></div>'+catalogCards());
+  showAdvice($('#installed-advice'),state.config.services);
   filterApps();
 }
 
@@ -677,6 +680,158 @@ const pathKeys=ids=>new Set(ids.flatMap(id=>idOf(id)?.folderKeys||[]));
 const playerApps=['plex','jellyfin','emby'];
 const encoderApps=['plex','jellyfin'];
 const optionalFolders=[...playerApps,'tdarr','tdarr-node','bazarr'];
+// Dated upstream releases for offline comparisons. A live release supersedes the snapshot.
+const releaseSnapshot={
+  byparr:['2026-11-05','https://github.com/ThePhaseless/Byparr/releases/tag/v3.1.1'],
+  delugevpn:['2025-04-28','https://pypi.org/project/deluge/2.2.0/'],
+  emby:['2026-12-04','https://github.com/MediaBrowser/Emby.Releases/releases/tag/4.10.3.0'],
+  filebrowser:['2026-07-27','https://github.com/filebrowser/filebrowser/releases/tag/v2.63.23'],
+  flaresolverr:['2026-09-12','https://github.com/FlareSolverr/FlareSolverr/releases/tag/v3.5.2'],
+  glances:['2026-12-24','https://github.com/nicolargo/glances/releases/tag/v5.0.1'],
+  jackett:['2026-12-29','https://github.com/Jackett/Jackett/releases/tag/v0.25.350'],
+  jellyfin:['2026-10-26','https://github.com/jellyfin/jellyfin/releases/tag/v12.4'],
+  lidarr:['2026-10-26','https://github.com/Lidarr/Lidarr/releases/tag/v3.1.6.5079'],
+  metube:['2026-12-25','https://github.com/alexta69/metube/releases/tag/2026.12.25'],
+  netdata:['2026-12-29','https://github.com/netdata/netdata/releases/tag/v2.13.2'],
+  nzbget:['2026-08-27','https://github.com/nzbgetcom/nzbget/releases/tag/v26.3'],
+  nzbhydra2:['2026-12-21','https://github.com/theotherp/nzbhydra2/releases/tag/v9.6.0'],
+  ombi:['2026-05-30','https://github.com/Ombi-app/Ombi/releases/tag/v4.53.10'],
+  plex:['2026-12-01','https://forums.plex.tv/t/plex-media-server/30447/724'],
+  prowlarr:['2026-12-20','https://github.com/Prowlarr/Prowlarr/releases/tag/v3.2.1.5871'],
+  qbittorrentvpn:['2026-12-24','https://github.com/qbittorrent/qBittorrent/releases/tag/release-5.3.2'],
+  radarr:['2026-12-20','https://github.com/Radarr/Radarr/releases/tag/v7.1.2.11103'],
+  sabnzbd:['2026-12-14','https://github.com/sabnzbd/sabnzbd/releases/tag/5.2.0'],
+  seerr:['2026-11-12','https://github.com/seerr-team/seerr/releases/tag/v3.5.2'],
+  sonarr:['2026-09-16','https://github.com/Sonarr/Sonarr/releases/tag/v4.0.20.3014'],
+  tubesync:['2026-12-28','https://github.com/meeb/tubesync/releases/tag/v0.20.2']
+};
+
+const retired={
+  couchpotato:['This container image is no longer supported.','radarr','https://docs.linuxserver.io/deprecated_images/docker-couchpotato/'],
+  headphones:['This container image is no longer supported.','lidarr','https://info.linuxserver.io/issues/2023-10-17-headphones/'],
+  sickchill:['This container image is archived.','sonarr','https://github.com/linuxserver/docker-sickchill'],
+  overseerr:['Overseerr and Jellyseerr have merged into Seerr.','seerr','https://docs.seerr.dev/blog/seerr-release/'],
+  jellyseerr:['Jellyseerr and Overseerr have merged into Seerr.','seerr','https://docs.seerr.dev/blog/seerr-release/'],
+  minio:['Original MinIO is archived. This template uses the Silo fork. Migrate objects separately.','','https://github.com/minio/minio'],
+  filebrowser:['Upstream File Browser is archived and no longer receives security fixes.','','https://github.com/filebrowser/filebrowser']
+};
+const roles=[
+  ['media servers',playerApps],
+  ['request portals',['seerr','ombi','jellyseerr','overseerr']],
+  ['Usenet downloaders',['sabnzbd','nzbget']],
+  ['torrent downloaders',['qbittorrentvpn','delugevpn']],
+  ['indexer managers',['prowlarr','jackett','nzbhydra2']],
+  ['system monitors',['glances','netdata']],
+  ['media processors',['fileflows','tdarr']],
+  ['indexer helpers',['byparr','flaresolverr']],
+  ['video downloaders',['metube','tubesync']],
+  ['movie organizers',['couchpotato','radarr']],
+  ['TV organizers',['sickchill','sonarr']],
+  ['music organizers',['headphones','lidarr']]
+];
+const releases=new Map();
+const lookups=new Map();
+function releaseInfo(id) {
+  const live=releases.get(id);
+  const snapshot=releaseSnapshot[id];
+  if (snapshot && !live?.archived && (!live?.date || (live.kind==='image' && live.date<=snapshot[0])))
+    return {date:snapshot[0],source:snapshot[1],kind:'release',saved:true};
+  return live||{};
+}
+function loadReleases(ids,refreshView) {
+  const pendingIds=ids.filter(id=>!lookups.has(id) && !retired[id] && !releases.has(id));
+  if (pendingIds.length) {
+    const request=api('releases?apps='+pendingIds.join(',')).then(result=>{
+      for (const id of pendingIds) {
+        const info=result.apps?.[id];
+        releases.set(id,info||{});
+      }
+    }).catch(()=>{}); // The installer also works offline.
+    for (const id of pendingIds) lookups.set(id,request);
+    request.then(()=>{
+      for (const id of pendingIds) lookups.delete(id);
+    });
+  }
+  const waiting=[...new Set(ids.map(id=>lookups.get(id)).filter(Boolean))];
+  if (waiting.length) Promise.all(waiting).then(refreshView);
+}
+function supportWarning(id) {
+  const info=releaseInfo(id);
+  if (retired[id]) {
+    const [message,alternative]=retired[id];
+    return message+(alternative?` Consider ${nameOf(alternative)} for new setups.`:'');
+  }
+  if (info.archived) return 'The upstream repository is archived. Check for a supported replacement.';
+  if (info.date && Date.now()-Date.parse(info.date)>365*86400000)
+    return `Last known ${info.kind==='image'?'image update':'release'} was ${info.date}. Check maintenance status before using this app.`;
+  return '';
+}
+function sourceLink(url,label) {
+  return /^https:\/\/[a-z0-9.-]+\//i.test(url||'')?
+    `<a target="_blank" rel="noopener noreferrer" href="${esc(url)}">${esc(label)}${icon('external')}</a>`:esc(label);
+}
+function newest(ids) {
+  const eligible=ids.filter(id=>!retired[id]&&!releaseInfo(id).archived);
+  const ranked=eligible.filter(id=>releaseInfo(id).date).sort((a,b)=>releaseInfo(b).date.localeCompare(releaseInfo(a).date));
+  if (!ranked.length) return eligible.some(id=>lookups.has(id))?'Checking release dates…':'No comparable release dates available.';
+  const info=releaseInfo(ranked[0]);
+  const winners=ranked.filter(id=>releaseInfo(id).date===info.date);
+  const mixed=ranked.some(id=>releaseInfo(id).kind!==info.kind);
+  const label=mixed?'Latest activity':info.kind==='image'?'Newest image update':'Newest release';
+  const partial=eligible.length>ranked.length;
+  return `<b>${label}${partial?' with a known date':''} · ${esc(winners.map(nameOf).join(' / '))}</b>
+    ${ranked.some(id=>releaseInfo(id).saved)?'<small>Includes saved release dates from Dec 29, 2026.</small>':''}
+    ${partial?'<small>Some dates are unavailable.</small>':''}
+    <small class="release-links">${ranked.map(id=>{
+      const row=releaseInfo(id);
+      return sourceLink(row.source,`${nameOf(id)} · ${row.kind==='image'?'image ':''}${row.date}`);
+    }).join('')}</small>`;
+}
+function incompatible(ids) {
+  const conflicts=[];
+  for (let i=0;i<ids.length;i++) {
+    const a=ids[i];
+    for (const b of ids.slice(i+1)) {
+      const common=idOf(a)?.published?.find(port=>idOf(b)?.published?.includes(port));
+      const exclusive=state.exclusive?.some(pair=>pair.includes(a)&&pair.includes(b));
+      if (common || exclusive) conflicts.push({a,b,port:common?.split(':')[1]});
+    }
+  }
+  return conflicts;
+}
+function showAdvice(slot,ids,mode='review') {
+  if (!slot) return;
+  const conflicts=incompatible(ids);
+  const draw=()=>{
+    if (!slot.isConnected || slot._selection!==ids) return;
+    const messages=[];
+    for (const {a,b,port} of conflicts) {
+      const text=port?`both need port ${port}`:'cannot run together in this stack';
+      const controls=mode==='setup'?[a,b].map((id,i)=>btn('drop-choice','Keep '+nameOf(id),'','',i?a:b)).join(''):'';
+      messages.push(`<div class="collision"><b>${esc(nameOf(a))} and ${esc(nameOf(b))} ${esc(text)}.</b>
+        <p>${mode==='add'?'Remove one from this stack before adding the other.':'Choose one to continue.'}</p>
+        ${newest([a,b])}${controls?`<div class="buttons">${controls}</div>`:''}</div>`);
+    }
+    for (const id of ids) {
+      const reason=supportWarning(id);
+      if (reason) messages.push(`<div class="caution"><b>${esc(nameOf(id))}</b> · ${esc(reason)}
+        ${sourceLink(retired[id]?.[2]||releaseInfo(id).source,'Source')}</div>`);
+    }
+    for (const [role,group] of roles) {
+      const matching=ids.filter(id=>group.includes(id));
+      if (matching.length<2 || conflicts.some(({a,b})=>matching.includes(a)&&matching.includes(b))) continue;
+      messages.push(`<div><b>${esc(matching.map(nameOf).join(', '))}</b> · ${role}
+        <p>You can keep them together. If you only need one, consider the most recent option.</p>
+        ${newest(matching)}</div>`);
+    }
+    const html=messages.join('');
+    if (html!==slot.innerHTML) slot.innerHTML=html;
+  };
+  slot._selection=ids;
+  loadReleases(ids,draw);
+  draw();
+}
+
 function storageInputs(c) {
   const keys=pathKeys(c.services);
   if (!keys.size) return '';
@@ -783,17 +938,17 @@ const automation=['sonarr','radarr','prowlarr'];
 const familyApps=[...automation,'seerr'];
 const presets={
   essential:{name:'Stream your library',icon:'play',apps:[],media:true,
-    description:'Watch movies and shows you already have. Point one media server at your folders.',
+    description:'Watch movies and shows you already have. Share your folders with one or more media servers.',
     needs:'Existing files or a folder you’ll fill later. No downloader needed.'},
   standard:{name:'Automated library',icon:'route',apps:automation,media:true,downloads:true,
     description:'Track movies and TV shows, then download and organize new releases automatically.',
-    needs:'Choose a media server and a downloader. Connect your sources after installation.'},
+    needs:'Choose one or more media servers and a downloader. Connect your sources after installation.'},
   family:{name:'Family requests',icon:'household',apps:familyApps,media:true,downloads:true,
     description:'Give everyone a place to request movies and shows. You approve requests and the library handles downloads.',
-    needs:'Choose a media server and a downloader. Connect Seerr to your library and invite people.'},
+    needs:'Choose one or more media servers and a downloader. Connect Seerr to your library and invite people.'},
   complete:{name:'Complete media',icon:'stacks',apps:[...familyApps,'bazarr','uptimekuma'],media:true,downloads:true,
     description:'Combine streaming, automated downloads and family requests with subtitle searches and service alerts.',
-    needs:'Choose a media server and a downloader. Set up sources, subtitle providers and alerts in the apps.'},
+    needs:'Choose one or more media servers and a downloader. Set up sources, subtitle providers and alerts in the apps.'},
   monitoring:{name:'Server monitoring',icon:'activity',apps:['uptimekuma','dozzle'],
     description:'Check which services are online and read container logs when something goes wrong.',
     needs:'Dozzle needs Docker access and opens on the server only. No media server required.'},
@@ -844,10 +999,14 @@ function legacyImport() {
   const ids=info.targets||[];
   const pools=poolFields(state.config);
   const issue=info.issue||(!state.legacy?.length?'Approve the legacy project with the installer first.':'');
-  const manual=info.manual?.length?warn('Handle these services separately. Their data stays in the old project. '+info.manual.join(', ')):'';
+  const skipped=(info.manual||[]).filter(id=>!['homer','dashy'].includes(id));
+  const dashboards=skipped.length<(info.manual||[]).length;
+  const manual=(dashboards?'<p class="hint">Home replaces the old dashboards. Mediabox skips Homer and Dashy and leaves their files in place.</p>':'')+
+    (skipped.length?warn('Handle these services separately. Their data stays in the old project. '+skipped.join(', ')):'');
   const form=`<form id="import" class="panel">
     ${field('Approved project folder','legacy',`readonly value="${esc(state.legacy?.[0])}"`)}
     ${section('Choose services','Keep an independent backup and stop your old stack. The original files stay in place. Dependencies are included at review.')}
+    <div id="legacy-advice" class="advice" aria-live="polite"></div>
     <div class="inline">${btn('select-legacy','Select all','','','all')}${btn('select-legacy','Clear selection')}</div>
     <div class="choices">${ids.map(id=>check('legacyApp',nameOf(id),true,id)).join('')}</div>
     ${pools?details('MergerFS member disks',pools):''}
@@ -874,12 +1033,13 @@ function legacyCredentials() {
   }
   $('#legacy-credentials').hidden=!$('[data-legacy-key]:not([hidden])');
   $('#legacy-credentials').open=missing.length>0;
-  $('#review-import').disabled=!ids.length;
+  $('#review-import').disabled=!ids.length||!!incompatible(ids).length;
+  showAdvice($('#legacy-advice'),ids);
 }
 function stackCard(id,recommended=false) {
   const p=presets[id];
   const items=[
-    ...(p.media?['Your media server']:[]),
+    ...(p.media?['Your choice of media servers']:[]),
     ...p.apps.map(nameOf),
     ...(p.downloads?['Your downloader']:[])
   ];
@@ -887,7 +1047,7 @@ function stackCard(id,recommended=false) {
   return `<button type="button" class="recipe ${recommended?'recommended':''}" data-do="preset" data-key="${id}">
     <span class="project-title"><span class="stat-symbol">${icon(p.icon)}</span><b>${p.name}</b></span>
     <span>${p.description}</span>
-    ${count?`<small><b>${count} app${count===1?'':'s'}</b> · ${esc(items.join(' · '))}</small>`:''}
+    ${count?`<small><b>${p.media?'From ':''}${count} app${count===1?'':'s'}</b> · ${esc(items.join(' · '))}</small>`:''}
     <strong>${recommended?'Use this stack':count?'Choose stack':'Open catalog'} ${icon('right')}</strong>
   </button>`;
 }
@@ -924,7 +1084,8 @@ function chooseStack(view) {
 function choiceGroup(key,title,description,choices) {
   const cards=Object.entries(choices).map(([id,text])=>
     `<label class="preset">
-      <input type="radio" name="${key}" value="${id}" required ${draft[key]===id?'checked':''}>
+      <input type="${key==='player'?'checkbox':'radio'}" name="${key}" value="${id}"
+        ${(key==='player'?draft.config.services.includes(id):draft.client===id)?'checked':''}>
       ${mark(idOf(id))}<span><b>${esc(nameOf(id))}</b><small>${esc(text)}</small></span>
     </label>`).join('');
   return `<fieldset class="choice-group"><legend>${title}</legend><p>${description}</p>
@@ -951,15 +1112,17 @@ function setup() {
   }
   if (view!=='configure') return chooseStack(view);
   const p=presets[draft.preset];
-  const body=`${p.media?choiceGroup('player','Choose a media server',
-      'This is the app you’ll use to watch movies and shows. Choose one to continue.',playerChoices):''}
+  const body=`${p.media?choiceGroup('player','Choose your media servers',
+      'Pick at least one. You can run several side by side and point them at the same folders.',playerChoices):''}
     ${p.downloads?choiceGroup('client','Choose a downloader',
       'For Usenet, add your provider in the app after setup. For torrents, have your Private Internet Access (PIA) credentials ready.',clientChoices):''}
     ${p.apps.length?details('What does each app do?',includedApps(p.apps)):''}
+    <div class="selection-wrap">
     <div class="panel selection">
       <div><b id="selection-count" aria-live="polite"></b><p id="selection-names"></p></div>
       <button class="primary" type="button" id="choose-storage" data-do="next">Continue ${icon('right')}</button>
     </div>
+    <div id="advice" class="advice" aria-live="polite"></div></div>
     <details id="customize" ${draft.preset==='custom'?'open':''}><summary>Customize apps</summary>${catalogCards(true)}</details>`;
   wizardShell(p.name,p.needs,body,btn('setup-back','Back','left','back-button'));
   countSelected();
@@ -967,30 +1130,27 @@ function setup() {
 function countSelected() {
   const resolved=withDependencies(draft.config.services);
   const count=resolved.length;
-  $('#selection-names').textContent=missingPlayer()?'Choose Plex, Jellyfin or Emby to continue.':
+  $('#selection-names').textContent=missingPlayer()?'Choose Plex, Jellyfin or Emby. You can select more than one.':
     missingClient()?'Choose a downloader to continue.':count?resolved.map(nameOf).join(', '):'Choose at least one app below.';
   $('#selection-count').textContent=`${count} app${count===1?'':'s'} selected`;
-  $('#choose-storage').disabled=!count||missingPlayer()||missingClient();
+  $('#choose-storage').disabled=!count||missingPlayer()||missingClient()||!!incompatible(resolved).length;
+  showAdvice($('#advice'),resolved,'setup');
   $('#choose-storage').innerHTML=(pathKeys(resolved).size?'Choose folders':'Review setup')+' '+icon('right');
 }
 function selectApps(el) {
   const services=new Set(draft.config.services);
-  if (el.name==='app') {
-    if (el.checked) services.add(el.value);
-    else services.delete(el.value);
-  } else {
-    services.delete(draft[el.name]);
-    draft[el.name]=el.value;
-    services.add(el.value);
+  if (el.name==='client') {
+    services.delete(draft.client);
+    draft.client=el.value;
   }
+  if (el.checked) services.add(el.value);
+  else services.delete(el.value);
   draft.config.services=[...services];
-  // Mirror manual changes in the controls without discarding other add-ons.
-  for (const key of ['player','client']) {
-    const radios=$$(`[name=${key}]`);
-    if (!services.has(draft[key])) draft[key]=radios.find(input=>services.has(input.value))?.value||'';
-    for (const input of radios) input.checked=input.value===draft[key];
-  }
-  for (const input of $$('[name=app]')) input.checked=services.has(input.value);
+  // Mirror the checklist and server tiles. Only the downloader shortcut is single-choice.
+  const clients=$$('[name=client]');
+  if (!services.has(draft.client)) draft.client=clients.find(input=>services.has(input.value))?.value||'';
+  for (const input of clients) input.checked=input.value===draft.client;
+  for (const input of $$('[name=app],[name=player]')) input.checked=services.has(input.value);
   countSelected();
 }
 function wizardStep(step) {
@@ -1017,6 +1177,12 @@ function credentialFields(keys) {
     field(secretLabels[k]||k,esc(k),'type="password" autocomplete="off"')).join('');
 }
 async function review(change,ask=true) {
+  if (incompatible(change.config.services).length) {
+    modal('These apps conflict',`<div id="review-advice" class="advice"></div>
+      <div class="actions">${btn('close','Back to apps','left')}</div>`);
+    showAdvice($('#review-advice'),change.config.services,'add');
+    return;
+  }
   proposed=change;
   const ids=change.config.services.filter(id=>!state.installed||!state.config.services.includes(id));
   const required=new Set(ids.flatMap(id=>idOf(id)?.requires||[]));
@@ -1031,10 +1197,41 @@ async function review(change,ask=true) {
   }
   await requestPlan({});
 }
+function busyPort(message,ids) {
+  // The process using a host port may be outside Mediabox. Don't guess its name.
+  const match=message.match(/^([\w-]+) needs [\d.]+:(\d+\/(?:tcp|udp))\. This port is already in use\./);
+  if (!match || !idOf(match[1])) return false;
+  const [,id,port]=match;
+  const alternatives=(roles.find(([,group])=>group.includes(id))?.[1]||[]).filter(other=>
+    other!==id && idOf(other) && !retired[other] && !idOf(other).published?.some(p=>p.endsWith(':'+port)) &&
+    !incompatible([...new Set([...ids.filter(key=>key!==id),other])]).length);
+  modal('Port already in use',`<p>${esc(nameOf(id))} needs port ${esc(port)}. Another service on this server is using it.
+    Free the port or change your selection and review again.</p>
+    ${alternatives.length?`<div id="alternatives" class="advice" aria-live="polite"></div>`:''}
+    <div class="actions">${btn('close','Go back','left')}</div>`);
+  const slot=$('#alternatives');
+  if (slot) {
+    const draw=()=>{
+      if (!slot.isConnected) return;
+      const choices=alternatives.filter(key=>!releaseInfo(key).archived);
+      slot.innerHTML=choices.length?`<div>Similar apps using different ports · ${esc(choices.map(nameOf).join(', '))}
+        <p>${newest(choices)}</p></div>`:'';
+    };
+    loadReleases(alternatives,draw);
+    draw();
+  }
+  return true;
+}
 async function requestPlan(secrets) {
   const collection=proposed.preset==='complete'?'family':proposed.preset;
-  const plan=await api('plan',{stack,collection,legacyServices:proposed.legacyServices,
-    config:proposed.config,legacy:proposed.legacy,update:proposed.update,secrets});
+  let plan;
+  try {
+    plan=await api('plan',{stack,collection,legacyServices:proposed.legacyServices,
+      config:proposed.config,legacy:proposed.legacy,update:proposed.update,secrets});
+  } catch (err) {
+    if (busyPort(err.message,proposed.legacyServices||proposed.config.services)) return;
+    throw err;
+  }
   currentPlan=plan;
   expiry=Date.now()+600000;
   const diff=[['Add',plan.add],['Remove',plan.remove],['Change',plan.change]].map(([title,ids])=>
@@ -1057,6 +1254,7 @@ async function requestPlan(secrets) {
   ].filter(([,old,value])=>JSON.stringify(old)!==JSON.stringify(value))
    .map(([title,old,value,format])=>`<div class="diff"><b>${title}</b><span>${esc(format(old))} → ${esc(format(value))}</span></div>`).join('');
   modal('Review changes',`<p>${esc(plan.summary)}</p>${diff}${settings}
+    <div id="review-advice" class="advice" aria-live="polite"></div>
     ${plan.warnings?.map(warn).join('')||''}
     ${plan.services?.length?details('Applications after changes',listText(plan.services.map(nameOf))):''}
     ${paths?details('Storage paths',paths):''}
@@ -1064,6 +1262,7 @@ async function requestPlan(secrets) {
     ${plan.ports?.length?details('Network ports',listText(plan.ports)):''}
     <div class="actions">${btn('close',plan.unchanged?'Close':'Go back')}
       ${plan.unchanged?'':`<button class="primary" id="apply" type="button" data-do="apply">${state.installed?'Apply changes':proposed.legacy?'Import server':'Install applications'}${icon('check')}</button>`}</div>`);
+  showAdvice($('#review-advice'),plan.services||[]);
 }
 
 
@@ -1271,7 +1470,7 @@ async function handleClick(control) {
     case 'preset':
       if (draft.preset!==key) {
         draft.preset=key;
-        draft.player=draft.client='';
+        draft.client='';
         draft.config=copy(state.config);
         draft.config.services=[...presets[key].apps];
       }
@@ -1320,7 +1519,12 @@ async function handleClick(control) {
     case 'apply':
       if (Date.now()>expiry) throw new Error('This review has expired. Go back to check the plan again.');
       return enqueue('apply',{id:currentPlan.id});
+    case 'drop-choice':
+      selectApps({name:'app',value:key,checked:false});
+      $('#choose-storage:enabled, #advice button, #customize summary')?.focus();
+      return;
     case 'next':
+      if (incompatible(withDependencies(draft.config.services)).length) throw new Error('Resolve the app conflict before continuing.');
       if (missingPlayer()) throw new Error('Choose Plex, Jellyfin or Emby to continue.');
       if (missingClient()) throw new Error('Choose a downloader to continue.');
       draft.config.services=withDependencies(draft.config.services);

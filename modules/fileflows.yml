@@ -4,10 +4,8 @@
 # depends: (none)
 # config_requires:
 # port: 19200
-# homer_group: monitor
-# homer_name: FileFlows
-# homer_icon:
-# homer_url: http://locip:19200
+# display_name: FileFlows
+# url: http://{host}:19200
 
 services:
   fileflows:

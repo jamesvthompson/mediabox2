@@ -58,8 +58,8 @@ class Legacy(unittest.TestCase):
 
     def test_upstream_inventory_and_offline_copy(self):
         info = recovery.inspect_legacy(self.old)
-        self.assertEqual(info["manual"], ["minio"])
-        self.assertEqual(len(info["targets"]), 35)
+        self.assertEqual(info["manual"], ["homer", "minio"])
+        self.assertEqual(len(info["targets"]), 34)
         self.assertEqual(set(info["targets"]), legacy.TARGETS)
         for name in info["services"]:
             if name not in legacy.NO_FOLDER:
@@ -83,13 +83,28 @@ class Legacy(unittest.TestCase):
                    DUPLICATI_KEY="fixture", TDARR_ADMIN_PASS="fixture", SQLITE_PASS="fixture")
         project.finish_config(env, ids, self.apps, self.new, "import")
         copied = recovery.import_legacy(self.new, self.old, ids)
-        self.assertEqual(len(copied), 31)
+        self.assertEqual(len(copied), 30)
         self.assertEqual(set(copied), {p.name for p in self.new.iterdir()})
         for name in copied:
             self.assertEqual((self.new / name / "sentinel").read_text(), name)
         self.assertEqual(expected, {p: p.read_bytes() for p in self.old.rglob("*") if p.is_file()})
         for call in self.ps.call_args_list:
             self.assertEqual(call.args[0][:3], ["docker", "ps", "--format"])
+
+    def test_retired_dashboards_are_reported_but_never_selectable(self):
+        self.services(["homer", "dashy"])
+        info = recovery.inspect_legacy(self.old)
+        self.assertEqual(info["manual"], ["homer", "dashy"])
+        self.assertEqual(info["targets"], [])
+        with self.assertRaisesRegex(ValueError, "Choose at least one"):
+            project.legacy_env(info, self.defaults, self.apps)
+        self.services(["homer", "jellyfin", "dashy"])
+        info = recovery.inspect_legacy(self.old)
+        self.assertEqual(info["manual"], ["homer", "dashy"])
+        self.assertEqual(project.legacy_env(info, self.defaults, self.apps), ["jellyfin"])
+        for name in info["manual"]:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "recognized legacy"):
+                legacy.selection(info, ["jellyfin", name])
 
     def test_selected_subset_never_inherits_unrelated_credentials(self):
         self.services(["jellyfin", "arch-delugevpn", "unknown-sidecar", "minio"])

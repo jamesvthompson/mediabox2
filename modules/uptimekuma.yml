@@ -4,10 +4,8 @@
 # depends: (none)
 # config_requires:
 # port: 3001
-# homer_group: monitor
-# homer_name: Uptime Kuma
-# homer_icon:
-# homer_url: http://locip:3001
+# display_name: Uptime Kuma
+# url: http://{host}:3001
 
 services:
   uptimekuma:

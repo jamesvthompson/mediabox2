@@ -4,10 +4,9 @@
 # depends: (none)
 # config_requires:
 # port: 8181
-# homer_group: monitor
-# homer_name: Tautulli
-# homer_icon: assets/icons/tautulli.png
-# homer_url: http://locip:8181
+# display_name: Tautulli
+# icon: tautulli.png
+# url: http://{host}:8181
 
 services:
   tautulli:

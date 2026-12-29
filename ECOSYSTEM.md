@@ -4,20 +4,27 @@ Choose **Guide me** to get a recommendation based on what you want to do. **Brow
 
 | Choose | When you want to… | What you get |
 | --- | --- | --- |
-| **Stream your library** | Play movies and shows you already own. | Your choice of Plex, Jellyfin or Emby. |
+| **Stream your library** | Play movies and shows you already own. | Any combination of Plex, Jellyfin and Emby. |
 | **Automated library** | Download and organize new movies and shows. | A media server, Sonarr for shows, Radarr for movies, Prowlarr for search sources and a download client. |
 | **Family requests** | Let household members request shows and movies. | Automated library plus Seerr for requests. |
 | **Complete media** | Handle requests, add subtitles and check service availability. | Family requests plus Bazarr for subtitles and Uptime Kuma for monitoring. |
 | **Server monitoring** | Check whether services are reachable and inspect container logs. | Uptime Kuma and Dozzle. Dozzle needs Docker socket access. |
 | **Pick individual apps** | Build your own stack or run a single tool. | An empty selection. The manager includes dependencies for the apps you choose. |
 
-The first four stacks require you to choose a media server, even when you customize them. For downloads, select SABnzbd or NZBGet for Usenet, or a [PIA VPN](ovpn/README.md) client for torrents. No server or download client is preselected. Monitoring, individual apps and existing Compose projects have no player requirement.
+The first four stacks require you to choose at least one media server, even when you customize them. For downloads, select SABnzbd or NZBGet for Usenet, or a [PIA VPN](ovpn/README.md) client for torrents. No server or download client is preselected. Monitoring, individual apps and existing Compose projects have no player requirement.
 
-After installation, open apps from **Your apps**. Use **Settings → Add apps** to expand a stack later. To replace a media server, add its replacement before removing the last one. The catalog contains 51 service templates, including six compatibility entries hidden from fresh selections.
+After installation, open apps from **Your apps**. Use **Settings → Add apps** to expand a stack later. To replace a media server, add its replacement before removing the last one. The catalog contains 49 service templates, including six compatibility entries hidden from fresh selections.
+
+## Conflicts and maintenance
+
+- **Shared features** are optional. Keep multiple media servers or downloaders if you use them. When a pair competes for the same address, port and protocol, select which app to keep. The worker also checks the actual host before installation.
+- **Release dates** help compare similar apps. The installer favors the most recent dated option, excludes known retired apps and identifies ties or missing dates. A container image update can reflect packaging changes alone. The review never changes your choices automatically.
+- **Support warnings** identify archived projects, deprecated images and replacements. A year without a known release or image update prompts a maintenance check. An old release alone does not establish that support ended.
+- **Public lookups** run for selected catalog apps. The worker uses a fixed list of GitHub, Plex and Docker Hub endpoints. Those providers see the server IP and the requested public project or image. No stack name, credentials, paths or media information are sent. Results are cached for a day. Offline, the installer uses labeled saved dates when available.
 
 ## Bring an existing project
 
-Choose **Import Mediabox** to copy selected applications from an original [tom472/mediabox](https://github.com/tom472/mediabox) server. Follow the [migration instructions](README.md#import-an-original-mediabox-server).
+Choose **Import Mediabox** to copy selected applications from an original [tom472/mediabox](https://github.com/tom472/mediabox) server. Follow the [migration instructions](README.md#import-an-original-mediabox-server). Home replaces Homer and Dashy, so the importer skips both dashboards and leaves their original files untouched.
 
 For an existing Compose project, such as a web app with PostgreSQL, [approve a trusted project folder](README.md#register-a-compose-project) with `--project`. Open **Stacks → Advanced → Use Docker Compose**. Keep the original name, file order, profiles and environment file. Choose **Review registration** to inspect services, ports and mounts before starting anything. Plan distinct host ports and writable storage for each stack.
 
@@ -29,7 +36,7 @@ Review elevated permissions and build contexts. The worker has Docker access. A 
 - **Music, audio and books** — Navidrome reads the music library. Audiobookshelf reads audiobooks and can save podcast episodes. Komga reads books. Check [media paths](STORAGE.md) when adding these services.
 - **Transcoding and channels** — Tdarr can process files in place. Test with copies first. Tunarr can create channels from an existing library. Check [hardware acceleration](HARDWARE.md) for the optional Plex and Jellyfin settings.
 - **Downloads** — Configure provider access separately. The Deluge VPN and qBittorrent VPN templates require [PIA setup](ovpn/README.md). Keep queues paused while changing paths or testing a VPN.
-- **Maintenance** — Review deletion policies before enabling Maintainerr or Cleanuparr. Use either Homer or Dashy on port 80 if you need an additional dashboard.
+- **Maintenance** — Review deletion policies before enabling Maintainerr or Cleanuparr.
 
 ## Administration and private data
 
