@@ -2,25 +2,25 @@
 # description: Speedtest - Network speed tracker
 # category: System & Monitoring
 # depends: (none)
-# config_requires:
+# config_requires: SPEEDTEST_KEY
 # port: 8765
-# homer_group: monitor
+# homer_group:
 # homer_name: Speedtest
 # homer_icon: assets/icons/librespeed.png
-# homer_url: http://locip:8765
+# homer_url:
+# risk: admin
 
 services:
   speedtest:
-    image: henrywhitaker3/speedtest-tracker:dev
-    container_name: speedtest
+    image: lscr.io/linuxserver/speedtest-tracker:latest
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
-      - '${IP_ADDRESS}:8765:80'
+      - '127.0.0.1:8765:80'
     environment:
       - TZ=${TZ}
       - PGID=${PGID}
       - PUID=${PUID}
-      - OOKLA_EULA_GDPR=true
+      - APP_KEY=${SPEEDTEST_KEY:?Set Speedtest encryption key}
+      - DB_CONNECTION=sqlite
     volumes:
-      - './speedtest:/config'
+      - './speedtest/current:/config'

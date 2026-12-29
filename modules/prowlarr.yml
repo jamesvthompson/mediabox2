@@ -11,10 +11,8 @@
 
 services:
   prowlarr:
-    image: lscr.io/linuxserver/prowlarr:develop
-    container_name: prowlarr
+    image: lscr.io/linuxserver/prowlarr:latest
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
       - '${IP_ADDRESS}:9696:9696'
     environment:
@@ -23,3 +21,5 @@ services:
       - TZ=${TZ}
     volumes:
       - './prowlarr:/config'
+    labels:
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME}"

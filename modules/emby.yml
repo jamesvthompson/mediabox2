@@ -12,7 +12,6 @@
 services:
   emby:
     image: lscr.io/linuxserver/emby:latest
-    container_name: emby
     restart: unless-stopped
     environment:
       - PUID=${PUID}
@@ -20,7 +19,9 @@ services:
       - TZ=${TZ}
     volumes:
       - './emby:/config'
-      - '${TVDIR}:/data/tvshows'
-      - '${MOVIEDIR}:/data/movies'
+      - '${TVDIR}:/data/tvshows:ro'
+      - '${MOVIEDIR}:/data/movies:ro'
     ports:
       - '${IP_ADDRESS}:8696:8096'
+    labels:
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME}"

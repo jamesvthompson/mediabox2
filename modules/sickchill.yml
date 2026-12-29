@@ -4,23 +4,23 @@
 # depends: (none)
 # config_requires:
 # port: 8081
-# homer_group: manage
+# homer_group:
 # homer_name: SickChill
 # homer_icon: assets/icons/sickchill.png
-# homer_url: http://locip:8081
+# homer_url:
+# risk: legacy
 
 services:
   sickchill:
     image: lscr.io/linuxserver/sickchill:2024.3.1-ls259
-    container_name: sickchill
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
-      - '${IP_ADDRESS}:8081:8081'
+      - '127.0.0.1:8081:8081'
     environment:
       - PUID=${PUID}
       - PGID=${PGID}
     volumes:
+      - '${DLDIR}/completed:/data/completed'
       - './sickchill:/config'
       - '${DLDIR}/completed:/downloads'
       - '${TVDIR}:/tv'

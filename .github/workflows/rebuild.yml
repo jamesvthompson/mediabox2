@@ -17,7 +17,8 @@ jobs:
         run: |
           for f in *.sh lib/*.sh; do if test -f "$f"; then bash -n "$f"; fi; done
           python3 -m unittest discover -s tests -v
+          python3 -m unittest ovpn.test_check -v
       - name: Docker Compose and disposable smoke test
         run: |
           docker compose version
-          if test -f tests/compose_smoke.py; then python3 tests/compose_smoke.py; fi
+          python3 tests/compose_smoke.py

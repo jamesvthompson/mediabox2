@@ -1,0 +1,23 @@
+# module: komga
+# description: Komga - Comics, manga and ebooks
+# category: Media Servers
+# depends: (none)
+# config_requires:
+# port: 25600
+# homer_group: watch
+# homer_name: Komga
+# homer_icon:
+# homer_url: http://locip:25600
+
+services:
+  komga:
+    image: gotson/komga:latest
+    user: "${PUID}:${PGID}"
+    restart: unless-stopped
+    ports:
+      - '${IP_ADDRESS}:25600:25600'
+    environment:
+      - TZ=${TZ}
+    volumes:
+      - './komga:/config'
+      - '${MISCDIR}/books:/data:ro'

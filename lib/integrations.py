@@ -1,0 +1,251 @@
+"""Public service links and optional, additive local media application setup."""
+
+import http.client
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import tempfile
+
+
+def _write_public(path, data):
+    """Atomic replacement, including if an old file was a symlink."""
+    if path.parent.is_symlink():
+        raise ValueError("Dashboard directory cannot be a symlink")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(name, 0o644)
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def dashboards(root, selected, env):
+    """Rebuild from public metadata only. Never expose .env or Docker inventory."""
+    root = Path(root)
+    if (root / "homer").is_symlink():
+        raise ValueError("Check the Homer path and remove legacy credential files")
+    for old in ("env.txt", "mediaboxconfig.html", "ports.txt", "portmap.html"):
+        (root / "homer" / old).unlink(missing_ok=True)
+
+    active = set(selected) & {"dashy", "homer"}
+    if not active:
+        return
+    if len(active) != 1:
+        raise ValueError("Select only one dashboard")
+    host = str(ipaddress.IPv4Address(env["IP_ADDRESS"]))
+    dashy = "dashy" in active
+    folder = root / ("dashy" if dashy else "homer")
+    if folder.is_symlink():
+        raise ValueError("Dashboard directory cannot be a symlink")
+    groups = {"watch": "Watch and listen", "manage": "Library",
+              "get": "Downloads and requests", "monitor": "Monitoring"}
+    sections = {key: {"name": name, "items": []} for key, name in groups.items()}
+    assets = root / "homer_assets" / "icons"
+
+    for module in sorted(set(selected)):
+        if not re.fullmatch(r"[a-z0-9_-]+", module):
+            raise ValueError("Invalid module ID")
+        text = (root / "modules" / (module + ".yml")).read_text()
+        meta = dict(re.findall(r"^# (\w+):[ \t]*(.*)$", text, re.M))
+        group = meta.get("homer_group")
+        url, name = meta.get("homer_url", ""), meta.get("homer_name", "")
+        if group not in groups or not name or any(c in name for c in "<>"):
+            continue
+        if not re.fullmatch(r"https?://locip:[0-9]{1,5}(/[\w./-]*)?", url):
+            continue
+        item = {"title" if dashy else "name": name, "url": url.replace("locip", host),
+                "target": "newtab" if dashy else "_blank", "icon": "fas fa-link"}
+        icon = Path(meta.get("homer_icon", "")).name
+        src = assets / icon
+        if (re.fullmatch(r"[\w-]+\.png", icon) and src.is_file()
+                and src.resolve() == root.resolve() / "homer_assets" / "icons" / icon):
+            dst = folder / ("item-icons" if dashy else "icons") / icon
+            _write_public(dst, src.read_bytes())
+            item.pop("icon")
+            item["icon" if dashy else "logo"] = (
+                "" if dashy else "assets/icons/") + icon
+        sections[group]["items"].append(item)
+    rows = [s for s in sections.values() if s["items"]]
+    doc = ({"pageInfo": {"title": "Mediabox"}, "sections": rows} if dashy
+           else {"title": "Mediabox", "services": rows, "footer": False})
+    _write_public(folder / ("conf.yml" if dashy else "config.yml"),
+                  (json.dumps(doc, indent=2) + "\n").encode())
+
+
+# Published UI ports match the application ports for these three services.
+_APPS = {"sonarr": (8989, 3), "radarr": (7878, 3), "prowlarr": (9696, 1)}
+_CLIENTS = {"sabnzbd": ("Sabnzbd", 8080), "qbittorrentvpn": ("QBittorrent", 8080),
+            "delugevpn": ("Deluge", 8112), "nzbget": ("Nzbget", 6789)}
+
+
+class _Review(Exception):
+    """Only fixed, credential-free messages may be presented to the operator."""
+
+
+def _key(root, app):
+    sab = app == "sabnzbd"
+    path = root / app / ("sabnzbd.ini" if sab else "config.xml")
+    if path.resolve() != root.resolve() / app / path.name or not path.is_file():
+        raise _Review(f"finish {app} setup and check its configuration file")
+    with path.open(encoding="utf-8") as f:
+        text = f.read(512 * 1024)
+    pattern = r"^api_key\s*=\s*([\w-]{16,128})\s*$" if sab else r"<ApiKey>([\w-]{16,128})</ApiKey>"
+    key = re.search(pattern, text, re.M | re.ASCII)
+    if not key:
+        raise _Review(f"check the {app} API key in its settings")
+    return key[1]
+
+
+def _request(ip, app, key, resource, body=None):
+    """Direct local HTTP only. Ignore proxies, never follow redirects or log bodies."""
+    port, version = _APPS[app]
+    conn = http.client.HTTPConnection(ip, port, timeout=5)
+    try:
+        headers = {"X-Api-Key": key, "Content-Type": "application/json"}
+        conn.request("GET" if body is None else "POST", f"/api/v{version}/{resource}",
+                     None if body is None else json.dumps(body), headers)
+        response = conn.getresponse()
+        if response.status not in (200, 201, 204):
+            raise _Review(f"{app} {resource} returned HTTP {response.status}. Check its settings")
+        data = response.read(2**20 + 1)
+        if len(data) > 2**20:
+            raise _Review("unexpectedly large API response")
+        return json.loads(data) if data.strip() else None
+    finally:
+        conn.close()
+
+
+def _field_map(obj):
+    return {field["name"].lower(): field for field in obj["fields"]}
+
+
+def _register(call, resource, implementation, target, values, apply):
+    # Leave existing user configuration, including previous credentials, alone.
+    app = resource == "applications"
+    name = "Mediabox " + target
+    def existing():
+        for row in call(resource):
+            if row["implementation"].lower() == implementation.lower() or row["name"] == name:
+                fields = _field_map(row)
+                check = ("baseurl", "prowlarrurl") if app else ("host", "port")
+                if (row["implementation"].lower() != implementation.lower()
+                        or any(fields.get(k, {}).get("value") != values[k] for k in check)
+                        or row.get("enable") is False or row.get("syncLevel") == "disabled"):
+                    raise _Review("existing connection differs or is disabled. Left unchanged")
+                return True
+        return False
+    if existing():
+        return "OK: matching entry already present. Credentials unchanged"
+    if not apply:
+        return "Plan: test connection and register"
+    schema = next((s for s in call(resource + "/schema")
+                   if s["implementation"].lower() == implementation.lower()), None)
+    if not schema:
+        raise _Review("application schema unavailable")
+    schema["name"] = name
+    schema.pop("id", None)
+    if app:
+        schema["syncLevel"] = "addOnly"
+    else:
+        schema["enable"] = True
+    fields = _field_map(schema)
+    for key, value in values.items():
+        if key not in fields:
+            raise _Review("installed API uses unfamiliar fields")
+        if not value:
+            raise _Review("supply the download client's Web UI credentials")
+        fields[key]["value"] = value
+    if call(resource + "/test", schema):
+        raise _Review("check the connection in the application")
+    call(resource, schema)
+    if not existing():
+        raise _Review("save could not be verified")
+    return "OK: tested and registered"
+
+
+def _folder(call, path, apply):
+    def present():
+        for row in call("rootfolder"):
+            if row["path"].rstrip("/") == path:
+                if row.get("accessible") is False:
+                    raise _Review("root folder is inaccessible")
+                return True
+        return False
+    if present():
+        return "OK: root folder present"
+    if not apply:
+        return "Plan: add root folder"
+    call("rootfolder", {"path": path})
+    if not present():
+        raise _Review("root folder could not be verified")
+    return "OK: root folder added"
+
+
+def connect(root, selected, env, *, apply=False):
+    """Check or add supported links. Call only for the running local project."""
+    root = Path(root)
+    result = []
+    managers = {"sonarr": "/tv", "radarr": "/movies"}
+    clients = sorted(set(selected) & _CLIENTS.keys())
+    password_clients = set(clients) - {"sabnzbd"}
+    if set(selected) & managers.keys():
+        try:
+            addr = ipaddress.IPv4Address(env["IP_ADDRESS"])
+            if addr.is_unspecified or addr.is_multicast:
+                raise ValueError
+            ip = str(addr)
+            with socket.socket() as sock:
+                sock.bind((ip, 0))  # Don't send credentials to an arbitrary remote host.
+        except (KeyError, ValueError, OSError):
+            return ["Review: select an IPv4 address assigned to this host"]
+
+    def report(label, fn, *args):
+        try:
+            status = fn(*args, apply)
+        except _Review as exc:
+            status = "Review: " + str(exc)
+        except (ValueError, KeyError, TypeError, OSError, AttributeError, http.client.HTTPException):
+            status = "Review: check app readiness, settings, permissions and API compatibility"
+        state, msg = status.split(": ", 1)
+        result.append(f"{state}: {label} — {msg}")
+
+    def caller(app):
+        return lambda resource, body=None: _request(ip, app, _key(root, app), resource, body)
+
+    def indexer(app, apply):
+        values = {"prowlarrurl": "http://prowlarr:9696", "apikey": _key(root, app),
+                  "baseurl": f"http://{app}:{_APPS[app][0]}"}
+        return _register(caller("prowlarr"), "applications", app, app, values, apply)
+
+    def downloader(app, client, apply):
+        implementation, port = _CLIENTS[client]
+        fields = {"host": client, "port": port}
+        if client == "sabnzbd":
+            fields["apikey"] = _key(root, client)
+        else:
+            chosen = env.get("CLIENT_ID") or (client if len(password_clients) == 1 else None)
+            fields["password"] = env.get("CLIENT_PASS") if chosen == client else None
+            if client != "delugevpn":
+                fields["username"] = env.get("CLIENT_USER") if chosen == client else None
+        return _register(caller(app), "downloadclient", implementation, client, fields, apply)
+
+    for app, path in managers.items():
+        if app in selected:
+            report(f"{app} {path}", _folder, caller(app), path)
+            if "prowlarr" in selected:
+                report(f"Prowlarr to {app}", indexer, app)
+            for client in clients:
+                report(f"{app} to {client}", downloader, app, client)
+    if clients:
+        result.append("Review: set completed downloads to /data/completed and test one import")
+    if "prowlarr" in selected:
+        result.append("Review: add and test your indexers in Prowlarr")
+    if "seerr" in selected:
+        result.append("Review: sign in to Seerr, select libraries and choose quality profiles")
+    return result or ["OK: no automatic connections needed for this selection"]

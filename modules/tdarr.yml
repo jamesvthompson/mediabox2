@@ -12,9 +12,7 @@
 services:
   tdarr:
     image: haveagitgat/tdarr:latest
-    container_name: tdarr
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
       - '${IP_ADDRESS}:8265:8265'
       - '${IP_ADDRESS}:8266:8266'
@@ -24,7 +22,7 @@ services:
       - PUID=${PUID}
       - PGID=${PGID}
       - UMASK_SET=002
-      - serverIP=${IP_ADDRESS}
+      - serverIP=0.0.0.0
       - serverPort=8266
       - webUIPort=8265
     volumes:

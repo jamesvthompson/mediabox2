@@ -1,0 +1,25 @@
+# module: audiobookshelf
+# description: Audiobookshelf - Audiobooks and podcasts
+# category: Media Servers
+# depends: (none)
+# config_requires:
+# port: 13378
+# homer_group: watch
+# homer_name: Audiobookshelf
+# homer_icon:
+# homer_url: http://locip:13378
+
+services:
+  audiobookshelf:
+    image: ghcr.io/advplyr/audiobookshelf:latest
+    restart: unless-stopped
+    user: "${PUID}:${PGID}"
+    ports:
+      - '${IP_ADDRESS}:13378:80'
+    environment:
+      - TZ=${TZ}
+    volumes:
+      - './audiobookshelf/config:/config'
+      - './audiobookshelf/metadata:/metadata'
+      - '${MISCDIR}/audiobooks:/audiobooks:ro'
+      - '${MISCDIR}/podcasts:/podcasts'

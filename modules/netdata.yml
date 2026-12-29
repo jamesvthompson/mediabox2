@@ -4,27 +4,22 @@
 # depends: (none)
 # config_requires:
 # port: 19999
-# homer_group: monitor
+# homer_group:
 # homer_name: Netdata
 # homer_icon: assets/icons/netdata.png
-# homer_url: http://locip:19999
+# homer_url:
+# risk: admin
 
 services:
   netdata:
     image: netdata/netdata:latest
-    container_name: netdata
     hostname: '${HOSTNAME}'
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
-      - '${IP_ADDRESS}:19999:19999'
-    cap_add:
-      - SYS_PTRACE
-    security_opt:
-      - apparmor:unconfined
+      - '127.0.0.1:19999:19999'
     environment:
       - PGID=${DOCKERGRP}
     volumes:
       - '/proc:/host/proc:ro'
       - '/sys:/host/sys:ro'
-      - '/var/run/docker.sock:/var/run/docker.sock:rw'
+      - '/var/run/docker.sock:/var/run/docker.sock:ro'

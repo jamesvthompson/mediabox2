@@ -4,23 +4,23 @@
 # depends: (none)
 # config_requires:
 # port: 5050
-# homer_group: manage
+# homer_group:
 # homer_name: CouchPotato
 # homer_icon: assets/icons/couchpotato.png
-# homer_url: http://locip:5050
+# homer_url:
+# risk: legacy
 
 services:
   couchpotato:
-    image: lscr.io/linuxserver/couchpotato
-    container_name: couchpotato
+    image: lscr.io/linuxserver/couchpotato:7260c12f-ls82
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
-      - '${IP_ADDRESS}:5050:5050'
+      - '127.0.0.1:5050:5050'
     environment:
       - PUID=${PUID}
       - PGID=${PGID}
     volumes:
+      - '${DLDIR}/completed:/data/completed'
       - './couchpotato:/config'
       - '${DLDIR}/completed:/downloads'
       - '${MOVIEDIR}:/movies'

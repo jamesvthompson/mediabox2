@@ -1,22 +1,25 @@
 # module: watchtower
-# description: Watchtower - Auto-update containers
+# description: Watchtower - Scoped update notifications (Docker admin)
 # category: System & Monitoring
 # depends: (none)
 # config_requires:
 # port:
 # homer_group:
+# risk: admin
 
 services:
   watchtower:
-    image: containrrr/watchtower
-    container_name: watchtower
+    image: nickfedor/watchtower:latest
     restart: unless-stopped
-    network_mode: "bridge"
     hostname: '${HOSTNAME}'
     environment:
-      - WATCHTOWER_CLEANUP=true
+      - WATCHTOWER_SCOPE=${COMPOSE_PROJECT_NAME:?Set Compose project name}
+      - WATCHTOWER_MONITOR_ONLY=true
       - WATCHTOWER_SCHEDULE=0 0 */4 * * *
-      - WATCHTOWER_INCLUDE_STOPPED=true
+      - WATCHTOWER_INCLUDE_STOPPED=false
       - TZ=${TZ}
     volumes:
       - '/var/run/docker.sock:/var/run/docker.sock'
+    labels:
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME}"
+      com.centurylinklabs.watchtower.enable: "false"

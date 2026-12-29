@@ -2,26 +2,25 @@
 # description: MinIO - Object storage
 # category: Utilities
 # depends: (none)
-# config_requires:
+# config_requires: MINIO_PASS
 # port: 9001
-# homer_group: manage
+# homer_group:
 # homer_name: MinIO
 # homer_icon: assets/icons/minio.png
-# homer_url: http://locip:9001
+# homer_url:
+# risk: legacy
 
 services:
   minio:
-    image: quay.io/minio/minio:RELEASE.2022-10-24T18-35-07Z
-    container_name: minio
+    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
-      - '${IP_ADDRESS}:9000:9000'
-      - '${IP_ADDRESS}:9001:9001'
+      - '127.0.0.1:9000:9000'
+      - '127.0.0.1:9001:9001'
     environment:
       - MINIO_ROOT_USER=minio
-      - MINIO_ROOT_PASSWORD=minio123
+      - MINIO_ROOT_PASSWORD=${MINIO_PASS:?Set MinIO password}
     volumes:
       - './minio:/root/.minio'
-      - '${PWD}:/export'
+      - './minio/objects:/export'
     command: server --console-address ":9001" /export

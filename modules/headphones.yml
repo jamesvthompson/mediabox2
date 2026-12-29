@@ -4,24 +4,24 @@
 # depends: (none)
 # config_requires:
 # port: 8282
-# homer_group: manage
+# homer_group:
 # homer_name: Headphones
 # homer_icon: assets/icons/headphones.png
-# homer_url: http://locip:8282
+# homer_url:
+# risk: legacy
 
 services:
   headphones:
-    image: lscr.io/linuxserver/headphones
-    container_name: headphones
+    image: lscr.io/linuxserver/headphones:a78f38c1-ls156
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
-      - '${IP_ADDRESS}:8282:8181'
+      - '127.0.0.1:8282:8181'
     environment:
       - PUID=${PUID}
       - PGID=${PGID}
       - TZ=${TZ}
     volumes:
+      - '${DLDIR}/completed:/data/completed'
       - './headphones:/config'
       - '${DLDIR}/completed:/downloads'
       - '${MUSICDIR}:/music'

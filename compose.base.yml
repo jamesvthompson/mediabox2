@@ -1,0 +1,2 @@
+# First file in every Compose call. Anchor ./service paths at the install root.
+services: {}

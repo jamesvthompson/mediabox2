@@ -1,0 +1,25 @@
+# module: bazarr
+# description: Bazarr - Subtitle management for Sonarr and Radarr
+# category: Content Automation
+# depends: (none)
+# config_requires:
+# port: 6767
+# homer_group: manage
+# homer_name: Bazarr
+# homer_icon:
+# homer_url: http://locip:6767
+
+services:
+  bazarr:
+    image: lscr.io/linuxserver/bazarr:latest
+    restart: unless-stopped
+    ports:
+      - '${IP_ADDRESS}:6767:6767'
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    volumes:
+      - './bazarr:/config'
+      - '${TVDIR}:/tv'
+      - '${MOVIEDIR}:/movies'

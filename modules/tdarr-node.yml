@@ -9,7 +9,6 @@
 services:
   tdarr-node:
     image: haveagitgat/tdarr_node:latest
-    container_name: tdarr-node
     restart: unless-stopped
     network_mode: service:tdarr
     environment:
@@ -18,9 +17,9 @@ services:
       - PGID=${PGID}
       - UMASK_SET=002
       - nodeID=Node_01
-      - nodeIP=${IP_ADDRESS}
+      - nodeIP=127.0.0.1
       - nodePort=8267
-      - serverIP=${IP_ADDRESS}
+      - serverIP=127.0.0.1
       - serverPort=8266
     volumes:
       - './tdarr/configs:/app/configs'

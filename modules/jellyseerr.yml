@@ -4,18 +4,17 @@
 # depends: (none)
 # config_requires:
 # port: 5056
-# homer_group: get
+# homer_group:
 # homer_name: Jellyseerr
-# homer_icon: assets/icons/jellyseerr.png
-# homer_url: http://locip:5056
+# homer_icon:
+# homer_url:
+# risk: legacy
 
 services:
   jellyseerr:
-    image: fallenbagel/jellyseerr:latest
-    container_name: jellyseerr
+    image: fallenbagel/jellyseerr:2.7.3
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
-      - '${IP_ADDRESS}:5056:5055'
+      - '127.0.0.1:5056:5055'
     volumes:
       - './jellyseerr:/app/config'

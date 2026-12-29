@@ -12,16 +12,17 @@
 services:
   jellyfin:
     image: jellyfin/jellyfin
-    container_name: jellyfin
     restart: unless-stopped
-    network_mode: "bridge"
     user: "${PUID}:${PGID}"
     ports:
       - '${IP_ADDRESS}:8096:8096'
     volumes:
+      - './jellyfin/cache:/cache'
       - './jellyfin:/config'
-      - '${MISCDIR}:/media/misc'
-      - '${MOVIEDIR}:/media/movies'
-      - '${MUSICDIR}:/media/music'
-      - '${TVDIR}:/media/tv'
+      - '${MISCDIR}:/media/misc:ro'
+      - '${MOVIEDIR}:/media/movies:ro'
+      - '${MUSICDIR}:/media/music:ro'
+      - '${TVDIR}:/media/tv:ro'
       - '/etc/localtime:/etc/localtime:ro'
+    labels:
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME}"

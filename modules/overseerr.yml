@@ -4,23 +4,22 @@
 # depends: (none)
 # config_requires:
 # port: 5055
-# homer_group: get
+# homer_group:
 # homer_name: Overseerr
 # homer_icon: assets/icons/overseerr.png
-# homer_url: http://locip:5055
+# homer_url:
+# risk: legacy
 
 services:
   overseerr:
-    image: lscr.io/linuxserver/overseerr
-    container_name: overseerr
+    image: lscr.io/linuxserver/overseerr:v1.35.0-ls159
     restart: unless-stopped
-    network_mode: "bridge"
     environment:
       - PUID=${PUID}
       - PGID=${PGID}
       - LOG_LEVEL=info
       - TZ=${TZ}
     ports:
-      - '${IP_ADDRESS}:5055:5055'
+      - '127.0.0.1:5055:5055'
     volumes:
       - './overseerr:/config'

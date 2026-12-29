@@ -2,25 +2,26 @@
 # description: SQLite Browser - Database viewer
 # category: Utilities
 # depends: (none)
-# config_requires:
+# config_requires: SQLITE_PASS
 # port: 3000
-# homer_group: monitor
+# homer_group:
 # homer_name: SQLiteBrowser
 # homer_icon: assets/icons/adminer.png
-# homer_url: http://locip:3000
+# homer_url:
+# risk: admin
 
 services:
   sqlitebrowser:
     image: lscr.io/linuxserver/sqlitebrowser
-    container_name: sqlitebrowser
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
-      - '${IP_ADDRESS}:3000:3000'
+      - '127.0.0.1:3000:3001'
     environment:
+      - CUSTOM_USER=mediabox
+      - PASSWORD=${SQLITE_PASS:?Set SQLite Browser password}
       - PUID=${PUID}
       - PGID=${PGID}
       - TZ=${TZ}
     volumes:
       - './sqlitebrowser:/config'
-      - '${PWD}:/config/mediabox'
+      - './sqlitebrowser/copies:/copies'

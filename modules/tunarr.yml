@@ -1,0 +1,22 @@
+# module: tunarr
+# description: Tunarr - TV channels from your own library
+# category: Media Servers
+# depends: (none)
+# config_requires:
+# port: 8000
+# homer_group: watch
+# homer_name: Tunarr
+# homer_icon:
+# homer_url: http://locip:8000
+
+services:
+  tunarr:
+    image: chrisbenincasa/tunarr:latest
+    restart: unless-stopped
+    user: "${PUID}:${PGID}"
+    ports:
+      - '${IP_ADDRESS}:8000:8000'
+    environment:
+      - TZ=${TZ}
+    volumes:
+      - './tunarr:/config/tunarr'

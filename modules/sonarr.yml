@@ -12,9 +12,7 @@
 services:
   sonarr:
     image: lscr.io/linuxserver/sonarr
-    container_name: sonarr
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
       - '${IP_ADDRESS}:8989:8989'
     environment:
@@ -26,3 +24,5 @@ services:
       - '${DLDIR}/completed:/data/completed'
       - '${TVDIR}:/tv'
       - '/etc/localtime:/etc/localtime:ro'
+    labels:
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME}"

@@ -11,11 +11,12 @@
 
 services:
   maintainerr:
-    image: jorenn92/maintainerr:latest
-    container_name: maintainerr
+    image: ghcr.io/maintainerr/maintainerr:latest
     user: "${PUID}:${PGID}"
     volumes:
       - './maintainerr/data:/data'
     ports:
       - '${IP_ADDRESS}:6246:6246'
     restart: unless-stopped
+    labels:
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME}"

@@ -9,9 +9,7 @@
 services:
   dashy:
     image: lissy93/dashy:latest
-    container_name: dashy
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
       - '${IP_ADDRESS}:80:8080'
     volumes:

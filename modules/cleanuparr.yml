@@ -1,0 +1,22 @@
+# module: cleanuparr
+# description: Cleanuparr - Review stalled downloads and queue cleanup
+# category: Content Automation
+# depends: (none)
+# config_requires:
+# port: 11011
+# homer_group:
+# risk: admin
+
+services:
+  cleanuparr:
+    image: ghcr.io/cleanuparr/cleanuparr:latest
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:11011:11011'
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - PORT=11011
+    volumes:
+      - './cleanuparr:/config'

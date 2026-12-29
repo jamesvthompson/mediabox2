@@ -2,23 +2,19 @@
 # description: qBittorrent VPN - Torrent client with VPN
 # category: Download Clients
 # depends: (none)
-# config_requires: PIAUNAME,PIAPASS,VPN_REMOTE
+# config_requires: PIAUNAME,PIAPASS,CIDR_ADDRESS
 # port: 8080
 # homer_group: get
 # homer_name: qBittorrentVPN
-# homer_icon: assets/icons/qbittorrent.png
+# homer_icon:
 # homer_url: http://locip:8080
 
 services:
   qbittorrentvpn:
     image: binhex/arch-qbittorrentvpn:latest
-    container_name: qbittorrentvpn
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
       - '${IP_ADDRESS}:8080:8080'
-      - '${IP_ADDRESS}:6881:6881'
-      - '${IP_ADDRESS}:6881:6881/udp'
     cap_add:
       - NET_ADMIN
     environment:
@@ -26,13 +22,14 @@ services:
       - PGID=${PGID}
       - TZ=${TZ}
       - VPN_ENABLED=yes
-      - VPN_USER=${PIAUNAME}
-      - VPN_PASS=${PIAPASS}
+      - VPN_USER=${PIAUNAME:?Set PIA username}
+      - VPN_PASS=${PIAPASS:?Set PIA password}
       - VPN_PROV=pia
+      - ENABLE_PRIVOXY=no
       - VPN_CLIENT=openvpn
-      - VPN_REMOTE=${VPN_REMOTE}
-      - LAN_NETWORK=${CIDR_ADDRESS}
-      - NAME_SERVERS=84.200.69.80,37.235.1.174,1.1.1.1,37.235.1.177,84.200.70.40,1.0.0.1
+      - LAN_NETWORK=${CIDR_ADDRESS:?Set LAN network}
     volumes:
       - './qbittorrentvpn:/config'
       - '${DLDIR}:/data'
+    devices:
+      - '/dev/net/tun:/dev/net/tun'

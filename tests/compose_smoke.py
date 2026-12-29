@@ -1,0 +1,142 @@
+"""Native Compose validation plus live CLI checks on a disposable Ubuntu runner."""
+import http.client
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+SOURCE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SOURCE / "lib"))
+import settings
+
+
+def render(root, selected, gpu="none", preset=False):
+    env = settings.defaults(root, "127.0.0.1", "127.0.0.0/8")
+    env.update({k: "ci-dummy-value-2026" for k in settings.KEYS - env.keys()})
+    env.update(MEDIABOX_SERVICES=" ".join(selected), PLEX_GPU=gpu)
+    args = ["docker", "compose", "-p", "mediabox", "-f", "compose.base.yml"]
+    for name in selected:
+        file = f"plex-{gpu}-gpu" if name == "plex" and gpu != "none" else name
+        args.extend(["-f", f"modules/{file}.yml"])
+    result = subprocess.check_output(args + ["config", "--format", "json"],
+                                     env={**os.environ, **env}, cwd=root, timeout=30)
+    services = json.loads(result)["services"]
+    assert sorted(services) == sorted(selected), (selected, list(services))
+    bindings = set()
+    for name, spec in services.items():
+        for p in spec.get("ports", []):
+            binding = (p["host_ip"], p["published"], p["protocol"])
+            assert binding not in bindings, (selected, binding)
+            bindings.add(binding)
+        for mount in spec.get("volumes", []):
+            if preset:
+                assert "docker.sock" not in mount.get("source", ""), name
+            if mount["target"] == "/config" and name in {"sonarr", "radarr", "plex", "jellyfin"}:
+                assert mount["source"] == str(root / name), (name, mount)
+    if "plex" in services:
+        assert "ALLOWED_NETWORKS" not in services["plex"].get("environment", {})
+
+
+def matrix(root):
+    apps = settings.catalog(root)
+    count = 0
+    for name, meta in apps.items():
+        if meta.get("risk") == "blocked":
+            render(root, [name])
+        else:
+            render(root, settings.resolve([name, name], apps))
+        count += 1
+    for server in ("plex", "jellyfin", "emby"):
+        for gpu in (("none", "intel", "nvidia") if server == "plex" else ("none",)):
+            for tier in ("essential", "standard", "family"):
+                for client in (settings.CLIENTS[:1] if tier == "essential" else settings.CLIENTS):
+                    items = settings.preset(tier, server, client)
+                    assert settings.resolve(items, apps) == items
+                    render(root, items, gpu, True)
+                    count += 1
+    print(f"{count} native Compose configurations passed", flush=True)
+
+
+def wait_for(ip, port, path, marker):
+    deadline = time.monotonic() + 100
+    while time.monotonic() < deadline:
+        conn = http.client.HTTPConnection(ip, port, timeout=4)
+        try:
+            conn.request("GET", path)
+            response = conn.getresponse()
+            if response.status == 200 and marker in response.read(65536):
+                print(f"Ready on {port}{path}", flush=True)
+                return
+        except (http.client.HTTPException, OSError):
+            pass
+        finally:
+            conn.close()
+        time.sleep(2)
+    raise TimeoutError(f"No expected HTTP response on {port}{path}")
+
+
+def lifecycle(root):
+    def cli(*args):
+        print("Running", *args, flush=True)
+        subprocess.run([str(root / "mediabox.sh"), *args], cwd=root.parent,
+                       stdin=subprocess.DEVNULL, timeout=300, check=True)
+
+    def containers():
+        out = subprocess.check_output([
+            "docker", "ps", "-a", "--filter", "label=com.docker.compose.project=mediabox",
+            "--format", '{{.Label "com.docker.compose.service"}} {{.ID}}'
+        ], text=True)
+        return dict(line.split() for line in out.splitlines())
+
+    assert not containers(), "A previous Mediabox project exists on this runner"
+    try:
+        cli("install", "--preset", "essential", "--server", "jellyfin", "--yes")
+        env = settings.read_env(root / ".env")
+        host = env["IP_ADDRESS"]
+        assert set(containers()) == {"jellyfin"}
+        wait_for(host, 8096, "/System/Info/Public", b"Version")
+        fixture = Path(env["MOVIEDIR"]) / "fixture.srt"
+        fixture.write_text("1\n00:00:00,000 --> 00:00:01,000\nMediabox sample\n")
+        cid = containers()["jellyfin"]
+        subprocess.run(["docker", "cp", f"{cid}:/media/movies/fixture.srt",
+                        str(root / "roundtrip.srt")], check=True)
+        assert (root / "roundtrip.srt").read_bytes() == fixture.read_bytes()
+        cli("add", "homer", "--yes")
+        assert set(containers()) == {"jellyfin", "homer"}
+        wait_for(host, 80, "/assets/config.yml", b"Jellyfin")
+        cli("status")
+        cli("remove", "homer", "--yes")
+        assert set(containers()) == {"jellyfin"}
+        wait_for(host, 8096, "/System/Info/Public", b"Version")
+        cli("reset", "--yes")
+        assert not containers()
+        assert fixture.read_text().endswith("Mediabox sample\n")
+        print("Disposable lifecycle and media preservation passed", flush=True)
+    finally:
+        for name, cid in containers().items():
+            info = json.loads(subprocess.check_output(["docker", "inspect", cid]))[0]
+            if info["Config"]["Labels"].get("com.docker.compose.project.working_dir") == str(root):
+                state = info["State"]
+                print(name, state["Status"], state["ExitCode"], state.get("Health", {}).get("Status"))
+                subprocess.run(["docker", "rm", "-f", cid], check=True)
+
+
+if __name__ == "__main__":
+    if os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("RUNNER_ENVIRONMENT") != "github-hosted":
+        raise SystemExit("Run only on a disposable GitHub-hosted runner.")
+    if os.getenv("DOCKER_HOST") or subprocess.check_output(
+            ["docker", "context", "show"], text=True).strip() != "default":
+        raise SystemExit("Expected the local Docker daemon on a fresh runner.")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
+        root = Path(temp) / "mediabox"
+        root.mkdir()
+        for folder in ("modules", "lib", "homer_assets"):
+            shutil.copytree(SOURCE / folder, root / folder)
+        for file in ["compose.base.yml", *[f.name for f in SOURCE.glob("*.sh")]]:
+            shutil.copy2(SOURCE / file, root / file)
+        matrix(root)
+        lifecycle(root)

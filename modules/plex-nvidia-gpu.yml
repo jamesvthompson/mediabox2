@@ -11,11 +11,8 @@
 
 services:
   plex:
-    container_name: plex
     image: plexinc/pms-docker:${PMSTAG}
     restart: unless-stopped
-    network_mode: "bridge"
-    runtime: nvidia
     ports:
       - '${IP_ADDRESS}:32400:32400/tcp'
       - '${IP_ADDRESS}:3005:3005/tcp'
@@ -28,7 +25,6 @@ services:
       - '${IP_ADDRESS}:32414:32414/udp'
     environment:
       - ADVERTISE_IP=http://${IP_ADDRESS}:32400/
-      - ALLOWED_NETWORKS=${CIDR_ADDRESS}
       - PLEX_UID=${PUID}
       - PLEX_GID=${PGID}
       - TZ=${TZ}
@@ -41,12 +37,12 @@ services:
           devices:
             - driver: nvidia
               count: all
-              capabilities: [gpu, video]
+              capabilities: [gpu]
     volumes:
       - './plex:/config'
       - './plex/transcode:/transcode'
-      - '${MISCDIR}:/data/misc'
-      - '${MOVIEDIR}:/data/movies'
-      - '${MUSICDIR}:/data/music'
-      - '${TVDIR}:/data/tvshows'
+      - '${MISCDIR}:/data/misc:ro'
+      - '${MOVIEDIR}:/data/movies:ro'
+      - '${MUSICDIR}:/data/music:ro'
+      - '${TVDIR}:/data/tvshows:ro'
       - '/etc/localtime:/etc/localtime:ro'

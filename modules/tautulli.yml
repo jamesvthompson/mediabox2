@@ -12,9 +12,7 @@
 services:
   tautulli:
     image: tautulli/tautulli
-    container_name: tautulli
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
       - '${IP_ADDRESS}:8181:8181'
     environment:
@@ -24,3 +22,5 @@ services:
     volumes:
       - './tautulli:/config'
       - './plex/Library/Application Support/Plex Media Server/Logs:/logs:ro'
+    labels:
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME}"

@@ -4,20 +4,18 @@
 # depends: (none)
 # config_requires:
 # port: 9443
-# homer_group: monitor
+# homer_group:
 # homer_name: Portainer
 # homer_icon: assets/icons/portainer.png
-# homer_url: https://locip:9443
+# homer_url:
+# risk: admin
 
 services:
   portainer:
     image: portainer/portainer-ce
-    container_name: portainer
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
-      - '${IP_ADDRESS}:8000:8000'
-      - '${IP_ADDRESS}:9443:9443'
+      - '127.0.0.1:9443:9443'
     environment:
       - PUID=${PUID}
       - PGID=${PGID}

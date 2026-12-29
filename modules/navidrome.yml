@@ -1,0 +1,21 @@
+# module: navidrome
+# description: Navidrome - Dedicated music streaming
+# category: Media Servers
+# depends: (none)
+# config_requires:
+# port: 4533
+# homer_group: watch
+# homer_name: Navidrome
+# homer_icon:
+# homer_url: http://locip:4533
+
+services:
+  navidrome:
+    image: navidrome/navidrome:latest
+    user: "${PUID}:${PGID}"
+    restart: unless-stopped
+    ports:
+      - '${IP_ADDRESS}:4533:4533'
+    volumes:
+      - './navidrome:/data'
+      - '${MUSICDIR}:/music:ro'

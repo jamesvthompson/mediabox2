@@ -4,18 +4,17 @@
 # depends: (none)
 # config_requires:
 # port: 9999
-# homer_group: monitor
+# homer_group:
 # homer_name: Dozzle
 # homer_icon: assets/icons/dozzle.png
-# homer_url: http://locip:9999
+# homer_url:
+# risk: admin
 
 services:
   dozzle:
     image: amir20/dozzle:latest
-    container_name: dozzle
     restart: unless-stopped
-    network_mode: "bridge"
     ports:
-      - '${IP_ADDRESS}:9999:8080'
+      - '127.0.0.1:9999:8080'
     volumes:
-      - '/var/run/docker.sock:/var/run/docker.sock'
+      - '/var/run/docker.sock:/var/run/docker.sock:ro'
