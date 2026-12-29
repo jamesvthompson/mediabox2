@@ -12,6 +12,7 @@
 services:
   uptimekuma:
     image: louislam/uptime-kuma:2
+    user: "${PUID}:${PGID}"
     restart: unless-stopped
     ports:
       - '${IP_ADDRESS}:3001:3001'

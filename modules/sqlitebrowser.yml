@@ -22,6 +22,9 @@ services:
       - PUID=${PUID}
       - PGID=${PGID}
       - TZ=${TZ}
+    # Session sockets and absolute printer links only make sense inside this container.
+    tmpfs:
+      - '/config/.XDG:uid=${PUID},gid=${PGID},mode=0700'
     volumes:
       - './sqlitebrowser:/config'
       - './sqlitebrowser/copies:/copies'

@@ -25,6 +25,9 @@ services:
       - serverIP=0.0.0.0
       - serverPort=8266
       - webUIPort=8265
+    # First-run ownership markers are recreated by the container.
+    tmpfs:
+      - '/app/server/perm:uid=${PUID},gid=${PGID},mode=0700'
     volumes:
       - './tdarr/server:/app/server'
       - './tdarr/configs:/app/configs'
