@@ -20,4 +20,14 @@ services:
     depends_on:
       scrutiny:
         condition: service_healthy
-    # The installer adds devices and permissions here only for selected drives.
+    # Upstream's startup flag alone still schedules a midnight scan. The installer
+    # recreates the container with the flag enabled when drives are selected.
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        if [ "$$COLLECTOR_RUN_STARTUP" != true ]; then
+          echo "No drives selected. SMART collection is paused."
+          export COLLECTOR_CRON_SCHEDULE='# disabled until drives are selected'
+        fi
+        exec /entrypoint-collector.sh

@@ -81,12 +81,17 @@ def _has_vpn(root, provider):
 def required(name, env, root):
     """Which additional fields to request without returning saved credentials."""
     root = Path(root)
-    if name == 'gluetun':
-        provider = env.get('GLUETUN_PROVIDER')
-        if not _has_vpn(root, provider):
-            return {'GLUETUN_PROVIDER', *_vpn_files(provider).values()}
-    if name == 'tailscale':
-        return {'TS_APPS'} if _enrolled(root) else {'TS_APPS', 'TS_AUTHKEY'}
+    try:
+        if name == 'gluetun':
+            provider = env.get('GLUETUN_PROVIDER')
+            if not _has_vpn(root, provider):
+                return {'GLUETUN_PROVIDER', *_vpn_files(provider).values()}
+        if name == 'tailscale':
+            return {'TS_APPS'} if _enrolled(root) else {'TS_APPS', 'TS_AUTHKEY'}
+    except (ValueError, OSError):
+        # A broken optional service must not prevent opening the manager to
+        # remove it or restore a backup. Recheck its state when selected.
+        return set()
     return set()
 
 
@@ -103,7 +108,7 @@ def configure(env, ids, root):
         if wireguard:
             env.pop('GLUETUN_USER', None)
         fields = _vpn_files(provider).values()
-        if any(env.get(k) for k in fields) or not _has_vpn(root, provider):
+        if not _has_vpn(root, provider) or any(env.get(k) for k in fields):
             if wireguard:
                 key = env.get('GLUETUN_PASS', '')
                 if (not re.fullmatch(r'[A-Za-z0-9+/]{43}=', key)
@@ -123,7 +128,7 @@ def configure(env, ids, root):
         env['TS_SERVE_JSON'] = serve_config(apps)
         env['TS_APPS'] = ','.join(sorted(apps))
         key = env.get('TS_AUTHKEY', '')
-        if key or not _enrolled(root):
+        if not _enrolled(root) or key:
             if not re.fullmatch(r'tskey-auth-[A-Za-z0-9_-]{12,256}', key):
                 raise ValueError('Enter a one-time Tailscale auth key beginning with tskey-auth-.')
     else:

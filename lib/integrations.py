@@ -17,7 +17,7 @@ else:
 
 # Published UI ports match the application ports for these three services.
 _APPS = {"sonarr": (8989, 3), "radarr": (7878, 3), "prowlarr": (9696, 1)}
-_CLIENTS = {"sabnzbd": ("Sabnzbd", 8080), "qbittorrentvpn": ("QBittorrent", 8080),
+_CLIENTS = {"gluetun": ("QBittorrent", 8090), "sabnzbd": ("Sabnzbd", 8080), "qbittorrentvpn": ("QBittorrent", 8080),
             "delugevpn": ("Deluge", 8112), "nzbget": ("Nzbget", 6789)}
 
 
@@ -245,6 +245,8 @@ def connect(root, selected, env, *, apply=False):
 
     def downloader(app, client, apply):
         implementation, port = _CLIENTS[client]
+        if client == "gluetun":
+            port = json.loads(env.get("MB_PORTS","{}")).get(client, port)
         fields = {"host": client, "port": port}
         if client == "sabnzbd":
             fields["apikey"] = _key(root, client)

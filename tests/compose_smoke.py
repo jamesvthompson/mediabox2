@@ -38,7 +38,7 @@ def render(root, selected, gpu="none", preset=False):
         elif name in hardware.PLAYERS and gpu=='nvidia':
             assert spec['deploy']['resources']['reservations']['devices'][0]['driver']=='nvidia'
         else:
-            assert not spec.get('devices') or name in ('delugevpn','qbittorrentvpn')
+            assert not spec.get('devices') or name in ('delugevpn','qbittorrentvpn','gluetun')
         for p in spec.get("ports", []):
             binding = (p["host_ip"], p["published"], p["protocol"])
             assert binding not in bindings, (selected, binding)
@@ -61,7 +61,7 @@ def media_selection(tier, server, client):
 def matrix(root):
     apps = settings.catalog(root)
     count = 0
-    for name, meta in apps.items():
+    for name, meta in settings.public(apps).items():
         if meta.get("risk") == "blocked":
             render(root, [name])
         else:
@@ -71,11 +71,18 @@ def matrix(root):
         for gpu in (hardware.MODES if server in hardware.PLAYERS else ("none",)):
             for tier in ("essential", "standard", "family"):
                 for client in (settings.CLIENTS[:1] if tier == "essential" else settings.CLIENTS):
+                    if apps[client].get('internal'):
+                        continue
                     items = media_selection(tier, server, client)
                     assert settings.resolve(items, apps) == items
                     assert all(not apps[name].get('risk') for name in items)
                     render(root, items, gpu, True)
                     count += 1
+    for server in ("plex","jellyfin","emby"):
+        items = settings.resolve(media_selection('family',server,'gluetun'),apps)
+        assert 'gluetun-qbit' in items
+        render(root,items,preset=True)
+        count += 1
     print(f"{count} native Compose configurations passed", flush=True)
 
 

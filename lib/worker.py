@@ -489,7 +489,10 @@ def action(body):
             names = [s for s in names if s not in stopped() and current.get(s,('missing',))[0]!='running']
             if not names:
                 return
-        if op=='restart':
+        if op=='restart' and any(s not in PUBLIC for s in names):
+            old.call('stop',*names)
+            old.call('up','-d','--wait','--wait-timeout','180',*names)
+        elif op=='restart':
             old.call('restart',*names)
             old.wait_started(names)
         else:

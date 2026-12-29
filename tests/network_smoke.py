@@ -108,6 +108,34 @@ def tailscale(stack, model, root):
     print('PASS private Serve configuration, userspace daemon, unprivileged state and auth cleanup.')
 
 
+def review(app, selected, ids, env):
+    """Use the freshly installed HTTPS manager, without deploying a live VPN."""
+    from web_guest import Manager, ROOT as management, wait_for
+
+    manager = Manager()
+    wait_for(lambda: manager.request('health')['ok'], 'HTTPS manager')
+    manager.request('pair', dict(code=(management/'web/pairing').read_text().strip(),
+                                 password=secrets.token_urlsafe(24)))
+    state = manager.state()
+    config = dict(state['config'], services=selected)
+    fields = next(a['requires'] for a in state['apps'] if a['id'] == app)
+    credentials = {k:env[k] for k in env.keys() & network_tools.INPUTS}
+    assert set(fields) == set(credentials)
+    assert not any(a['id'] == 'gluetun-qbit' for a in state['apps'])
+    manager.request('plan', dict(config=config), expected=(400,))
+    if app == 'tailscale':
+        invalid = dict(credentials, TS_APPS='gluetun')
+        manager.request('plan', dict(config=config, secrets=invalid), expected=(400,))
+    plan = manager.request('plan', dict(config=config, secrets=credentials))
+    assert plan['services'] == ids
+    assert plan['companions'] == (['gluetun-qbit'] if app == 'gluetun' else [])
+    fresh = manager.state()
+    assert not fresh['installed'] and not (management/'appdata'/app).exists()
+    response = json.dumps([plan, fresh])
+    assert all(env[k] not in response for k in env.keys() & network_tools.SENSITIVE)
+    print('PASS HTTPS installer reviewed dependencies and rejected invalid network settings.')
+
+
 def run(app, root):
     settings.PROJECT.set(root)
     apps = settings.catalog()
@@ -123,11 +151,13 @@ def run(app, root):
     else:
         raise AssertionError('Missing credentials accepted.')
     if app == 'gluetun':
-        env.update(GLUETUN_PROVIDER='protonvpn', GLUETUN_USER='offline',
+        env.update(GLUETUN_PROVIDER='protonvpn', GLUETUN_USER=secrets.token_hex(12),
                    GLUETUN_PASS=secrets.token_hex(24))
     else:
         env.update(TS_APPS='jellyfin', TS_AUTHKEY='tskey-auth-'+secrets.token_hex(24))
     network_tools.configure(env, ids, root)
+    if os.getenv('MB_FRESH_GUEST') == '1':
+        review(app, selected, ids, env)
     stack = engine.Stack(env, apps)
     model = stack.model()
     assert all(env[k] not in json.dumps(model) for k in ('GLUETUN_PASS','TS_AUTHKEY') if k in env)
@@ -150,5 +180,12 @@ if __name__ == '__main__':
         raise SystemExit('Usage: python3 tests/network_smoke.py gluetun|tailscale')
     if not sys.platform.startswith('linux') or not os.getuid():
         raise SystemExit('Use a disposable Linux VM as a non-root Docker user.')
+    if os.getenv('MB_FRESH_GUEST') == '1':
+        if Path('/var/lib/cloud/data/instance-id').read_text().strip() != 'mediabox-web-test':
+            raise SystemExit('Disposable Ubuntu test VM required.')
+    elif os.getenv('GITHUB_ACTIONS') != 'true' or os.getenv('RUNNER_ENVIRONMENT') != 'github-hosted':
+        raise SystemExit('Disposable hosted runner required.')
+    if os.getenv('DOCKER_HOST') or docker('context', 'show') != 'default':
+        raise SystemExit('Local Docker required.')
     with tempfile.TemporaryDirectory(prefix='mb-network-') as directory:
         run(sys.argv[1], Path(directory).resolve())

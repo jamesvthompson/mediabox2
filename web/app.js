@@ -459,7 +459,7 @@ function stacks() {
 function setupProgress() {
   if (page!=='setup'||!mediaPreset(draft?.preset)) return '';
   const view=draft.trail.at(-1);
-  const steps=[['players','Player'],['features','Add-ons'],['configure','Apps'],['storage','Folders']];
+  const steps=[['players','Player'],...(draft.level==='essential'?[]:[['features','Add-ons'],['configure','Apps']]),['storage','Folders']];
   const active=steps.findIndex(([key])=>key===(view==='client'?'features':view));
   if (active<0) return '';
   return `<ol class="steps" aria-label="Media setup">${steps.map(([,label],i)=>
@@ -573,6 +573,11 @@ function mediaChecklist(ids) {
   const steps=['Open each player, finish account setup and scan your media folders. Play a title to check the library.'];
   if (ids.some(id=>['sabnzbd','nzbget'].includes(id))) steps.push('Enter your Usenet provider details in your downloader.');
   if (ids.some(id=>['qbittorrentvpn','delugevpn'].includes(id))) steps.push('Pause transfers and run Check VPN in Maintenance before downloading.');
+  if (ids.includes('tracearr')) steps.push('Connect each player to Tracearr to see playback activity.');
+  if (ids.includes('unpackerr')) steps.push('Add Sonarr and Radarr in Unpackerr using their API keys.');
+  if (ids.includes('gluetun')) steps.push('Verify your VPN exit address and set a permanent password in qBittorrent before using downloads.');
+  if (ids.includes('dispatcharr')) steps.push('Add your authorized playlist and guide in Dispatcharr and connect the tuner to your player.');
+  if (ids.includes('tunarr')) steps.push('Choose a library and schedule at least one channel in Tunarr.');
   if (ids.includes('watchstate')) steps.push('Back up watch history. Match users and library paths in WatchState, then test one-way sync first. Jellyfin uses /media and Plex and Emby use /data.');
   if (ids.includes('profilarr')) steps.push('Link Sonarr or Radarr in Profilarr. Review your quality profile changes before syncing.');
   if (ids.includes('sickchill')) steps.push('Open SickChill on the server at port 8081. Check /tv and /downloads before importing shows. Let only one organizer rename each folder.');
@@ -649,6 +654,7 @@ function appDialog(id) {
     <div class="buttons">${url&&healthy(a)?`<a class="button primary" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Open ${esc(a.name)}${icon('external')}</a>`:''}
     ${id==='jellyfin'&&state.jellyfinNew&&healthy(a)?btn('jellyfin','Set up Jellyfin','right'):''}
     ${a.status==='running'?btn('stop','Stop','minus','',id)+btn('restart','Restart','refresh','',id):btn('start','Start','play','',id)}
+    ${['tailscale','scrutiny','gluetun'].includes(id)?btn('app-options',id==='tailscale'?'Choose shared apps':id==='gluetun'?'VPN credentials':'Choose disks','settings','',id):''}
     ${btn('logs','Logs','activity','',id)}${btn('update','Check for update','refresh','',id)}</div>
     ${lastPlayer?'<p class="hint">To replace this media server, add another one to the stack first.</p>':''}
     <div class="actions">${lastPlayer?'':btn('remove','Remove application','minus','danger',id)}${btn('close','Close')}</div>`);
@@ -766,13 +772,15 @@ const retired={
   headphones:['This container image is no longer supported.','lidarr','https://info.linuxserver.io/issues/2023-10-17-headphones/'],
   overseerr:['Overseerr and Jellyseerr have merged into Seerr.','seerr','https://docs.seerr.dev/blog/seerr-release/'],
   jellyseerr:['Jellyseerr and Overseerr have merged into Seerr.','seerr','https://docs.seerr.dev/blog/seerr-release/'],
-  filebrowser:['Upstream File Browser is archived and no longer receives security fixes.','','https://github.com/filebrowser/filebrowser']
+  filebrowser:['Upstream File Browser is archived. FileBrowser Quantum uses a separate folder and requires manual migration.','filebrowser-quantum','https://github.com/filebrowser/filebrowser']
 };
 const roles=[
   ['media servers',playerApps],
   ['request portals',['seerr','ombi','jellyseerr','overseerr']],
   ['Usenet downloaders',['sabnzbd','nzbget']],
-  ['torrent downloaders',['qbittorrentvpn','delugevpn']],
+  ['torrent downloaders',['qbittorrentvpn','delugevpn','gluetun']],
+  ['playback analytics',['tautulli','tracearr']],
+  ['file managers',['filebrowser','filebrowser-quantum']],
   ['indexer managers',['prowlarr','jackett','nzbhydra2']],
   ['system monitors',['glances','netdata']],
   ['media processors',['fileflows','tdarr']],
@@ -849,7 +857,8 @@ function incompatible(ids) {
     for (const b of ids.slice(i+1)) {
       const common=idOf(a)?.published?.find(port=>idOf(b)?.published?.includes(port));
       const exclusive=state.exclusive?.some(pair=>pair.includes(a)&&pair.includes(b));
-      if (common || exclusive) conflicts.push({a,b,port:common?.split(':')[1]});
+      const movable=[a,b].some(id=>idOf(id)?.flexible&&!idOf(id)?.selected);
+      if ((common&&!movable) || exclusive) conflicts.push({a,b,port:common?.split(':')[1]});
     }
   }
   return conflicts;
@@ -1013,6 +1022,21 @@ function featureApps(keys) {
   return [...ids];
 }
 const presets={
+  photos:{bundle:true,name:'Family photos',icon:'household',apps:['immich'],
+    description:'Back up phone photos and videos, search by face or place, and share albums privately.',
+    needs:'Create the first Immich account after installation. Photos live in this stack, so allow room for uploads and a separate backup.'},
+  documents:{bundle:true,name:'Digital filing cabinet',icon:'folder',apps:['paperless'],
+    description:'Turn scanned receipts, bills and PDFs into a searchable document library.',
+    needs:'Paperless-ngx stores documents privately in this stack. Upload a sample file after creating your account.'},
+  health:{bundle:true,name:'Server health',icon:'activity',apps:['uptimekuma','dozzle','scrutiny','gotify'],
+    description:'Check uptime, read container logs, watch disk health and send alerts to your phone.',
+    needs:'Choose the drives Scrutiny can read during review. Dozzle needs Docker access. Use a Gotify token to connect your alerts after setup.'},
+  live:{bundle:true,name:'Live TV & channels',icon:'play',features:[],apps:['dispatcharr','tunarr'],
+    description:'Organize a TV subscription or turn your library into scheduled channels.',
+    needs:'Dispatcharr needs your own authorized TV source. Tunarr creates channels from your existing library. Keep either or both.'},
+  private:{bundle:true,name:'Private remote access',icon:'shield',apps:['tailscale'],
+    description:'Reach selected apps on your devices through Tailscale. Choose exactly what to share.',
+    needs:'Choose apps for this new stack below. To share an existing stack, open its Settings and add Tailscale there.'},
   essential:{name:'Stream your library',icon:'play',features:[],
     description:'Watch movies and shows from your own folders. Add files yourself.'},
   standard:{name:'Automated library',icon:'route',features:['automation'],
@@ -1044,6 +1068,7 @@ const playerTips={
   emby:['My devices use Emby','Choose Emby to keep using those apps. Connect them to the new library after installation.']
 };
 const clientChoices={
+  gluetun:'Use Proton VPN with WireGuard or OpenVPN, or connect to NordVPN or PIA with OpenVPN.',
   sabnzbd:'Start here if you have a Usenet account and want to manage downloads in your browser.',
   nzbget:'Choose this if you already use NZBGet or want to keep its familiar download queue.',
   qbittorrentvpn:'Use the qBittorrent web interface with a Private Internet Access VPN connection.',
@@ -1051,6 +1076,13 @@ const clientChoices={
 };
 const appRoles={
   ...clientChoices,...classicTools,
+  dispatcharr:'Combines TV playlists and program guides for your player.',
+  tunarr:'Turns your library into channels with a schedule.',
+  gotify:'Delivers private alerts from your applications.',
+  scrutiny:'Checks disk health on drives you explicitly select.',
+  unpackerr:'Extracts finished downloads for your library managers.',
+  tailscale:'Shares only the apps you choose over your private network.',
+  tracearr:'Shows active streams and playback history across players.',
   watchstate:'Keeps watched episodes and playback progress in sync across servers.',
   profilarr:'Keeps quality profiles consistent in Sonarr and Radarr.',
   sonarr:'Tracks TV series and organizes episodes.',radarr:'Tracks movies and organizes movie files.',
@@ -1071,9 +1103,10 @@ function beginSetup(key) {
   if (key!==draft.preset) {
     draft.preset=key;
     draft.features=[...(preset.features||[])];
+    draft.level=key==='live'?'advanced':'recommended';
     draft.client='';
     draft.config=copy(state.config);
-    draft.config.services=preset.features?featureApps(draft.features):[...preset.apps];
+    draft.config.services=[...featureApps(draft.features),...(preset.apps||[])];
   }
   wizardStep(preset.features?'players':'configure');
 }
@@ -1135,8 +1168,8 @@ function legacyCredentials() {
 }
 function stackCard(id) {
   const p=presets[id];
-  const items=p.features?['Your player',...featureApps(p.features).map(nameOf),...(p.features.includes('automation')?['Your downloader']:[])]:p.apps.map(nameOf);
-  return `<button type="button" class="recipe" data-do="preset" data-key="${id}">
+  const items=[...(p.features?['Your player']:[]),...featureApps(p.features||[]).map(nameOf),...(p.apps||[]).map(nameOf),...(p.features?.includes('automation')?['Your downloader']:[])];
+  return `<button type="button" class="recipe" data-do="${p.bundle?'bundle':'preset'}" data-key="${id}">
     <span class="project-title"><span class="stat-symbol">${icon(p.icon)}</span><b>${p.name}</b></span>
     <span>${p.description}</span>
     ${items.length?`<small>${esc(items.join(' · '))}</small>`:''}
@@ -1147,19 +1180,22 @@ const setupBack=()=>btn('setup-back','Back','left','back-button');
 const adviceBox='<div id="advice" class="advice" aria-live="polite"></div>';
 function chooseStack(view) {
   const recovery=state.backups?.length?details('Restore from a backup',snapshotRows()):'';
+  const advanced=`<details id="advanced-stacks"><summary>Advanced stacks</summary>
+    <p>Choose a project and we’ll include the databases and background services it needs.</p>
+    <div class="recipes">${Object.keys(presets).filter(id=>presets[id].bundle).map(stackCard).join('')}</div></details>`;
   if (view==='browse') {
-    const group=media=>Object.keys(presets).filter(id=>mediaPreset(id)===media).map(stackCard).join('');
+    const group=media=>Object.keys(presets).filter(id=>!presets[id].bundle&&mediaPreset(id)===media).map(stackCard).join('');
     wizardShell('Choose a stack','Pick a starting point. Your player and add-ons are yours to choose.',
       `<div class="recipes">${group(true)}</div>
         ${section('Other setups','These work without a media server.')}
-        <div class="recipes">${group(false)}</div>${recovery}`,setupBack());
+        <div class="recipes">${group(false)}</div>${advanced}${recovery}`,setupBack());
   } else {
     const rows=goals.map(([key,glyph,label,description])=>
       `<button type="button" class="option-row" data-do="answer" data-key="${key}">
         <span class="stat-symbol">${icon(glyph)}</span><span><b>${label}</b><small>${description}</small></span>${icon('chevron')}
       </button>`).join('');
     wizardShell('What would you like to do?','Choose a goal and we’ll walk you through the tools that fit.',
-      `<div class="guide">${rows}${recovery}</div>`,setupBack());
+      `<div class="guide">${rows}${advanced}${recovery}</div>`,setupBack());
   }
 }
 function choiceGroup(key,choices) {
@@ -1175,17 +1211,27 @@ const nextBar=(key,label)=>`<div class="next-bar">
   <div id="step-note" role="status"></div>
   <button class="primary" id="continue-${key}" data-do="continue-${key}" type="button">${label} ${icon('right')}</button>
 </div>`;
+const levels={
+  essential:['Essential','Just players and folders'],
+  recommended:['Recommended','Choose helpful add-ons'],
+  advanced:['Advanced','VPN, analytics, live TV and more']
+};
 function choosePlayers() {
+  const levelPicker=draft.preset==='live'?'':`<fieldset class="setup-level"><legend>How much do you want to set up?</legend>
+    <div>${Object.entries(levels).map(([id,[title,help]])=>`<label>
+      <input type="radio" name="level" value="${id}" ${draft.level===id?'checked':''}>
+      <span><b>${title}</b><small>${help}</small></span></label>`).join('')}</div></fieldset>`;
   const help=`<details id="player-help" class="coach"><summary>${icon('help')} Help me choose ${icon('chevron')}</summary>
     <div class="buttons">${Object.entries(playerTips).map(([key,[label]])=>btn('player-help',label,'','',key)).join('')}</div>
     <p id="player-tip" role="status">Choose the option that sounds like you for a suggestion.</p></details>`;
   wizardShell('Choose your player','This is where you’ll watch your movies and shows. Pick one or more to share the same library.',
-    help+choiceGroup('player',playerChoices)+adviceBox+nextBar('players','Choose add-ons'),setupBack());
+    help+choiceGroup('player',playerChoices)+levelPicker+adviceBox+nextBar('players','Choose add-ons'),setupBack());
   playerStatus();
 }
 function playerStatus() {
   const ids=draft.config.services.filter(id=>playerApps.includes(id));
   $('#continue-players').disabled=!ids.length;
+  $('#continue-players').innerHTML=(draft.level==='essential'?'Choose folders':'Choose add-ons')+' '+icon('right');
   $('#step-note').textContent=ids.length?joinNames(ids):'Select at least one player.';
   showAdvice($('#advice'),ids);
 }
@@ -1196,6 +1242,21 @@ function optionalTool(id,title,description) {
     <input type="checkbox" name="tool" value="${id}" ${draft.config.services.includes(id)?'checked':''}>
     ${mark(app)}<span><b>${esc(title||app.name)}</b><span>${esc(description||classicTools[id])}</span>
       ${title?`<small>${esc(app.name)}</small>`:''}</span></label>`;
+}
+function advancedFeatures() {
+  const tools=[
+    ['tracearr','See who’s watching','Track active streams across players. Use this instead of a second analytics tool.'],
+    ['unpackerr','Unpack downloads','Extract finished archives for Sonarr and Radarr.'],
+    ['gotify','Get private alerts','Have your monitoring tools send you a message when something needs attention.'],
+    ['scrutiny','Watch drive health','Choose which disks may share hardware readings during review.'],
+    ['dispatcharr','Bring in live TV','Use an authorized TV playlist and program guide with your player.'],
+    ['tunarr','Build my own channels','Schedule shows from your library like a TV station.'],
+    ['tailscale','Watch away from home','Share only the apps you choose with your private Tailscale network.']
+  ];
+  const cards=tools.map(args=>optionalTool(...args)).join('');
+  return `<details id="extra-tools" ${draft.level==='advanced'?'open':''}><summary>Advanced tools</summary>
+    <p>Optional tools for streaming, access and server health. We’ll handle supporting services.</p>
+    <div class="addons">${cards}</div></details>`;
 }
 function chooseFeatures() {
   const cards=Object.entries(features).map(([key,f])=>`<label class="addon">
@@ -1210,6 +1271,7 @@ function chooseFeatures() {
       ${optionalTool('watchstate','Sync my watch history','Keep your place when switching players. Match your users and folders after setup.')}
       ${optionalTool('profilarr','Choose my video quality','Use the same quality preferences across Sonarr and Radarr. Review changes before syncing.')}
     </div>
+    ${advancedFeatures()}
     <div id="feature-help" class="coach-note"></div>
     <details id="classics">
       <summary>Mediabox classics</summary>
@@ -1239,8 +1301,16 @@ function featureStatus() {
     const card=$(`[data-tool="${id}"]`);
     if (card) card.hidden=!eligible&&!ids.includes(id);
   }
+  const suggested=[['tracearr',multiple],['unpackerr',managers],['gotify',ids.includes('uptimekuma')],['scrutiny',state.disks?.length>1]];
+  for(const [id,match] of suggested){
+    const card=$(`[data-tool="${id}"]`);
+    if(card) card.classList.toggle('suggested',!!match);
+  }
+  const matches=suggested.filter(([id,match])=>match&&!ids.includes(id)).map(([id])=>nameOf(id));
+  $('#extra-tools summary').textContent='Advanced tools'+(matches.length?' · Suggestions for you':'');
   const count=tools.length;
   const notes=[];
+  if(matches.length) notes.push('Under Advanced tools, consider '+matches.join(', ')+'.');
   if (ids.includes('watchstate')&&!multiple) notes.push('WatchState needs another server to sync with. You can also connect an existing server.');
   if (ids.includes('profilarr')&&!managers) notes.push('Profilarr needs an existing Sonarr or Radarr server. Uncheck it if you don’t have one.');
   if (requests) notes.push('Requests include library automation. Deselect requests to change automation separately.');
@@ -1254,7 +1324,9 @@ function chooseClient() {
   const group=(title,desc,keys)=>`<section class="download-group">${section(title,desc)}
     ${choiceGroup('client',Object.fromEntries(keys.map(id=>[id,clientChoices[id]])))}</section>`;
   const body=group('I use Usenet','Add your Usenet provider details in the downloader after installation.',['sabnzbd','nzbget'])+
-    group('I use torrents with a VPN','These options require a Private Internet Access (PIA) account. Have your credentials ready.',['qbittorrentvpn','delugevpn'])+
+    group('I use torrents with a VPN','PIA users can choose either built-in client. Gluetun also supports Proton VPN and NordVPN.',
+      ['qbittorrentvpn','delugevpn',...(draft.level==='advanced'||draft.client==='gluetun'?['gluetun']:[])])+
+    (draft.level==='advanced'||draft.client==='gluetun'?'':btn('vpn-options','Show more VPN providers','shield'))+
     `<div class="skip-download"><div><b>Don’t have either?</b><p>Skip downloads and requests for now. Your player and other add-ons stay selected.</p></div>
     ${btn('skip-downloads','Skip downloads')}</div>${nextBar('client','See my apps')}`;
   wizardShell('How will you download files?','Choose one downloader for your setup. You’ll also need to connect your own search sources in Prowlarr.',body,setupBack());
@@ -1270,7 +1342,8 @@ function projectSummary(ids) {
     ['Library & downloads',['sonarr','sickchill','radarr','profilarr','prowlarr','jackett','nzbhydra2',...Object.keys(clientChoices)]],
     ['Requests & subtitles',['seerr','ombi','requestrr','bazarr']],
     ['Music & books',['navidrome','audiobookshelf']],
-    ['Monitoring',['uptimekuma','dozzle']]
+    ['TV channels',['dispatcharr','tunarr']],
+    ['Monitoring',['uptimekuma','dozzle','gotify','scrutiny','tracearr']]
   ];
   const listed=new Set(groups.flatMap(([,keys])=>keys));
   groups.push(['Other apps',ids.filter(id=>!listed.has(id))]);
@@ -1314,7 +1387,7 @@ function setup() {
       </div>
       ${adviceBox}
     </div>
-    <details id="customize" ${draft.preset==='custom'?'open':''}><summary>Customize apps</summary>${catalogCards(true)}</details>`;
+    <details id="customize" ${['custom','private'].includes(draft.preset)?'open':''}><summary>Customize apps</summary>${catalogCards(true)}</details>`;
   wizardShell(p.features?'Your media setup':p.name,p.needs||'Here’s what each app will do for you. Go back to change features or customize the list below.',body,setupBack());
   countSelected();
 }
@@ -1329,7 +1402,9 @@ function countSelected() {
   if (draft.preset!=='custom') $('#project-summary').innerHTML=projectSummary(resolved);
   $('#selection-names').textContent=names;
   $('#selection-count').textContent=`${count} app${count===1?'':'s'} selected`;
-  $('#choose-storage').disabled=!count||missingPlayer()||missingClient()||!!incompatible(resolved).length;
+  const missingShare=resolved.includes('tailscale')&&!resolved.some(id=>state.remotePorts?.[id]);
+  if (missingShare) $('#selection-names').textContent='Choose an app to reach privately, such as Immich, Paperless-ngx or a media player.';
+  $('#choose-storage').disabled=missingShare||!count||missingPlayer()||missingClient()||!!incompatible(resolved).length;
   showAdvice($('#advice'),resolved,'setup');
   $('#choose-storage').innerHTML=(pathKeys(resolved).size?'Choose folders':'Review setup')+' '+icon('right');
 }
@@ -1372,6 +1447,47 @@ function credentialFields(keys) {
        ${btn('regions','Load regions from PIA','refresh')}</div>`:
     field(secretLabels[k]||k,esc(k),'type="password" autocomplete="off"')).join('');
 }
+const providers={'':'Choose a VPN provider',protonvpn:'Proton VPN · OpenVPN','proton-wg':'Proton VPN · WireGuard',
+  nordvpn:'NordVPN · OpenVPN','private internet access':'Private Internet Access · OpenVPN'};
+const adminPasswords={GOTIFY_PASS:'Gotify',UNPACKERR_PASS:'Unpackerr',QUANTUM_PASS:'FileBrowser Quantum'};
+function serviceFields(keys,ids) {
+  let html='';
+  for (const [key,title] of Object.entries(adminPasswords)) {
+    if (keys.delete(key)) html+=pw(title+' administrator password · 12 characters minimum',key);
+  }
+  if (keys.has('GLUETUN_PASS')||keys.has('GLUETUN_PROVIDER')) {
+    for (const k of ['GLUETUN_PROVIDER','GLUETUN_USER','GLUETUN_PASS']) keys.delete(k);
+    html+=`<fieldset class="service-options"><legend>Protect qBittorrent</legend>
+      <label class="field">Connection<select name="GLUETUN_PROVIDER" required>${options(providers,state.vpnProvider)}</select></label>
+      <p id="vpn-help"></p>
+      ${field('OpenVPN service username','GLUETUN_USER','required autocomplete="off"')}
+      <label class="field"><span id="vpn-label"></span><input type="password" name="GLUETUN_PASS" required autocomplete="off"></label>
+    </fieldset>`;
+  }
+  if (keys.delete('MB_DISKS')) {
+    html+=`<fieldset class="service-options"><legend>Which drives should Scrutiny monitor?</legend>
+      <p>Only selected drives get raw read access. NVMe also requires the SYS_ADMIN capability. You can leave this empty and add drives later.</p>
+      ${(state.disks||[]).map(d=>check('MB_DISKS','/dev/'+d,state.monitored?.includes(d),d)).join('')||'<p>No supported disks detected.</p>'}</fieldset>`;
+  }
+  if (keys.delete('TS_APPS')) {
+    const share=ids.filter(id=>state.remotePorts?.[id]);
+    html+=`<fieldset class="service-options"><legend>Choose private links</legend>
+      <p>Only these apps will be shared on your Tailscale network. Enable HTTPS in Tailscale and review who can access the device.</p>
+      ${share.map(id=>check('TS_APPS',nameOf(id)+' · HTTPS '+state.remotePorts[id],state.privateApps?.includes(id),id)).join('')}
+      ${keys.delete('TS_AUTHKEY')?field('One-time Tailscale auth key','TS_AUTHKEY','type="password" required autocomplete="off" placeholder="tskey-auth-…"'):''}</fieldset>`;
+  }
+  return html+credentialFields([...keys]);
+}
+function vpnFields() {
+  const select=$('[name=GLUETUN_PROVIDER]');
+  if(!select) return;
+  const wire=select.value==='proton-wg';
+  const user=$('[name=GLUETUN_USER]');
+  user.disabled=user.closest('label').hidden=wire;
+  $('#vpn-label').textContent=wire?'WireGuard private key':'OpenVPN service password';
+  $('#vpn-help').textContent=wire?'Copy PrivateKey from your Proton WireGuard configuration.':'Use service credentials supplied by your VPN provider. These can differ from your account password.';
+  $('[name=GLUETUN_PASS]').value='';
+}
 async function review(change,ask=true) {
   if (incompatible(change.config.services).length) {
     modal('These apps conflict',`<div id="review-advice" class="advice"></div>
@@ -1384,11 +1500,27 @@ async function review(change,ask=true) {
   const required=new Set(ids.flatMap(id=>idOf(id)?.requires||[]));
   required.delete('CIDR_ADDRESS');
   if (ids.some(id=>['delugevpn','qbittorrentvpn'].includes(id))) required.add('MB_REGION');
-  if (ask && !change.legacy && required.size) {
-    modal('Application credentials',`<form id="secrets">
-      <p>${state.installed?'Leave a field blank to keep the current value.':'Provide the credentials required by your selected applications.'}</p>
-      ${credentialFields([...required])}
+  if (ids.includes('scrutiny')||change.options==='scrutiny') required.add('MB_DISKS');
+  if (change.options==='gluetun') required.add('GLUETUN_PROVIDER');
+  if (change.config.services.includes('tailscale') &&
+      (change.options==='tailscale'||state.privateApps?.some(id=>!change.config.services.includes(id)))) {
+    required.add('TS_APPS');
+    for (const k of idOf('tailscale').requires) required.add(k);
+  }
+  if (required.has('TS_APPS')&&!change.config.services.some(id=>state.remotePorts?.[id])) {
+    modal('Choose an app to share',`<p>${state.config.services.includes('tailscale')?
+      'Remove Tailscale before removing the last shared app, or add another supported app first.':
+      'Add a supported app first. You can share '+esc(joinNames(Object.keys(state.remotePorts||{})))+'.'}</p>
+      <div class="actions">${btn('close','Go back')}</div>`);
+    return;
+  }
+  if ((ask||required.has('TS_APPS')) && !change.legacy && required.size) {
+    const title=required.has('TS_APPS')||required.has('MB_DISKS')?'Application settings':'Application credentials';
+    modal(title,`<form id="secrets">
+      <p>Provide the credentials required by your selected applications.</p>
+      ${serviceFields(required,change.config.services)}
       <div class="actions">${btn('close','Cancel')}${submit('Review changes')}</div></form>`);
+    vpnFields();
     return;
   }
   await requestPlan({});
@@ -1419,7 +1551,7 @@ function busyPort(message,ids) {
   return true;
 }
 async function requestPlan(secrets) {
-  const collection=mediaPreset(proposed.preset)?
+  const collection=proposed.preset==='live'?'live':presets[proposed.preset]?.bundle?'custom':mediaPreset(proposed.preset)?
     (proposed.features.includes('requests')?'family':proposed.features.includes('automation')?'standard':'essential'):proposed.preset;
   let plan;
   try {
@@ -1431,8 +1563,19 @@ async function requestPlan(secrets) {
   }
   currentPlan=plan;
   expiry=Date.now()+600000;
-  const diff=[['Add',plan.add],['Remove',plan.remove],['Change',plan.change]].map(([title,ids])=>
-    ids?.length?`<div class="diff"><b>${title}</b><span>${esc(ids.map(nameOf).join(', '))}</span></div>`:'').join('');
+  const helpers=(state.apps||[]).flatMap(a=>a.companions||[]);
+  const visible=ids=>(ids||[]).filter(id=>!helpers.some(h=>h.id===id));
+  const managed=helpers.filter(h=>plan.companions?.includes(h.id)).map(h=>h.name);
+  const diff=[['Add',plan.add],['Remove',plan.remove],['Change',plan.change]].map(([title,all])=>{
+    const ids=visible(all);
+    return ids.length?`<div class="diff"><b>${title}</b><span>${esc(ids.map(nameOf).join(', '))}</span></div>`:'';
+  }).join('');
+  const r=plan.resources;
+  const size=n=>bytes(n*1024*1024);
+  const budget=r?`<div class="budget"><div><small>Estimated RAM</small><b>${size(r.memory)}</b>
+    <small>${r.installedMemory?size(r.installedMemory)+' installed':'Small installation'}</small></div>
+    <div><small>Starting disk space</small><b>${size(r.storage)}</b><small>${size(r.freeStorage)} available</small></div>
+    <p>Allow extra space for uploads and backups, and more memory for transcoding.</p></div>`:'';
   const paths=Object.entries(plan.paths||{}).map(([key,path])=>
     `<div class="diff"><b>${esc(folders[key]||key)}</b><code>${esc(path)}</code></div>`).join('');
   const access=(plan.access||[]).map(bind=>{
@@ -1450,16 +1593,19 @@ async function requestPlan(secrets) {
     ['Libraries',before.enabledPaths,after.enabledPaths,ids=>ids.map(k=>folders[k]).join(', ')||'None']
   ].filter(([,old,value])=>JSON.stringify(old)!==JSON.stringify(value))
    .map(([title,old,value,format])=>`<div class="diff"><b>${title}</b><span>${esc(format(old))} → ${esc(format(value))}</span></div>`).join('');
-  modal('Review changes',`<p>${esc(plan.summary)}</p>${diff}${settings}
+  modal('Review changes',`<p>${esc(plan.summary)}</p>${diff}${settings}${budget}
+    ${managed.length?`<div class="managed"><b>Managed automatically</b><p>${esc(managed.join(' · '))}</p>
+      <small>Starts, updates and backs up with the app. Only the main app appears on Home.</small></div>`:''}
+    ${plan.updates?.length?'<p>Compatibility checks passed for the current configuration. Images are checked before any services stop.</p>':''}
     <div id="review-advice" class="advice" aria-live="polite"></div>
     ${plan.warnings?.map(warn).join('')||''}
-    ${plan.services?.length?details('Applications after changes',listText(plan.services.map(nameOf))):''}
+    ${plan.services?.length?details('Applications after changes',listText(visible(plan.services).map(nameOf))):''}
     ${paths?details('Storage paths',paths):''}
     ${access?details('Folder access by app','<p>Server path → path inside the app</p>'+access):''}
     ${plan.ports?.length?details('Network ports',listText(plan.ports)):''}
     <div class="actions">${btn('close',plan.unchanged?'Close':'Go back')}
       ${plan.unchanged?'':`<button class="primary" id="apply" type="button" data-do="apply">${state.installed?'Apply changes':proposed.legacy?'Import server':'Install applications'}${icon('check')}</button>`}</div>`);
-  showAdvice($('#review-advice'),plan.services||[]);
+  showAdvice($('#review-advice'),visible(plan.services));
 }
 
 
@@ -1561,7 +1707,7 @@ function confirmAction(action,appId='',snapshot='') {
     return;
   }
   if (action==='connect') {
-    const clients=selected().filter(a=>['qbittorrentvpn','delugevpn','nzbget'].includes(a.id));
+    const clients=selected().filter(a=>['qbittorrentvpn','delugevpn','nzbget','gluetun'].includes(a.id));
     const choices={'':'Skip password-based clients',...Object.fromEntries(clients.map(a=>[a.id,a.name]))};
     modal(title,`<form id="connect"><p>${esc(actions[action])}</p>
       ${clients.length?`<label class="field">Download client<select name="clientId">${options(choices,'')}</select></label>
@@ -1647,8 +1793,15 @@ async function handleForm(form,submitter) {
       else readPerformance(data,change.config);
       return review(change,false);
     }
-    case 'secrets':
-      return requestPlan(Object.fromEntries([...data].filter(([,value])=>value)));
+    case 'secrets': {
+      const secrets=Object.fromEntries([...data].filter(([,value])=>value));
+      if(form.querySelector('[name=MB_DISKS]')) secrets.MB_DISKS=data.getAll('MB_DISKS').join(',');
+      if(form.querySelector('[name=TS_APPS]')) {
+        if(!data.has('TS_APPS')) throw new Error('Choose at least one app for private access.');
+        secrets.TS_APPS=data.getAll('TS_APPS').join(',');
+      }
+      return requestPlan(secrets);
+    }
     case 'jellyfin':
       return enqueue('action',{action:'jellyfin',username:data.get('username').trim(),password,libraries:data.getAll('libraries'),localOnly:data.has('localOnly')});
   }
@@ -1664,15 +1817,22 @@ async function handleClick(control) {
     case 'new-import': return nameImport();
     case 'answer': return beginSetup(key==='media'?'essential':key);
     case 'setup-back': return wizardStep();
-    case 'preset': return beginSetup(key);
+    case 'bundle': case 'preset': return beginSetup(key);
     case 'player-help':
       for (const button of $$('[data-do=player-help]')) button.setAttribute('aria-pressed',String(button.dataset.key===key));
       $('#player-tip').textContent=playerTips[key][1];
       return;
     case 'continue-players':
+      if (!missingPlayer()&&draft.level==='essential') {
+        draft.config.services=draft.config.services.filter(id=>playerApps.includes(id));
+        draft.features=[];
+        draft.client='';
+        return wizardStep('storage');
+      }
       if (!missingPlayer()) return wizardStep('features');
       return;
     case 'continue-features': return wizardStep(needsClient()?'client':'configure');
+    case 'vpn-options': draft.level='advanced'; return chooseClient();
     case 'continue-client':
       if (!missingClient()) return wizardStep('configure');
       return;
@@ -1708,6 +1868,7 @@ async function handleClick(control) {
       return;
     }
     case 'app': return appDialog(key);
+    case 'app-options': return review({...edit(),options:key});
     case 'action': return confirmAction(key);
     case 'start': case 'stop': case 'restart': case 'logs': return confirmAction(op,key);
     case 'restore': return confirmAction('restore','',key);
@@ -1799,6 +1960,8 @@ document.addEventListener('change',event=>{
   if (el.name==='enabled') {
     for (const input of $$('.path-input input,.path-input button,textarea',el.closest('.path'))) input.disabled=!el.checked;
   }
+  if (el.name==='GLUETUN_PROVIDER') vpnFields();
+  if (el.name==='level') {draft.level=el.value; playerStatus();}
   if (el.name==='feature') selectFeature(el);
   if (['app','player','client','tool'].includes(el.name)) selectApps(el);
   if (el.matches('#stack-name input')) $('#stack-name summary span').textContent=el.value;

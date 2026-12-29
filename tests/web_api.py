@@ -31,7 +31,21 @@ print(f'{len(app_ids)} entries, pairing, socket isolation, non-root services and
 subprocess.run(['docker','stats','--no-stream','--format','{{.Name}} {{.MemUsage}} {{.CPUPerc}}',
                 'mediabox-management-web-1','mediabox-management-worker-1'], check=True)
 cfg = state['config']
-for collection in ('essential','standard','family'):
+# The installer owns private dependencies. Verify real Compose port remapping and
+# the complete database/worker model without writing any settings or pulling images.
+import socket
+for name in ('immich-db','gluetun-qbit','scrutiny-collector'):
+    api.request('plan',dict(config=dict(cfg,services=[name])),expected=(400,))
+with socket.socket() as blocker:
+    blocker.bind((api.host, 2283))
+    blocker.listen()
+    photos=api.request('plan',dict(config=dict(cfg,services=['immich'])))
+    assert set(photos['companions'])=={'immich-db','immich-cache','immich-machine-learning'}
+    assert len(photos['ports'])==1 and ':2283/' not in photos['ports'][0]
+    assert photos['resources']['memory']>0 and photos['resources']['storage']>0
+    assert any('busy' in w for w in photos['warnings'])
+    assert not (ROOT/'appdata/immich-db').exists()
+for collection in ('essential','standard','family','live'):
     rejected=api.request('plan',dict(collection=collection,config=dict(cfg,services=['radarr'])),expected=(400,))
     assert 'Plex, Jellyfin or Emby' in rejected['error']
 for server in ('plex','jellyfin','emby'):

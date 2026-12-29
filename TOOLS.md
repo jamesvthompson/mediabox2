@@ -24,7 +24,7 @@ Use the completed folder reported by your download client. The usual path is `/d
 
 ## Drive health
 
-Scrutiny starts with a private InfluxDB database and a collector. With no disks selected, you can open the dashboard but there are no local drive readings. Selecting disks gives only the collector read access to those device nodes and the host’s device information. The collector needs `SYS_RAWIO` for SMART queries and `SYS_ADMIN` for NVMe. Review these permissions before applying. Some USB bridges and virtual disks cannot report SMART data.
+Scrutiny starts with a private InfluxDB database and a collector. With no disks selected, the dashboard stays available and the collector skips both startup and scheduled scans. Selecting disks gives only the collector read access to those device nodes and the host’s device information. The collector needs `SYS_RAWIO` for SMART queries and `SYS_ADMIN` for NVMe. Review these permissions before applying. Some USB bridges and virtual disks cannot report SMART data.
 
 After selecting a drive, check that its model and measurements appear. The collector runs at startup with selected drives and then daily at midnight. The dashboard has no built-in login, so keep it local.
 

@@ -15,6 +15,7 @@ PATHS = {'MOVIEDIR': str(MEDIA/'Movies'), 'TVDIR': str(MEDIA/'TVShows'), 'MUSICD
 ADMIN = Path.home() / '.ci-admin'
 PLAYER = Path.home() / '.ci-playback'
 OLD = Path.home() / 'old-media'
+SONARR_KEY = Path.home() / '.ci-sonarr'
 LEGACY_PATHS = dict(PATHS, DLDIR=str(MEDIA), MISCDIR=str(MEDIA/'misc'))
 
 
@@ -42,6 +43,8 @@ def legacy_files():
       - './homer:/www/assets'
 """,
         'sonarr/marker': 'original TV settings',
+        'sonarr/config.xml': ('<Config><InstanceName>Sonarr Legacy TV</InstanceName>'
+                              f'<ApiKey>{SONARR_KEY.read_text()}</ApiKey></Config>\n'),
         'radarr/marker': 'unselected movie settings',
         'homer/config.yml': 'title: old-dashboard-fixture\n',
     }
@@ -50,6 +53,8 @@ def legacy_files():
 def create_fixture():
     assert MEDIA.is_mount() and not ROOT.exists()
     OLD.mkdir()
+    with SONARR_KEY.open('x') as key:
+        key.write(secrets.token_hex(16))
     for name, value in legacy_files().items():
         path = OLD/name
         path.parent.mkdir(exist_ok=True)
@@ -204,6 +209,17 @@ def import_legacy(api):
     assert all(app in ' '.join(plan['warnings']) for app in ('radarr', 'homer'))
     assert not (destination/'sonarr').exists()
     api.job('apply', {'id': plan['id']})
+    # Confirm Sonarr has actually loaded the original settings and accepts the original key.
+    def sonarr_ready():
+        client = http.client.HTTPConnection(api.host, 8989, timeout=5)
+        try:
+            client.request('GET', '/api/v3/system/status', headers={'X-Api-Key': SONARR_KEY.read_text()})
+            reply = client.getresponse()
+            return reply.status == 200 and json.loads(reply.read())['instanceName'] == 'Sonarr Legacy TV'
+        finally:
+            client.close()
+
+    wait_for(sonarr_ready, 'Sonarr with imported settings')
     installed = api.request('state?stack='+name)
     assert installed['installed'] and installed['project'] == name
     assert installed['config']['services'] == ['sonarr']
@@ -213,9 +229,11 @@ def import_legacy(api):
     assert not any((destination/app).exists() for app in ('radarr', 'homer'))
     for value in ('old-vpn-fixture', 'old-dashboard-fixture'):
         assert value not in json.dumps([state, plan, installed]) and value not in (destination/'.env').read_text()
+    assert SONARR_KEY.read_text() not in json.dumps([state, plan, installed])
     assert {str(p.relative_to(OLD)): p.read_text() for p in OLD.rglob('*') if p.is_file()} == legacy_files()
     assert (MEDIA/'TVShows/existing.txt').read_text() == 'keep TV library'
     assert api.state()['config']['services'] == ['jellyfin']
+    SONARR_KEY.unlink()
     print('Imported only Sonarr into a separate stack and verified source files, paths and isolation')
 
 

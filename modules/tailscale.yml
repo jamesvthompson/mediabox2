@@ -8,7 +8,7 @@
 
 services:
   tailscale:
-    image: tailscale/tailscale:v1.106.7
+    image: tailscale/tailscale:stable
     user: "${PUID}:${PGID}"
     restart: unless-stopped
     cap_drop: [ALL]
@@ -38,7 +38,11 @@ services:
         fi
         exec /usr/local/bin/containerboot
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9002/readyz"]
+      test:
+        - CMD-SHELL
+        - >-
+          wget -q -O /dev/null http://127.0.0.1:9002/healthz &&
+          tailscale --socket=/tmp/tailscaled.sock serve status --json | grep -q '"Proxy"'
       interval: 5s
       timeout: 4s
       start_period: 20s

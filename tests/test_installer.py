@@ -146,7 +146,7 @@ class Core(unittest.TestCase):
         previous.up.assert_called_once_with()
 
     def test_abort_on_snapshot_error(self):
-        s=Mock(env=self.env)
+        s=Mock(env=self.env,helpers=set())
         s.call.side_effect=['jellyfin\n','','']
         with patch.object(engine.recovery,'backup',side_effect=ValueError('disk full')), \
              patch.object(engine,'verify_mounts'),self.assertRaisesRegex(ValueError,'disk full'):

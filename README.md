@@ -35,6 +35,16 @@ Choose **Mediabox classics** on the add-ons screen for individual tools from the
 
 **Sync my watch history** appears when you select multiple players. **Choose my video quality** appears with Sonarr or Radarr. Both are optional and require setup in the app. See [application connections](INTEGRATIONS.md).
 
+## Choose how much to install
+
+Use **Essential** for players and folders, **Recommended** for the guided add-ons, or **Advanced** for live TV, private access, monitoring and download options. No player is preselected.
+
+Open **Advanced stacks** in the guide or template browser to start with family photos, a digital filing cabinet, server health, live TV or private remote access. Only the live TV template requires a player. For an existing stack, add the new tools from **Settings → Add apps**.
+
+- [Advanced apps and managed dependencies](ADVANCED.md)
+- [Private remote access and VPN downloads](NETWORK.md)
+- [Live TV, alerts, disk health, file management and extraction](TOOLS.md)
+
 ## Open and manage your apps
 
 After installation, **Your apps** shows the stack's app links. Select an app to open it in a new tab and finish its own sign-in or setup. Returning to the manager's base URL opens the last catalog stack you visited in this browser when available. Use **Stacks** to switch or add projects.

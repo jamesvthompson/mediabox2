@@ -64,6 +64,7 @@ class Stack:
     def __init__(self, env, apps, lock=None):
         self.env = env
         self.ids = validate(env, apps)
+        self.helpers = {s for s in self.ids if apps[s].get("internal")}
         self.lock = lock
         source = SOURCE
         self.files = [source/'compose.base.yml']
@@ -253,6 +254,13 @@ def prepare_paths(model, env):
                     f'Check permissions for {name}: {path}')
 
 
+def resume_snapshot(stack, running):
+    if set(running) & stack.helpers:
+        stack.call('up','-d','--wait','--wait-timeout','180',*running)
+    else:
+        stack.call('start',*running)
+
+
 def snapshot(stack, restart=True, automatic=False):
     running = stack.call('ps','--status','running','--services',capture=True).split()
     try:
@@ -264,12 +272,12 @@ def snapshot(stack, restart=True, automatic=False):
         if running:
             if 'MB_STORAGE' in stack.env:
                 verify_mounts(stack)
-            stack.call('start',*running)
+            resume_snapshot(stack,running)
         raise
     if running and restart:
         if 'MB_STORAGE' in stack.env:
             verify_mounts(stack)
-        stack.call('start',*running)
+        resume_snapshot(stack,running)
         stack.wait_started(running,after_backup='MB_STORAGE' in stack.env)
     return path
 

@@ -164,6 +164,14 @@ def manager_test(app, guest=False):
     assert set(state['config']['services']) == set(selected) - private
     public = json.dumps([state, plan])
     assert not any(v in public for v in [*credentials.values(), *generated])
+    if private:
+        update = api.request('plan',dict(config=state['config'],update=[app]))
+        assert set(update['change'])==set(selected) and update['updates']==[app]
+        assert not api.request('plan',dict(config=state['config']))['id']
+        api.job('action',dict(action='stop',app=app))
+        assert all(docker('inspect','--format','{{.State.Running}}',cid)=='false' for cid in running().values())
+        api.job('action',dict(action='start',app=app))
+        ready(app,model)
     if app in POSTGRES:
         postgres(app, "CREATE TABLE mb_restore_test (val text); INSERT INTO mb_restore_test VALUES ('before')")
     elif app in GUEST_APPS:

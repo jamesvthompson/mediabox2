@@ -164,7 +164,12 @@ def overlays(env, ids):
         require(name in FLEXIBLE and name in ids and type(port)==int and 1024<=port<=65535,
                 'Invalid web port override.')
         host, _, target = binding(name,env)
+        if name=='gluetun':
+            target=port  # qBittorrent validates the host port to protect its web session.
         rows[name] = f'    ports: !override ["{host}:{port}:{target}"]\n'
+        if name=='gluetun':
+            rows[name] += f'    environment: {{FIREWALL_INPUT_PORTS: "{port}"}}\n'
+            rows['gluetun-qbit'] = f'    environment: {{WEBUI_PORT: "{port}"}}\n'
     disks = disk_names(env)
     if disks:
         require('scrutiny-collector' in ids,'Select Scrutiny before sharing disks.')

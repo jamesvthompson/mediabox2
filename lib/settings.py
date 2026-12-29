@@ -94,8 +94,11 @@ def children(owner, apps):
 
 GENERATED = {key for meta in catalog().values() for key in meta.get('generated','').split(',') if key}
 ADMIN_KEYS = {'GOTIFY_PASS','QUANTUM_PASS','UNPACKERR_PASS'}
-KEYS.update(GENERATED, ADMIN_KEYS, {'MB_PORTS','MB_DISKS','MB_DEVICE_IDS',
-            'GLUETUN_PROVIDER','GLUETUN_BACKEND','GLUETUN_PROTOCOL','TS_APPS','TS_SERVE_JSON'})
+if __package__:
+    from . import network_tools
+else:
+    import network_tools
+KEYS.update(GENERATED, ADMIN_KEYS, network_tools.KEYS, {'MB_PORTS','MB_DISKS','MB_DEVICE_IDS'})
 
 
 def resolve(selected, apps):
