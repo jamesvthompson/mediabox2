@@ -150,12 +150,12 @@ def choose(args, apps):
         'essential':'Stream an existing library · 1 service',
         'standard':'Movies and TV automation · 5 services',
         'family':'Automation plus Seerr requests · 6 services',
-        'custom':'Choose individual services'},'standard')
+        'custom':'Choose individual services'},'essential')
     if kind=='custom':
         require(not args.server and not args.client,'Choose the player and downloader in the Custom menu.')
         return edit([],apps)
     require(kind!='essential' or not args.client,'Choose Standard or Family to include a downloader.')
-    server = args.server or pick('Choose a player',{'plex':'Plex','jellyfin':'Jellyfin','emby':'Emby'})
+    server = args.server or pick('Choose a player',{'jellyfin':'Jellyfin · guided local account','plex':'Plex · sign in through the browser','emby':'Emby · use the browser wizard'})
     client = args.client
     if kind!='essential' and not client:
         client = pick('Choose a downloader',{'sabnzbd':'SABnzbd · Usenet account',

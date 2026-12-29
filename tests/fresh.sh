@@ -4,7 +4,7 @@ set -euo pipefail
 [[ ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_ACTIONS:-} == true ]] || exit 2
 [[ $GITHUB_SHA =~ ^[a-f0-9]{40}$ ]] || exit 2
 sudo apt-get -qq update
-sudo apt-get -qq -y --no-install-recommends install qemu-system-x86 qemu-utils cloud-image-utils ubuntu-keyring acl
+sudo apt-get -qq -y --no-install-recommends install qemu-system-x86 qemu-utils cloud-image-utils ubuntu-keyring acl ffmpeg
 base=https://cloud-images.ubuntu.com/releases/noble/release
 img=ubuntu-24.04-server-cloudimg-amd64.img
 src=$PWD
@@ -42,7 +42,7 @@ if [[ -c /dev/kvm ]]; then
 fi
 echo "Virtual machine acceleration: ${accel[*]}"
 qemu-system-x86_64 "${accel[@]}" -smp 3 -m 5120 -display none -serial file:boot.log \
-    -netdev user,id=nat,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=nat \
+    -netdev user,id=nat,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:18096-:8096 -device virtio-net-pci,netdev=nat \
     -drive "file=$img,if=virtio,format=qcow2" -drive file=seed.img,format=raw,if=virtio \
     -drive file=media.raw,format=raw,if=virtio &
 vm=$!
@@ -71,6 +71,7 @@ guest "set -e; curl -fsSL --retry 4 https://raw.githubusercontent.com/jamesvthom
 guest "python3 - $GITHUB_SHA" < "$src/tests/fresh_console.py"
 guest 'bash bootstrap.sh | grep -F "Already configured"'
 guest "cd mediabox-rebuild && test \"\$(git rev-parse HEAD)\" = $GITHUB_SHA && bash tests/fresh_guest.sh"
+guest 'cat mediabox-rebuild/.ci-playback' | python3 "$src/tests/fresh_client.py"
 guest 'sudo systemctl reboot' || true
 sleep 8
 wait_guest
