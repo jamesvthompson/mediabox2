@@ -74,7 +74,7 @@ if (( ${#missing[@]} )) || [[ $grant == yes ]]; then
         read -r -p 'Continue with these host changes? [y/N] ' answer
         [[ $answer =~ ^[Yy]([Ee][Ss])?$ ]] || die 'Cancelled before host setup.'
     fi
-    sudo -v
+    if ! sudo -n true 2>/dev/null; then sudo -v; fi
     if (( ${#missing[@]} )); then
         sudo apt-get -o Acquire::Retries=3 update
         sudo env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 --no-remove -y install "${missing[@]}"

@@ -17,8 +17,14 @@ qemu-img resize "$img" 18G
 ssh-keygen -q -t ed25519 -N '' -f guest
 cat >user-data <<EOF
 #cloud-config
-ssh_authorized_keys:
-  - $(cat guest.pub)
+users:
+  - name: ubuntu
+    lock_passwd: true
+    shell: /bin/bash
+    groups: [sudo]
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys:
+      - $(cat guest.pub)
 ssh_pwauth: false
 package_update: false
 package_upgrade: false
