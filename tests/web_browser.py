@@ -641,12 +641,20 @@ def controls(page):
     stage('Checking desktop launch links and stopping and starting one application')
     assert page.locator(LAUNCH).get_attribute('href') == f'http://{HOST}:8096/'
     for action in ('stop', 'start'):
-        page.locator('[data-do=app][data-key=jellyfin]').click()
+        page.locator('.launch [data-do=app][data-key=jellyfin]').click()
         assert not page.locator('#dialog [data-do=remove]').count()
         assert 'add another one' in page.locator('#dialog').inner_text()
         page.locator(f'#dialog [data-do={action}][data-key=jellyfin]').click()
         job(page)
         assert page.locator(LAUNCH).count() == int(action == 'start')
+    stage('Saving, hiding and reopening first-run tasks')
+    page.locator('#media-checklist > summary').click()
+    job(page, '#media-checklist [data-do=toggle-task][data-key=jellyfin]')
+    assert not page.locator('#media-checklist').count()
+    page.locator('#launcher-settings > summary').click()
+    page.locator('[data-do=checklist]').click()
+    job(page, '#dialog [data-do=toggle-task][data-key=jellyfin]')
+    assert page.locator('#media-checklist').count()==1
     stage('Creating a manual backup')
     page.locator('#launcher-settings > summary').click()
     page.locator('nav a[href="#maintenance/my-stack"]').click()

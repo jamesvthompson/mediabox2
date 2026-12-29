@@ -14,7 +14,7 @@ def sample(projects, run=subprocess.check_output):
                   text=True, timeout=20).split()
         if not ids:
             raise ValueError('Missing test project')
-        fields = '{{.Id}} {{.State.Status}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}'
+        fields = '{{.Id}} {{.State.Status}} {{.RestartCount}} {{with index .State "Health"}}{{.Status}}{{else}}none{{end}}'
         result = run(['docker','inspect','--type','container','--format',fields,*ids], text=True, timeout=30)
         for line in result.splitlines():
             cid, state, restarts, health = line.split()

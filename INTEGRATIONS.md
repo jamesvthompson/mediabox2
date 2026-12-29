@@ -4,6 +4,12 @@ Start on **Your apps**. To switch stacks, open **Stacks** and select a catalog s
 
 Open each installed app, finish sign-in and set a unique password. Use the manager on a trusted LAN. The manager uses HTTPS, but the worker connects to application APIs over HTTP at the server’s local IPv4 address. Remote Docker contexts, proxy subpaths and custom TLS endpoints are unsupported.
 
+## First-run checklist
+
+Review **Connect supported apps after installation** on a fresh stack containing Sonarr or Radarr. With the option enabled, the installer checks the library roots and adds missing Prowlarr and SABnzbd links when those apps are present. It retries starting services briefly. Existing entries stay unchanged. An incomplete connection leaves a setup task and the installed apps remain available.
+
+The installer skips automatic linking for legacy imports and reused app folders. Use **Settings → Setup checklist** to return to hidden tasks. Use **Test** on the connections step to inspect matching entries, then **Connect apps** to add missing links. The test checks the configured entries. Verify external services, credentials and downloads in their own apps.
+
 ## Set up a media server
 
 For a new Jellyfin server, choose **Set up Jellyfin** below the app links. Enter a separate administrator name and password, select the libraries to scan and choose whether to use only local artwork and metadata. The manager sends the password to Jellyfin without saving it in its settings. If setup stops after account creation, sign in to Jellyfin to finish.

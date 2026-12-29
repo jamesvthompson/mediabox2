@@ -26,11 +26,13 @@ The default `my-stack` stack stores its data in `~/mediabox-web/appdata`. Other 
 
 1. From **Your apps**, open **Settings → Maintenance**. Under **Backups**, choose **Check backup space**. A new copy must fit before the manager can remove expired automatic copies.
 2. Choose **Create backup**. The manager pauses running applications in this stack, copies and verifies their data in `backups/`, then resumes those applications. Allow for an interruption.
-3. Check **Task history** and verify the applications resumed. Under **Settings → Automatic backups**, keep 1–100 automatic copies or use 0 to keep all. The default is three. Cleanup runs after successful changes that create an automatic backup. Manual copies remain available.
+3. Check **Task history** and verify the applications resumed. Under **Settings → Automatic backups**, keep 1–100 automatic copies or use 0 to keep all. The default is three. Cleanup runs after successful scheduled backups and changes that create an automatic backup. Manual copies remain available.
 
-To recover, use the same stack, server, Linux account, LAN address and [storage mounts](STORAGE.md). Allow space for a backup of the current apps and a working copy of the saved data. Under **Maintenance → Backups**, select **Restore** and confirm **Restore backup**. If setup opens with local backups available, use **Recover an existing server**.
+To recover, use the same stack, server, Linux account, LAN address and [storage mounts](STORAGE.md). Allow space for a backup of the current apps and a working copy of the saved data. Under **Maintenance → Backups**, select **Restore** and confirm **Restore backup**. If setup opens with local backups available, expand **Restore from a backup**. Use **Restore in place** only for the original server and paths.
 
 Restore replaces settings and saved app data, then starts the saved applications, including previously stopped ones. Verify accounts, application connections and storage before resuming work. The manager preserves replaced data in a private `.recovery-*` directory. If recovery is interrupted, stop the affected services and retain both copies. Never edit the checksum inventory to force a restore.
+
+For daily or weekly schedules, encrypted copies and a replacement machine with a different address, see [Scheduled backups and replacement servers](BACKUPS.md).
 
 ## Original Mediabox migration and rollback
 

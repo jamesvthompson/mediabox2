@@ -92,7 +92,8 @@ manager_change() {
         --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock \
         "$image" /opt/mediabox/lib/manager_upgrade.py "$base" "$operation" "$@"
 }
-if [[ $operation == manager-rollback || $operation == copy-storage ]]; then
+if [[ $operation == manager-rollback || $operation == copy-storage ||
+        ( $operation == install && -f "$base/.manager-recovery.json" && -f "$base/.manager-tool" ) ]]; then
     [[ -f "$base/.manager-tool" && ! -L "$base/.manager-tool" ]] || die 'No verified local manager tool.'
     tool=$(<"$base/.manager-tool")
     [[ $tool =~ ^sha256:[a-f0-9]{64}$ ]] || die 'Check the local manager tool.'
@@ -103,13 +104,20 @@ if [[ $operation == manager-rollback || $operation == copy-storage ]]; then
         manager_change "$tool" "${copy_paths[@]}"
         exit 0
     fi
+    if [[ $operation == install ]]; then
+        # Recovery must run before validating paths from an interrupted new configuration.
+        operation=recover
+        manager_change "$tool"
+        echo 'Previous manager recovered. Check the result before retrying your changes.'
+        exit 0
+    fi
     manager_change "$tool"
     echo 'Previous manager build restored and healthy.'
     exit 0
 fi
 # Retain a custom LAN address and port on a reinstall or storage change.
 if [[ -n $current && ( -z $host || -z $port ) ]]; then
-    saved=$("${d[@]}" inspect --format '{{range .Config.Env}}{{println .}}{{end}}' mediabox-management-worker-1)
+    saved=$("${d[@]}" inspect --format '{{range .Config.Env}}{{println .}}{{end}}' mediabox-management-worker-1 2>/dev/null || true)
     host=${host:-$(sed -n 's/^MB_HOST=//p' <<< "$saved")}
     port=${port:-$(sed -n 's/^MB_PORT=//p' <<< "$saved")}
 fi
@@ -139,7 +147,7 @@ version=$revision
 if [[ -z $version ]]; then
   version=$(
     cd "$source_dir"
-    sha256sum lib/*.py web/* webserver/*.py manager/{init.py,Dockerfile} modules/*.yml \
+    sha256sum install.sh lib/*.py web/* webserver/*.py manager/{init.py,Dockerfile} modules/*.yml \
         ovpn/check.py compose.base.yml icons/*.png .dockerignore |
         sha256sum | cut -c1-16
   )

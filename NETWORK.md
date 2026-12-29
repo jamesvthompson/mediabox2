@@ -6,7 +6,7 @@ Choose **Tailscale** to open selected applications when away from home. Choose *
 
 1. In the Tailscale admin console, [enable MagicDNS and HTTPS](https://tailscale.com/kb/1153/enabling-https). Use a stack name you can share. Certificate transparency logs record the machine's full DNS name.
 2. Create a [one-off auth key](https://tailscale.com/kb/1085/auth-keys) for a persistent device. Leave **Reusable** and **Ephemeral** off. Approve the device if your network requires approval.
-3. In Mediabox, select **Tailscale** alongside the apps you want to access. Select each app to share, enter the auth key and check the review. The installer rejects empty selections, custom addresses, administrative tools and apps outside this stack.
+3. In Mediabox, select **Tailscale** alongside the apps you want to access. Select each app to share, enter the auth key and check the review. The installer rejects empty selections, custom addresses, unlisted administrative tools and apps outside this stack.
 4. Find the new device in [Machines](https://login.tailscale.com/admin/machines). Restrict access to the intended people and ports in your [tailnet policy](https://tailscale.com/kb/1337/policy-syntax). The selection controls **which apps** are served. Your tailnet policy controls **who** can connect.
 5. Connect your phone or laptop to Tailscale. Use the device's full name and the private HTTPS port, for example `https://my-stack.tail1234.ts.net:8096/`. Use the actual assigned name, which can include a suffix. Complete the app's own sign-in. Check an unselected app is unavailable over this device's Tailscale address.
 
@@ -22,6 +22,9 @@ Choose **Tailscale** to open selected applications when away from home. Choose *
 | Komga | 25600 |
 | Immich | 2283 |
 | Paperless-ngx | 8010 |
+| Syncthing console | 8384 |
+
+Sharing the Syncthing console gives eligible tailnet users access to its sign-in page. Keep its administrator password private. Syncthing pairs its own devices separately. The HTTPS link does not share the sync protocol or FileBrowser.
 
 These ports stay the same if the installer moves a LAN link to resolve a conflict. [Tailscale Serve](https://tailscale.com/kb/1312/serve) forwards HTTPS to each chosen app on Docker's private network. The Tailscale container uses [userspace networking](https://tailscale.com/kb/1112/userspace-networking) with no host ports, Docker socket, host networking, exit node, subnet routing or public Funnel. Existing LAN links and application authentication still apply. Avoid enabling login bypass based on proxy headers.
 

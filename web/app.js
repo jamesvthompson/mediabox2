@@ -271,7 +271,7 @@ const actionNames = {
 };
 const jobTitle = j => [actionNames[j.action]||j.action,j.stack&&j.stack!==stack?j.stack:''].filter(Boolean).join(' · ');
 const latest = () => state.jobs?.find(pending)||state.jobs?.find(j=>j.id===activeJob)||state.jobs?.[0];
-const jobLabel = j => ({success:'Complete',failed:'Failed',queued:'Queued',running:'In progress'})[j.status]||j.status;
+const jobLabel = j => ({success:['manager-update','manager-rollback','retire-storage'].includes(j.action)?'Request sent':'Complete',failed:'Failed',queued:'Queued',running:'In progress'})[j.status]||j.status;
 function live() {
   try {return localStorage.getItem('mb-refresh')==='live';}
   catch {return false;}
@@ -594,7 +594,7 @@ function setupSteps(all=false) {
     const setup=links?btn('action','Test','activity','','probe')+btn('action','Connect apps','route','','connect'):
       id==='jellyfin'&&state.jellyfinNew?btn('jellyfin','Set up','right'):
       url&&healthy(target)?`<a class="button" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Set up ${icon('external')}</a>`:
-      btn('app',target.local?'How to open':'View app','right','',target.id);
+      btn('setup-app',target.local?'How to open':'View app','right','',target.id);
     return `<div class="setup-row"><div><b>${esc(name)}</b> ${links?'':appStatus(a)}<p>${esc(tip)}</p></div>
       <div class="buttons">${done?'':setup}${btn('toggle-task',done?'Reopen':'Done',done?'refresh':'check','',id)}</div></div>`;
   }).join('');
@@ -611,7 +611,7 @@ function alertSummary() {
 }
 function home() {
   const admin=session.role==='admin';
-  const apps=admin?selected():state.apps;
+  const apps=admin?selected().filter(a=>a.id!=='paperless-office'):state.apps;
   let tasks='';
   if (admin) {
     const jelly=apps.find(a=>a.id==='jellyfin');
@@ -624,7 +624,6 @@ function home() {
   const focused=menu && $$('summary,a,button',menu).indexOf(document.activeElement);
   const links=[], services=[];
   for (const a of apps) {
-    if (a.id==='paperless-office') continue;
     const url=launchUrl(a);
     (url?links:services).push(launcher(a,url));
   }
@@ -962,7 +961,7 @@ function storageTools() {
     const action=d.issue?'':d.stacks.length?
       (d.stacks.includes(stack)&&locations.length>1?btn('replace-location','Replace location','route','',d.path):''):
       btn('retire','Retire','minus','',d.path);
-    return `<div class="row"><div><b>${esc(d.path)}</b>${used}${warn(d.issue)}</div>${action}</div>`;
+    return `<div class="row"><div><b>${esc(d.path)}</b>${used}${warn(d.issue)}${warn(d.warning)}</div>${action}</div>`;
   }).join('');
   return `<div class="panel">${section('Storage locations','Review which stacks use a drive before disconnecting it.',btn('add-location','Add location','plus'))}
     ${rows||'<p>Your default content folder is available. Approve another location to use an external disk.</p>'}
@@ -989,7 +988,7 @@ async function remapLocation(from,to) {
   if (Object.entries(c.members).some(([k,paths])=>k!==replace(k)||paths.some(p=>p!==replace(p))))
     throw new Error('Update the storage pool and its member disks separately before switching locations.');
   if (JSON.stringify(c)===JSON.stringify(state.config)) throw new Error('No folders match this location.');
-  change.replaceLocation={from,to};
+  change.replaceLocation={from,to,verified:true};
   return review(change,false);
 }
 function storage() {
@@ -1259,7 +1258,7 @@ const adviceBox='<div id="advice" class="advice" aria-live="polite"></div>';
 function chooseStack(view) {
   const recovery=state.backups?.length?details('Restore from a backup',snapshotRows()):'';
   const advanced=`<details id="advanced-stacks"><summary>Advanced stacks <span>Files, books, home office, family, TV and server tools</span></summary>
-    <p>Choose a project and we’ll include the databases and background services it needs.</p>
+    <p>Choose a project. We’ll include the databases and background services it needs.</p>
     <div class="recipes">${Object.keys(presets).filter(id=>presets[id].bundle).map(stackCard).join('')}</div></details>`;
   if (view==='browse') {
     const group=media=>Object.keys(presets).filter(id=>!presets[id].bundle&&mediaPreset(id)===media).map(stackCard).join('');
@@ -1598,7 +1597,7 @@ async function review(change,ask=true) {
   if ((ask||required.has('TS_APPS')) && !change.legacy && required.size) {
     const title=required.has('TS_APPS')||required.has('MB_DISKS')?'Application settings':'Application credentials';
     modal(title,`<form id="secrets">
-      <p>Provide the credentials required by your selected applications.</p>
+      <p>Choose the sign-in details and access for your selected applications.</p>
       ${serviceFields(required,change.config.services)}
       <div class="actions">${btn('close','Cancel')}${submit('Review changes')}</div></form>`);
     vpnFields();
@@ -1735,7 +1734,7 @@ function settings() {
     <div class="panel">${section('System information')}<p>Mediabox ${esc(state.version)}</p><code>${esc(state.project||state.host)}</code></div>`);
 }
 const actions={
-  'manager-update':'Switch to the prepared version. The menu will reconnect after a short interruption. Running apps stay online.',
+  'manager-update':'Switch to the prepared version. Sign back in after the brief interruption to check the result. Running apps stay online.',
   'manager-rollback':'Restore the previous manager version. The menu will be offline briefly. Application data stays in place.',
   'scan-updates':'Compare installed images with their registries. This sends image names to the registries and leaves your apps running.',
   doctor:'Check Docker, installed applications and server configuration.',
@@ -1761,7 +1760,7 @@ function managerPanel() {
   if (!m) return '';
   return `<div class="panel">${section('Mediabox manager',m.release+' · '+m.current)}
     ${m.status?`<p>${esc(m.status)}</p>`:''}
-    ${m.busy?'<p>Switching versions. Refresh in a moment.</p>':`
+    ${m.busy?'<p>A manager or storage task is running. Refresh in a moment.</p>':`
       ${m.prepared?`<div class="row"><b>Ready · ${esc(m.prepared)}</b>${btn('action','Update manager','refresh','','manager-update')}</div>`:
         details('How to prepare an update','<p>On the server, open the reviewed version and run <code>bash install.sh --prepare-update</code>. Refresh this page to confirm the switch.</p>')}
       ${m.previous?`<div class="row"><b>Previous · ${esc(m.previous)}</b>${btn('action','Roll back manager','left','','manager-rollback')}</div>`:''}`}
@@ -1810,7 +1809,7 @@ async function downloadReport() {
 }
 function snapshotRows() {
   return (state.backups||[]).map(b=>
-    `<div class="row"><div><b>${esc(b.id)}</b><small>${b.automatic?'Automatic':'Manual'}</small></div>${state.installed?btn('restore','Restore','','',b.id):btn('recover','Review recovery','','',b.id)}</div>`).join('');
+    `<div class="row"><div><b>${esc(b.id)}</b><small>${b.automatic?'Automatic':'Manual'}</small></div>${state.installed?btn('restore','Restore','','',b.id):btn('recover','Review recovery','','',b.id)+btn('restore','Restore in place','','',b.id)}</div>`).join('');
 }
 function maintenance() {
   const snapshots=snapshotRows();
@@ -1969,7 +1968,7 @@ async function handleClick(control) {
     case 'replace-location': return replaceLocation(key);
     case 'retire':
       task={action:'retire-storage',path:key};
-      return modal('Retire storage',`<p>Remove manager access to <code>${esc(key)}</code> after checking for other users. This briefly restarts the manager. Files stay on disk.</p>
+      return modal('Retire storage',`<p>Remove this storage approval for <code>${esc(key)}</code> after checking for other users. This briefly restarts the manager. Files stay on disk.</p>${warn(state.manager.storage.find(d=>d.path===key)?.warning)}
         <div class="actions">${btn('close','Cancel')}${btn('confirm','Retire location','minus','danger')}</div>`);
     case 'checklist': return modal('Setup checklist',setupSteps(true)||'<p>No setup required.</p>');
     case 'toggle-task': return enqueue('action',{action:'setup-task',task:key,done:!state.setup[key]});
@@ -2040,7 +2039,7 @@ async function handleClick(control) {
       control.remove();
       return;
     }
-    case 'app': return appDialog(key);
+    case 'setup-app': case 'app': return appDialog(key);
     case 'app-options': return review({...edit(),options:key});
     case 'action': return confirmAction(key);
     case 'start': case 'stop': case 'restart': case 'logs': return confirmAction(op,key);

@@ -54,6 +54,8 @@ if prior and prior['base'] != str(base):
 if not set(args.remove_storage) <= set(prior.get('roots',[])) or set(args.remove_storage) & set(args.storage):
     parser.error('Remove only an existing storage approval. Do not add it in the same command.')
 roots = [p for p in dict.fromkeys(prior.get('roots',[]) + args.storage) if p not in args.remove_storage]
+if any(Path(removed).is_relative_to(root) for removed in args.remove_storage for root in roots):
+    parser.error('A parent storage approval still grants access. Remove that parent approval first.')
 legacy = '' if args.detach_legacy else args.legacy or prior.get('legacy','')
 projects = [p for p in dict.fromkeys(prior.get('projects',[]) + args.project)
             if p not in args.remove_project]

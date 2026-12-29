@@ -8,10 +8,13 @@ The HTTPS web interface runs in its own Docker container and talks to a private 
 
 ## Install on Ubuntu Server 24.04
 
+This is the development candidate. Test with disposable data before using a live library. See the [release gates and rollback steps](RELEASE.md).
+
 Use a regular account with sudo access, a stable private LAN address and an always-mounted local disk for `~/mediabox-web`. Keep management and application ports off the public internet. Download and review [install.sh](install.sh) before running it.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/jamesvthompson/mediabox2/web-manager/install.sh -o mediabox-install.sh
+export MB_REPOSITORY=jamesvthompson/mediabox2
+curl -fsSL https://raw.githubusercontent.com/$MB_REPOSITORY/web-manager/install.sh -o mediabox-install.sh
 bash mediabox-install.sh
 ```
 
@@ -21,7 +24,7 @@ If Docker is missing the installer asks before installing Ubuntu Docker Engine a
 2. Enter the one-use pairing code and create an administrator password. Keep both private. Administrator access can deploy code with control over the server.
 3. To create a new stack, keep the suggested name (`my-stack` for the first stack) or open **Stack name** to give it a unique lowercase name. If you're moving an existing Mediabox server, choose **Import Mediabox**.
 
-To install from a checkout, run `bash install.sh` in the repository. A standalone installer downloads this development branch by default. Use `--revision` with a full commit ID to pin the source. A fork can set `MB_REPOSITORY=owner/repository` with its own `--revision`. Always verify the source before installing.
+To install from a checkout, run `bash install.sh` in the repository. Keep the repository override above in the same terminal for all development commands. Without it, the standalone installer expects the versioned public release. Use `--revision` with a full commit ID to pin the source. A fork can set `MB_REPOSITORY=owner/repository` with its own `--revision`. Always verify the source before installing.
 
 ## Create a stack from applications
 
@@ -41,6 +44,17 @@ Use **Essential** for players and folders, **Recommended** for the guided add-on
 
 Open **Advanced stacks** in the guide or template browser to start with family photos, a digital filing cabinet, server health, live TV or private remote access. Only the live TV template requires a player. For an existing stack, add the new tools from **Settings → Add apps**.
 
+The five additional guides work without a player. Choose a project by what you want to accomplish.
+
+| Project | Included | Optional |
+| --- | --- | --- |
+| Personal cloud | Syncthing and FileBrowser Quantum | Private Syncthing access through Tailscale |
+| Digital library | Calibre-Web Automated, Komga and Audiobookshelf | Customize formats and folders |
+| Home office | Paperless-ngx and Syncthing | Office files and emails through Apache Tika and Gotenberg |
+| Family organizer | Mealie | Photo and video backups with Immich |
+| Server protection | Duplicati, Scrutiny, Gotify and Uptime Kuma | Select physical disks and configure remote storage |
+
+- [Files, books, recipes and Office support](EXTRAS.md)
 - [Advanced apps and managed dependencies](ADVANCED.md)
 - [Private remote access and VPN downloads](NETWORK.md)
 - [Live TV, alerts, disk health, file management and extraction](TOOLS.md)
@@ -49,7 +63,9 @@ Open **Advanced stacks** in the guide or template browser to start with family p
 
 After installation, **Your apps** shows the stack's app links. Select an app to open it in a new tab and finish its own sign-in or setup. Returning to the manager's base URL opens the last catalog stack you visited in this browser when available. Use **Stacks** to switch or add projects.
 
-For media stacks, expand **Finish setting up your apps** below the app links for a checklist tailored to the apps you installed.
+Expand **Finish setting up your apps** below the links. Complete sign-ins, test connections and mark each task done. The checklist hides when complete. Open **Settings → Setup checklist** to revisit it. Server-only apps show their local address under **How to open**.
+
+The review displays CPU, RAM, free space, GPU selection and ports. Fresh media stacks can connect supported library apps automatically. Original imports and reused app folders keep their settings. Any links requiring sign-in remain in the checklist.
 
 As administrator, open **Settings → Add apps** to browse the catalog or **Settings → Update stack** to review updates for the current stack. Apply the changes when ready. To replace your only media server, add its replacement first.
 
@@ -111,7 +127,9 @@ The importer expects one original Compose file and its original `.env`. Customiz
 - Use the administration account only on your trusted LAN. Household access exposes explicitly shared catalog launchers. Each application still handles its own login.
 - Refresh status on demand or turn on live refresh while viewing the web interface. One management operation runs at a time. Submitted jobs continue if you close the page.
 - Protect the whole management directory, especially the worker's resolved configuration and snapshots. [Catalog backups](RECOVERY.md) include supported application folders and settings. Back up media and the manager separately.
-- To update the manager itself, rerun the reviewed installer using the same account, directory, IP and port. It retains granted paths, account settings and certificates when possible. Keep mounted storage available. Use `--repair-code` to reset management logins and issue a new pairing code if necessary.
+- In **Maintenance**, check for newer application images or download a report that excludes logs, addresses, paths and credentials. The launcher shows notices about failed tasks, unhealthy apps, storage, backups and updates.
+- Choose **Maintenance → Backup settings** to [schedule backups and protect a verified copy off the server](BACKUPS.md). Each catalog stack has its own schedule. Duplicati requires separate destination and encryption setup.
+- To update the manager, follow the [staging and rollback guide](RELEASE.md). Keep mounted storage available. Use `--repair-code` to reset management logins and issue a new pairing code if necessary.
 - See [verification and test coverage](TESTING.md) for the Ubuntu, browser and application checks.
 
 ## Attribution

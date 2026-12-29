@@ -59,3 +59,9 @@ For a mergerfs pool at `/media/movies` backed by `/media/easystore` and `/media/
 Each approved member must be independently mounted. Where mergerfs exposes its branch list, the worker compares it with the approved list. Otherwise it relies on the list you supply. Include every member. A pool and its members share capacity, so do not add their free-space figures together.
 
 The worker checks host mount information, device visibility, permissions and saved identities before starting services. It prefers disk UUIDs when available and otherwise uses the mount source. The fallback cannot distinguish every disk replacement. If a check fails, restore the original mounts and recreate the worker if its view is stale. Review any intentional disk replacement before applying the new configuration. The manager never partitions, formats or mounts disks. Startup checks cannot prevent an unplugged disk from disrupting an already running application.
+
+## Add, move or retire a drive
+
+Open **Settings → Storage**. The location list shows approved directories and stacks using them. Use **Add location** for the server command. To replace a drive, mount and approve the new root alongside the old one. Follow the [verified copy procedure](RELEASE.md) for each folder with the relevant apps stopped. Keep an independent backup.
+
+After checking the copies, choose **Replace location** for each stack. This preserves relative folder names and updates matching library and additional folder paths. Review each path before applying. Use the individual fields for renamed folders. Update pool members separately. Test playback and imports on the new drive before selecting **Retire** for the old approval. Files remain on disk.

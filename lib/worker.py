@@ -335,10 +335,13 @@ def review(body):
         roots = json.loads(os.environ.get('MB_ROOTS','[]'))
         require(old and isinstance(move,dict) and move.get('from') in roots and move.get('to') in roots
                 and move['from']!=move['to'], 'Choose two different approved storage locations.')
-        target = Path(move['to'])
-        affected = [Path(p) for p in mounts if Path(p).is_relative_to(target)]
-        require(affected and all(p.is_dir() for p in affected),
-                'Copy and verify all destination folders before replacing this location.')
+        source,target = Path(move['from']),Path(move['to'])
+        require(move.get('verified') is True and not manager_upgrade.overlaps(source,target),
+                'Verify your copies and choose two separate locations.')
+        affected = {Path(p):target/Path(p).relative_to(source) for p in saved if Path(p).is_relative_to(source)}
+        require(affected and all(str(p) not in mounts and str(q) in mounts and q.is_dir() and
+                not p.samefile(q) and (not any(p.iterdir()) or any(q.iterdir()))
+                for p,q in affected.items()), 'Copy and verify all destination folders before replacing this location.')
         warnings.append('Switch storage from '+move['from']+' to '+move['to']+'. Original files stay in place.')
     candidate = engine.Stack(env,APPS)
     engine.check_project(env,new=not old)
@@ -365,13 +368,16 @@ def review(body):
     for s in added:
         if s in docker_apps:
             warnings.append(s+' can control this server through the Docker socket. Only install it if you trust it.')
-        if APPS[s].get('risk') and s not in docker_apps:
+        if s in ('mealie','calibre-web-automated'):
+            warnings.append(APPS[s]['display_name']+' opens only on the server. Change its default sign-in before adding data.')
+        elif APPS[s].get('risk') and s not in docker_apps:
             warnings.append(s+' has additional privileges or legacy software. Review its access before installing.')
         if (project_root(ROOT)/s).is_dir():
             warnings.append(s+' will reuse retained data.')
     incremental = engine.independent_additions(old,candidate,APPS,model,refresh)
     same = bool(old and env==old.env and not refresh)
-    link = bool(not old and not origin and guidance.can_link(ids) and body.get('autoConnect') is True)
+    link = bool(not old and not origin and guidance.can_link(ids) and body.get('autoConnect') is True
+                and not any((project_root(ROOT)/s).exists() for s in ids))
     if not same:
         token = secrets.token_urlsafe(24)
         remember(token,dict(stack=stacks.selected(),env=env,legacyRevision=info['fingerprint'] if origin else '',signature=signature(),expires=time.monotonic()+600,
@@ -485,6 +491,7 @@ def restore(body):
                 'label=com.docker.compose.project='+stacks.selected()],capture=True).strip(),
                 'Control files incomplete. Preserve application data and remove stale media containers before recovery.')
     project.restore(path,APPS,old)
+    backup_tools.revoke_removed(old,env)
     save_pause([])
 
 
@@ -630,7 +637,9 @@ def execute(job, op, payload):
                 require(not failures,' | '.join(failures))
             else:
                 run_catalog(op,payload,sensitive)
-        result,message = 'success','Complete'
+        result = 'success'
+        message = ('Request sent. Sign back in and check the manager status.'
+                   if op in ('manager-update','manager-rollback','retire-storage') else 'Complete')
     except Exception as err:
         result = 'failed'
         message = str(err) if isinstance(err,(ValueError,OSError,RuntimeError)) else (

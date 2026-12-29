@@ -65,9 +65,22 @@ def overlaps(path, root):
     return path.is_relative_to(root) or root.is_relative_to(path)
 
 
-def storage(data, roots):
+def coverage(path, legacy, projects):
+    for directory in [legacy, *projects]:
+        if directory and Path(path).is_relative_to(directory):
+            return f'Read-only access remains through {directory}.'
+    return ''
+
+
+def storage(data, roots, removing=()):
     """Check every saved stack, including stopped apps, extra libraries and pool members."""
-    rows = [dict(path=p, apps=set(), stacks=set(), issue='') for p in roots]
+    legacy = os.getenv('MB_LEGACY', '')
+    projects = json.loads(os.getenv('MB_PROJECTS', '[]'))
+    rows = []
+    for path in roots:
+        parent = next((r for r in roots if r != path and r not in removing and Path(path).is_relative_to(r)), '')
+        issue = f'Another approval still grants access through {parent}. Remove that approval first.' if parent else ''
+        rows.append(dict(path=path, apps=set(), stacks=set(), issue=issue, warning=coverage(path, legacy, projects)))
     if not rows:
         return []
     try:
@@ -120,7 +133,7 @@ def docker(*args):
 
 def check_retirement(data, roots, remove):
     require(remove and set(remove) <= set(roots), 'Choose an approved storage directory.')
-    for row in storage(data, roots):
+    for row in storage(data, roots, removing=remove):
         if row['path'] in remove:
             require(not row['issue'], row['issue'])
             require(not row['stacks'], 'Move storage first in ' + ', '.join(row['stacks']) + '.')
@@ -227,7 +240,8 @@ def checkpoint(base, credentials):
 def recover(base):
     journal = base/'.manager-recovery.json'
     saved = read(journal)
-    require(set(saved) <= set(CONFIG) | {'web/auth.json', 'web/pairing'}, 'Check the manager checkpoint.')
+    require(isinstance(saved, dict) and set(CONFIG) <= set(saved) <= set(CONFIG) | {'web/auth.json', 'web/pairing'}
+            and all(v is None or isinstance(v, str) for v in saved.values()), 'Check the manager checkpoint.')
     previous = saved['compose.yaml'] is not None
     if not previous and (base/'compose.yaml').exists():
         compose(base, 'down')
@@ -263,8 +277,12 @@ def change(base, op, args):
     store = base/'worker'/'manager.json'
     journal = base/'.manager-recovery.json'
     if journal.exists():
+        require(op in ('install', 'manager-rollback', 'recover'), 'Finish recovery on the server before making changes.')
         recover(base)
+        if op == 'recover':
+            return
         raise ValueError('Recovered an interrupted manager change. Check the manager, then retry.')
+    require(op != 'recover', 'Recovery has already finished. Check the manager and retry.')
     info = read(store, {})
     config = read(base/'compose.yaml')
     settings = read(base/'installation.json')
@@ -301,7 +319,7 @@ def change(base, op, args):
             worker = services['worker']
             if remove:
                 settings['roots'] = [r for r in settings['roots'] if r not in remove]
-                worker['volumes'] = [v for v in worker['volumes'] if v['source'] not in remove]
+                worker['volumes'] = [v for v in worker['volumes'] if v['source'] not in remove or v.get('read_only')]
                 worker['environment']['MB_ROOTS'] = json.dumps(settings['roots'])
                 save(base/'installation.json', settings)
             # A manual rollback preserves current storage approvals, credentials and ports.
@@ -315,6 +333,13 @@ def change(base, op, args):
         if info.get('prepared') == candidate:
             del info['prepared']
         info['status'] = 'Storage approval removed. Files kept.' if remove else 'Both manager services are healthy.'
+        if remove:
+            retained = read(base/'installation.json')
+            for path in remove:
+                warning = coverage(path, retained.get('legacy', ''), retained.get('projects', []))
+                if warning:
+                    print(warning)
+                    info['status'] += ' ' + warning
         save(store, info)
         # Keep a host-only, offline recovery entry even after switching to an older worker.
         if op in ('install', 'manager-update'):

@@ -4,7 +4,7 @@ Each **catalog stack** has its own backup schedule, including stacks imported fr
 
 ## Schedule a verified backup
 
-1. Open the stack's **Backups** settings. Choose daily or weekly and a UTC time when the apps can pause. Weekly backups run on Sunday. The schedule starts off.
+1. Open **Settings → Maintenance → Backups → Backup settings**. Choose daily or weekly and a UTC time when the apps can pause. Weekly backups run on Sunday. The schedule starts off.
 2. Save the settings and run a manual backup now. Check task history and verify that your apps resume. Apps you had stopped stay stopped.
 3. Check free space and automatic retention. Scheduled backups and deployment rollback copies share the stack's retention limit. Three is the default. Zero keeps them all. Manual backups stay until you remove them yourself.
 
@@ -28,7 +28,7 @@ Only completed manual and scheduled backups replace the shared copy. Disabling s
 1. Take the original server offline. Use the same numeric Linux user and group. Install the manager with the replacement LAN address and approve the new storage roots. Reconnect or restore all external libraries and download queues first.
 2. Restore the trusted backup to a private staging directory using [Duplicati](https://docs.duplicati.com/duplicati-programs/command-line-interface-cli) with Linux permissions preserved (`--restore-permissions=true`). Find `manifest.json`, `data/` and `snapshot-id.txt` together. A local manager snapshot already uses the correct directory name.
 3. Place the entire restored directory in the **empty** stack's `backups/` folder. Name it using the original ID in `snapshot-id.txt`. The default location for `my-stack` is `~/mediabox-web/appdata/backups/<id>/`. For a named stack use `~/mediabox-web/appdata/projects/<name>/backups/<id>/`. Keep the directory private and ensure the files retain their original permissions. Leave the manifest unchanged.
-4. Open the same stack name in setup and choose replacement recovery. Review the recorded apps and IP. Map each old location to the existing folder on the replacement host. Optimized imports require the original folder names. Confirm only after checking that these are the intended disks and the old server is offline.
+4. Open the same stack name in setup. Expand **Restore from a backup** and choose **Review recovery**. Review the recorded apps and IP. Map each old location to the existing folder on the replacement host. Optimized imports require the original folder names. Confirm only after checking that these are the intended disks and the old server is offline.
 5. The manager verifies the file inventory and owners, checks ports, storage and locked images, then copies into an empty stack. It starts the restored apps with the new host settings. If startup fails after copying, keep the restored data and inspect the failed job before retrying startup.
 6. Verify logins, libraries, database health, network identities and any app-specific URLs. Review Duplicati's own schedules before resuming remote jobs. Re-enable hardware acceleration, disk monitoring, household access and manager backup schedules as needed.
 

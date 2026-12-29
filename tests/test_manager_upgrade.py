@@ -281,3 +281,38 @@ class Changes(unittest.TestCase):
             copy_storage.transfer(old, new)
         self.assertEqual((old/'video').read_bytes(), b'video')
         self.assertTrue((new/'video').is_file())
+
+    def test_parent_approval_blocks_retirement_unless_removed_together(self):
+        roots = ['/mnt/library', '/mnt/library/shows']
+        self.assertIn('still grants access', manager.storage(self.data, roots)[1]['issue'])
+        with self.assertRaisesRegex(ValueError, 'still grants access'):
+            manager.check_retirement(self.data, roots, roots[1:])
+        self.docker.assert_not_called()
+        manager.check_retirement(self.data, roots, roots)
+
+    def test_read_only_access_warns_without_blocking(self):
+        with patch.dict(os.environ, MB_LEGACY='/mnt/legacy', MB_PROJECTS='["/mnt/other"]'):
+            paths = ['/mnt/legacy/content', '/mnt/other/library', '/mnt/other-backup']
+            rows = manager.storage(self.data, paths)
+            self.assertIn('Read-only', rows[0]['warning'])
+            self.assertIn('/mnt/other', rows[1]['warning'])
+            self.assertEqual(rows[2]['warning'], '')
+            manager.check_retirement(self.data, paths, paths)
+        manager.save(self.settings, dict(roots=self.roots, legacy='/mnt/a', projects=[]))
+        with patch('builtins.print') as output:
+            manager.change(self.base, 'retire-storage', ['/mnt/a'])
+        self.assertIn('Read-only', manager.describe()['status'])
+        self.assertTrue(output.called)
+
+    def test_recover_only_resumes_an_interrupted_change(self):
+        self.stage()
+        original = self.compose.read_bytes()
+        manager.checkpoint(self.base, False)
+        self.compose.write_text('broken')
+        with self.assertRaisesRegex(ValueError, 'Finish recovery'):
+            manager.change(self.base, 'copy-storage', self.roots)
+        manager.change(self.base, 'recover', [])
+        self.assertEqual(self.compose.read_bytes(), original)
+        with self.assertRaisesRegex(ValueError, 'already finished'):
+            manager.change(self.base, 'recover', [])
+        self.assertEqual(manager.describe()['prepared'], NEW)

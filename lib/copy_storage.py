@@ -13,6 +13,7 @@ import volumes
 
 def inventory(folder):
     entries = {}
+    device = folder.stat().st_dev
     def visit(path):
         with os.scandir(path) as rows:
             for row in rows:
@@ -21,7 +22,7 @@ def inventory(folder):
                 directory = stat.S_ISDIR(info.st_mode)
                 require(directory or stat.S_ISREG(info.st_mode),
                         'Copy only ordinary files and directories. Check links and special files.')
-                require(info.st_dev == folder.stat().st_dev, 'Copy one filesystem at a time.')
+                require(info.st_dev == device, 'Copy one filesystem at a time.')
                 entries[child.relative_to(folder)] = (info.st_mode, info.st_size, info.st_mtime_ns,
                                                       info.st_dev, info.st_ino, info.st_ctime_ns)
                 if directory:
@@ -63,15 +64,23 @@ def transfer(source, target):
                 dst.flush()
                 os.fsync(dst.fileno())
         hashes[relative] = digest.digest()
-    require(inventory(target).keys() == entries.keys(), 'The destination file list changed.')
+    copied = inventory(target)
+    require(copied.keys() == entries.keys(), 'The destination file list changed.')
     for relative, digest in hashes.items():
         require(verify_file(source/relative) == digest == verify_file(target/relative),
                 'Content verification failed. Keep the original paths.')
     require(inventory(source) == entries, 'The source changed during the copy. Keep the original paths.')
+    require(inventory(target) == copied, 'The destination changed during verification. Keep the original paths.')
     for relative, (mode, _, mtime, *_) in reversed(entries.items()):
         path = target/relative
-        os.utime(path, ns=(mtime, mtime), follow_symlinks=False)
-        os.chmod(path, mode & 0o777, follow_symlinks=False)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            require((info.st_dev, info.st_ino) == copied[relative][3:5], 'The copied file changed.')
+            os.utime(fd, ns=(mtime, mtime))
+            os.fchmod(fd, mode & 0o777)
+        finally:
+            os.close(fd)
     print(f'Verified {len(hashes)} files ({total} bytes). Originals and stack paths are unchanged.')
 
 
