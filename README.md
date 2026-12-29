@@ -1,118 +1,78 @@
-# Mediabox · rebuild
+# Mediabox · Docker web manager
 
-[![Ubuntu checks](https://github.com/jamesvthompson/mediabox2/actions/workflows/rebuild.yml/badge.svg?branch=rebuild)](https://github.com/jamesvthompson/mediabox2/actions/workflows/rebuild.yml)
+[![Web manager](https://github.com/jamesvthompson/mediabox2/actions/workflows/web.yml/badge.svg?branch=web-manager)](https://github.com/jamesvthompson/mediabox2/actions/workflows/web.yml)
 
-Run a personal media server on Ubuntu. Choose a player, decide whether you want library automation, and review the exact apps, disks and ports before anything starts. Mediabox runs only while you use it. Docker Compose manages the containers.
+Choose a player, point it at your media and manage it from a phone or computer on your home network. Start with Jellyfin alone or pick from 51 applications. Only your selections and their dependencies run alongside the two management containers.
 
-**Rebuild branch for evaluation.** Keep an existing server intact while you test a separate checkout. Read [migration and recovery](RECOVERY.md) before moving an existing installation. If you used the old Homer setup, restrict access to its old files and rotate any service credentials it displayed. The new checkout cannot remove copies on an old server.
+**Evaluation branch.** Keep your current installation and an independent backup until you have verified the new server. Use a trusted private network. Do not forward management or application ports to the internet.
 
-| Start here | Services | What runs |
-| --- | ---: | --- |
-| Essential | 1 | Plex, Jellyfin or Emby |
-| Standard | 5 | Your player, Sonarr, Radarr, Prowlarr and one download client |
-| Family | 6 | Standard plus Seerr for household requests |
-| Custom | Your choice | Select individual apps by category. Add extras later. |
+## Install on Ubuntu Server 24.04
 
-SABnzbd and NZBGet support Usenet. qBittorrent VPN and Deluge VPN require PIA and a verified [OpenVPN profile](ovpn/README.md). Standard and Family start one client. You can add another. [Explore the catalog and tradeoffs](ECOSYSTEM.md).
-
-## New installation
-
-On a **fresh Ubuntu Server 24.04** machine, sign in as your regular sudo user on a trusted LAN. Run this from your home directory with curl installed.
+Sign in as a regular user with sudo access. Use a clean directory in your home folder and a stable private IPv4 address. Review [install.sh](install.sh), then run
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/jamesvthompson/mediabox2/rebuild/bootstrap.sh -o mediabox-bootstrap.sh && bash mediabox-bootstrap.sh
+curl -fsSL https://raw.githubusercontent.com/jamesvthompson/mediabox2/web-manager/install.sh -o mediabox-install.sh && bash mediabox-install.sh
 ```
 
-[Review the script](bootstrap.sh) before running it. It lists missing packages and asks before installing them or granting this user administrator-level Docker access. It uses Ubuntu's Docker and Compose packages on a clean system and keeps an existing Docker installation. It clones this branch into `~/mediabox-rebuild`, checks the host and starts setup. If Docker access changed, sign in again for future commands. Keep service ports off the public internet.
+The installer asks before installing Docker Engine and the Compose plugin if missing. It builds both images on the server. No Git checkout, host application runtime, separate dashboard or Docker group membership is required. Existing installations need a local Docker Engine with a current Compose v2 plugin. The worker ships its own Compose client for the application templates.
 
-1. **Choose your apps.** For playback alone, accept Essential and Jellyfin. Choose Plex or Emby if you already use them. Add automation later from the menu.
-2. **Choose your storage.** Keep the local content folder, select a mounted drive by free space, enter one library parent, or choose each folder separately. Mediabox never formats or mounts a drive. See the example below for existing media.
-3. **Review and approve.** Confirm the LAN address, storage paths, apps, ports and backup policy. Software encoding works without a GPU. [Optional hardware acceleration](HARDWARE.md) requires host drivers and player settings.
-4. **Finish setup.** Choose the walkthrough to create a new Jellyfin account and add selected libraries, or complete first sign-in in your browser. Try a title from another device. For an automated stack, follow the [connection guide](INTEGRATIONS.md).
+1. Open the printed HTTPS address. Compare the certificate fingerprint to the one printed by the installer before trusting the self-signed certificate. Keep the pairing code private.
+2. Enter the one-use code and create the administrator password. Choose the applications you want.
+3. Select storage. The built-in location is `~/mediabox-web/appdata/content`. For external libraries, use the storage options below. Only selected paths are created when you apply.
+4. Review the application list, folder paths, port mappings and warnings. Apply once. You can close the browser while work runs.
+5. Use **Set up Jellyfin** to create its separate first account and select libraries. For other apps, open the launcher and complete their own sign-in. Test a title from a second device. Check **Maintenance** for application connections.
 
-Return to the menu with `mediabox` after signing in again, or `~/mediabox-rebuild/mediabox.sh`. The bootstrap adds a shortcut when `~/.local/bin/mediabox` is free. Running it again on a configured checkout checks the server and shows status. It does not update Git or reinstall the apps.
-
-### Manual installation
-
-If you already manage [Docker Engine and the Compose plugin](https://docs.docker.com/engine/install/ubuntu/), use the regular Docker account. A plain text menu works without Whiptail. Use `:q` at text prompts or Ctrl+C to cancel.
-
-```bash
-sudo apt install git python3 whiptail iproute2 util-linux openssl curl
-git clone --branch rebuild --single-branch https://github.com/jamesvthompson/mediabox2.git mediabox-rebuild
-cd mediabox-rebuild
-./mediabox.sh doctor
-./mediabox.sh
-```
-
-### Already have a library?
-
-For one library root, preview the folders before installing. For example, if your movies, TV shows, music and downloads all live under `/media/library`, use the following commands in a fresh checkout. Substitute your actual mounted directory.
-
-```bash
-./mediabox.sh plan --preset essential --server plex --media-root /media/library
-./mediabox.sh install --preset essential --server plex --media-root /media/library
-```
-
-The installer recognizes existing `movies`, `tv`, `music`, `downloads` and `misc` directories regardless of capitalization. It also recognizes `TVShows`, `TV Shows` and `MP3`. Missing folders use the lowercase defaults. If more than one name matches, choose individual paths in the menu. The preview does not create folders. No existing library is moved. To keep existing server settings and watched history, use the [migration guide](RECOVERY.md).
-
-The final screen shows browser links and library paths inside each player. An address marked **server only** opens on the Docker host. For a headless server, use a trusted SSH tunnel. For example, `ssh -L 9443:127.0.0.1:9443 user@server` forwards Portainer to `https://127.0.0.1:9443` on the client. Keep the SSH session open while using it.
-
-## Everyday commands
-
-From the checkout, run `./mediabox.sh` for the menu. The old `mediabox2.sh` entry point remains supported.
-
-```bash
-./mediabox.sh catalog
-./mediabox.sh plan --preset essential --server jellyfin
-./mediabox.sh install --preset standard --server plex --client sabnzbd
-./mediabox.sh status
-./mediabox.sh doctor
-./mediabox.sh connect
-./mediabox.sh add bazarr
-./mediabox.sh remove bazarr
-./mediabox.sh replace homer dashy
-./mediabox.sh settings
-./mediabox.sh logs sonarr
-./mediabox.sh restart sonarr
-./mediabox.sh backup
-./mediabox.sh update
-```
-
-These are separate examples. Run install only on a clean checkout. Changing a service selection keeps removed application directories. Replace changes the selected containers only. Migrate any incompatible application data separately. The old install-everything shortcut has been retired because the catalog includes mutually exclusive dashboards, privileged utilities and retired apps. Use Custom or supply exact service IDs, for example `./mediabox.sh install jellyfin sonarr prowlarr sabnzbd`.
-
-- **Review** with `plan`. It does not pull images, write an active configuration or start containers. It may create the private activity log and operation lock.
-- **Start and stop** with `start`, `stop` or `restart`, optionally followed by selected services. Use `rebuild` to reapply definitions at saved image versions. Use `update` to pull new images. Neither updates Git source.
-- **Protect data.** Changes to an installed stack pause services for a verified local backup. Allow space for the entire app data copy. New installs keep three automatic restore points. Existing installs and imports keep all by default. Manual backups stay protected. Keep off-host copies. Media libraries need independent backups. Use `restore /path/to/snapshot` to recover. Reset backs up and removes project containers and archives the settings. It retains bind-mounted data.
-- **Automation.** Use `--yes` only with a reviewed selection. Adding legacy or admin modules without prompts also requires `--allow-risk`. Enter new passwords interactively. Do not put credentials in command arguments. Use `--project` for a new distinct Compose project and `--ip` for a specific local address. Check port conflicts when multiple projects share a host.
-- **Troubleshooting.** Run `status`, `doctor` and `logs SERVICE`. The installer checks new port bindings before pulling images. If a port is busy, identify the existing owner before making changes. On a host with several IPv4 addresses, include `--ip` for unattended installation or import. The local install.log records operations. Debug mode prints command structure. Application logs can contain sensitive values. Redact them before sharing.
-
-## First-run and maintenance tools
-
-| Command | What it does |
+| Starting point | Included applications |
 | --- | --- |
-| `./mediabox.sh setup` | Resume first sign-in, review folders and add supported connections with approval |
-| `./mediabox.sh drives` | List mounted media disks, free space and write access |
-| `./mediabox.sh vpn-check` | With permission, compare public IPv4 addresses and inspect tunnel, firewall, DNS and IPv6 routes. [Limits and privacy](ovpn/README.md) |
-| `./mediabox.sh gpu-test` | Run a short synthetic encode in Plex or Jellyfin. [GPU guide](HARDWARE.md) |
-| `./mediabox.sh backups` | Preview space requirements and eligible automatic backups. Change retention in Settings |
-| `./mediabox.sh benchmark --samples 3` | Measure per-app CPU, memory and local TCP connection time |
+| Essential | One player. Jellyfin is selected initially. Plex and Emby are available. |
+| Standard | Player, Sonarr, Radarr, Prowlarr and one download client |
+| Family | Standard plus Seerr for requests |
+| Custom | Your own selection with dependencies included in review |
 
-Mediabox takes a brief sample when apps are installed, changed or updated. Run the benchmark again after library scans settle. It keeps only the latest measurement in the private `.benchmark.json` and compares memory for matching apps and measurement type. Choose 1–10 samples. TCP time measures connection setup. Use playback on your intended devices to evaluate streaming quality. No monitoring service runs in the background.
+SABnzbd and NZBGet require a Usenet provider. The VPN clients require PIA credentials, a verified profile and host TUN support. Loading the provider region list contacts PIA. [Compare the software](ECOSYSTEM.md) and [review application connections](INTEGRATIONS.md). Hardware transcoding requires compatible host drivers, container support and the appropriate player settings. Start with software playback if unsure.
 
-## How it works
+## Keep your existing folders
 
-The Bash entry point launches Python 3 with its standard library. No pip packages, yq binary, new daemon, dashboard or management database are required. The private .env contains JSON-quoted settings and the service selection. The launcher reads it as data, supplies values to Compose, and selects the root base file followed by the required fragments. Use the launcher for lifecycle operations. Bare docker compose commands lack that file list.
+Use the downloaded installer with one `--storage` per existing media directory. The same command can add approved locations to an existing manager. For example, if media lives in `/media/content` and a mergerfs pool at `/media/movies` uses two disks, run
 
-The generated .mounts.json records storage identity. The .images.json override records the deployed image digests. Keep all three files together. On a host with removable drives, configure the operating system to mount them before Docker starts. Installer checks cannot intercept Docker's independent restart policies at boot.
+```bash
+bash mediabox-install.sh --storage /media/content --storage /media/movies \
+  --storage /media/easystore --storage /media/8tb
+```
 
-| Guide | Covers |
+Mount disks on Ubuntu first. Approve the member disks for a pool under **Storage → Advanced storage**. Keep exact capitalization such as `TVShows` and `MP3`. The media and manager directories must be separate. The worker checks host mounts, selected folders and device identities before starting the media stack. If a drive is missing, restore it before starting apps. See [storage layouts](STORAGE.md) for additional read-only libraries, existing download queues and optional hardlinks.
+
+**Import an original Mediabox project** by adding `--legacy /home/media/mediabox` to your storage command. Replace that example with the actual old directory. Stop the old project and make an independent backup before importing. In the wizard, select **Import an existing Mediabox server**. Review detected services, storage, credentials and any replacement of old request apps. The worker reads the old project through a read-only bind, copies supported app data into a new project and leaves the media in place. Do not run both projects against the same writable library. Legacy MinIO objects need a separate export. A previous rebuild checkout uses a different backup format from the original importer. See [recovery notes](RECOVERY.md) before migration.
+
+## Everyday use
+
+| Page | What you can do |
 | --- | --- |
-| [Application choices](ECOSYSTEM.md) | Optional apps, retired images and administration |
-| [Connections](INTEGRATIONS.md) | Credentials, root folders and dashboard setup |
-| [Recovery](RECOVERY.md) | Read-only legacy check, copy, backup and restore |
-| [VPN](ovpn/README.md) | Profile selection and tunnel checks |
-| [Hardware](HARDWARE.md) | Encoder setup and checks for Intel, AMD and NVIDIA |
-| [Testing](TESTING.md) | Automated coverage, remaining hardware and account tests |
+| Home | Open apps, finish first setup and inspect current work |
+| Applications | Search the catalog, add or remove apps, update selected images, inspect logs, start or stop a service |
+| Storage | Browse approved locations, add libraries, review free space and check disks |
+| Maintenance | Check health, test encoding or VPN routing, review and apply supported connections, measure usage, create or restore backups |
+| Settings | Choose refresh behavior, playback and retention preferences, change passwords and select household launchers |
+
+The HTTPS menu and its private worker stay available. The default on-demand view refreshes when opened, on request and during jobs. Live refresh is optional. To turn off just the web page, run the first command below. Run the second when you want it back. An intentionally stopped web container cannot wake from a browser visit. Keep the worker available for storage checks at boot.
+
+```bash
+sudo docker compose -p mediabox-management -f "$HOME/mediabox-web/compose.yaml" stop web
+sudo docker compose -p mediabox-management -f "$HOME/mediabox-web/compose.yaml" start web
+```
+
+Administrator and household access are separate. Household members see only the launchers you share. Each app still controls its own login and LAN access. Sharing settings do not restrict direct connections to app ports. The manager uses HTTPS. Some applications use HTTP on the LAN. Use trusted services on the same IP because HTTPS cookies are shared across ports.
+
+## Maintenance and recovery
+
+- Rerun the installer to upgrade the management images or refresh hardware and drive visibility. Reuse `--dir`, `--ip` and `--port` if customized. Wait for active jobs to finish first. Use `--revision` with a full reviewed commit ID for repeatable source selection. The installer preserves the administrator account, stored folder approvals and app data.
+- The manager uses the separate Compose projects `mediabox-management` and `mediabox-media`. The web container holds TLS and login state. Only the private worker of the two management services has Docker access. Treat administrator access as control of the server. Some optional catalog apps also request Docker access. Read their warnings.
+- An independent addition can start without interrupting playback. Other stack changes may briefly pause apps for an automatic verified backup. Updating pulls only selected images and retains saved digests for the others. Removing an app leaves its data. Automatic backup retention starts at three. Manual backups are retained separately.
+- **Back up media and the management directory independently.** The application snapshots in `appdata/backups` include private settings, image locks, mount records and application directories. They exclude the media and management login. Keep backups private. Restore in Maintenance from the same host with the original disks attached. Check playback and connections afterward.
+- If you lose access, run the installer with `--repair-code` from the original account and directory. This resets both web logins, including household access, and issues a new pairing code. It leaves player accounts and app data alone.
+- Store the TLS fingerprint and login code privately. Renew the local certificate by rerunning the installer before expiration. Read the new fingerprint before accepting a changed certificate.
+
+[Verification](TESTING.md) · [Hardware](HARDWARE.md) · [Earlier terminal workflow](CLI.md). The older scripts remain available for regression testing and existing checkouts. They are outside the browser setup path.
 
 ## Attribution
 

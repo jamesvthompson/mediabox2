@@ -45,8 +45,11 @@ runpy.run_path('lib/mediabox.py',run_name='__main__')
     return p.stdout
 
 
+PROJECT = 'mediabox'
+
+
 def running():
-    out = docker('ps','-a','--filter','label=com.docker.compose.project=mediabox',
+    out = docker('ps','-a','--filter','label=com.docker.compose.project='+PROJECT,
                  '--format','{{.Label "com.docker.compose.service"}} {{.ID}}')
     return dict(row.split() for row in out.splitlines())
 
@@ -145,13 +148,66 @@ def main(app):
     print('PASS',app,'install, guidance, benchmark, readiness, restart, backup and restore')
 
 
+def manager_test(app):
+    """Exercise the real Docker management boundary, one completely new host per selection."""
+    global PROJECT
+    import secrets
+    from web_guest import Manager, ROOT as management
+    apps = settings.catalog()
+    assert app in apps and not running()
+    subprocess.run(['bash','install.sh'],check=True,stdout=subprocess.DEVNULL,timeout=420)
+    api = Manager()
+    api.request('pair',dict(code=(management/'web/pairing').read_text().strip(),
+                            password=secrets.token_urlsafe(24)))
+    state = api.state()
+    cfg = state['config']
+    cfg['services'] = [app]
+    fields = next(a['requires'] for a in state['apps'] if a['id']==app)
+    if app in ('delugevpn','qbittorrentvpn'):
+        assert {'PIAUNAME','PIAPASS','MB_REGION'}<=set(fields)
+        api.request('plan',dict(config=cfg),expected=(400,))
+        assert not api.state()['installed']
+        from vpn_smoke import vpn
+        return vpn(app,apps,ROOT,docker,running)
+    PROJECT = state['project']
+    assert PROJECT=='mediabox-media' and not running()
+    credentials = {k:secrets.token_hex(18) for k in fields}
+    plan = api.request('plan',dict(config=cfg,secrets=credentials))
+    assert plan['services']==settings.resolve([app],apps) and not api.state()['installed']
+    print('Reviewed plan for',app)
+    api.job('apply',dict(id=plan['id']))
+    data = management/'appdata'
+    env = settings.read_env(data/'.env')
+    assert env['MEDIABOX_SERVICES'].split()==settings.resolve([app],apps)
+    assert env['BACKUP_KEEP']=='3'
+    engine.ROOT = settings.ROOT = data
+    model = engine.Stack(env,apps,data/'.images.json').model()
+    ready(app,model)
+    state = api.state()
+    assert not state['issues'] and next(a['tip'] for a in state['apps'] if a['id']==app)
+    assert not any(v in json.dumps(state) for v in credentials.values())
+    for op in ('doctor','benchmark','restart','backup'):
+        print('Checking',op)
+        api.job('action',dict(action=op))
+        if op in ('backup','restart'):
+            ready(app,model)
+    snapshot, = api.state()['backups']
+    api.job('action',dict(action='restore',snapshot=snapshot['id']))
+    assert settings.read_env(data/'.env')==env and not api.state()['issues']
+    ready(app,model)
+    print('PASS',app,'HTTPS install, readiness, diagnostics, restart, backup and restore')
+
+
 if __name__ == '__main__':
     if (os.getenv('GITHUB_ACTIONS') != 'true' or os.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
             or os.getenv('DOCKER_HOST') or docker('context','show') != 'default'):
         raise SystemExit('Disposable hosted runner with local Docker required.')
     os.umask(0o077)
     try:
-        main(sys.argv[1])
+        if os.getenv('MB_WEB_CATALOG')=='1':
+            manager_test(sys.argv[1])
+        else:
+            main(sys.argv[1])
     finally:
         for name, cid in running().items():
             state = json.loads(docker('inspect',cid))[0]

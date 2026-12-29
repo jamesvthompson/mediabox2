@@ -106,6 +106,14 @@ def provision(page, admin, player):
     assert not pairing.exists()
     selected = page.locator('input[name=app]:checked')
     assert selected.count() == 1 and selected.first.get_attribute('value') == 'jellyfin'
+    page.locator('[name=preset][value=family]').check()
+    page.locator('#player').select_option('plex')
+    page.locator('#client').select_option('nzbget')
+    assert set(selected.evaluate_all('inputs => inputs.map(x => x.value)')) == {
+        'plex', 'prowlarr', 'nzbget', 'radarr', 'sonarr', 'seerr'}
+    page.locator('[name=preset][value=essential]').check()
+    page.locator('#player').select_option('jellyfin')
+    assert selected.count() == 1
     check_width(page)
     page.locator('#choose-storage').click()
     assert page.locator('#storage input[name=MOVIEDIR]').input_value().startswith(str(ROOT/'appdata/content')+'/')

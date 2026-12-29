@@ -250,6 +250,7 @@ def review(body):
             warnings.append(s+' has additional privileges or legacy software. Review its access before installing.')
         if (ROOT/s).is_dir():
             warnings.append(s+' will reuse retained data.')
+    incremental = engine.independent_additions(old,candidate,APPS,model,refresh)
     same = bool(old and env==old.env and not refresh)
     if not same:
         token = secrets.token_urlsafe(24)
@@ -260,6 +261,7 @@ def review(body):
                 paths={k:env[k] for k in PATHS if k in volumes.used(env,ids)},ports=ports,
                 unchanged=same,warnings=warnings,summary='No changes needed.' if same else
                 'Save settings without restarting applications.' if metadata else
+                'Start the new apps without stopping your existing services.' if incremental else
                 'Verify a local backup and restart the media stack if needed.' if old else
                 'Install the selected applications and verify that they start.')
 

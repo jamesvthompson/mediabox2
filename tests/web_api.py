@@ -18,6 +18,8 @@ for component in ('worker','web'):
     assert any(m['Source']=='/var/run/docker.sock' for m in container['Mounts']) == (component=='worker')
     assert not container['Config']['User'].startswith('0:')
 print('51 entries, pairing, socket isolation and non-root services verified')
+subprocess.run(['docker','stats','--no-stream','--format','{{.Name}} {{.MemUsage}} {{.CPUPerc}}',
+                'mediabox-management-web-1','mediabox-management-worker-1'], check=True)
 cfg = state['config']
 cfg['services'] = ['jellyfin']
 cfg['enabledPaths'] = ['MOVIEDIR']
@@ -38,8 +40,14 @@ print('No arbitrary directories, no replay, no unused media folders')
 api.job('action',dict(action='doctor'))
 api.job('action',dict(action='backup'))
 snapshot = api.state()['backups'][0]['id']
+def player_started():
+    return subprocess.check_output(['docker','inspect','--format','{{.State.StartedAt}}',
+                                    'mediabox-media-jellyfin-1'])
+started = player_started()
 cfg['services'].append('prowlarr')
 apply(plan())
+assert player_started()==started
+print('Adding an independent application kept Jellyfin running')
 rows = {a['id']:a for a in api.state()['apps']}
 assert all(rows[k]['status']=='running' for k in cfg['services'])
 apply(plan(['prowlarr']))

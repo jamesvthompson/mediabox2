@@ -59,3 +59,4 @@ jobs:
         env:
           APP: ${{ matrix.app }}
           COMPOSE_PROGRESS: quiet
+          MB_WEB_CATALOG: '1'

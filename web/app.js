@@ -395,9 +395,9 @@ function readPools(form,c) {
 }
 function storageInputs(c) {
   const paths=Object.entries(folders).map(([key,title])=>{
-    const enabled=c.enabledPaths.includes(key);
+    const enabled=key==='DLDIR'||c.enabledPaths.includes(key);
     return `<div class="path" data-path="${key}">
-      ${check('enabled',title,enabled,key)}
+      ${key==='DLDIR'?'<span class="check">Downloads</span>':check('enabled',title,enabled,key)}
       <div class="path-input"><input name="${key}" aria-label="${title} path" spellcheck="false" pattern="/.*" title="Enter an absolute server path" required value="${esc(c.paths[key])}" ${enabled?'':'disabled'}>
         ${tool('browse','Browse '+title,'folder',key)}</div>
       ${key==='DLDIR'?'':details('Additional folders',`<label class="field">One path per line<textarea name="extra-${key}" spellcheck="false" ${enabled?'':'disabled'}>${esc((c.extra[key]||[]).join('\n'))}</textarea></label>`)}
@@ -431,6 +431,7 @@ function readStorage(form,c) {
   const data=new FormData(form);
   const split=s=>(s||'').split('\n').map(line=>line.trim()).filter(Boolean);
   c.enabledPaths=data.getAll('enabled');
+  if (state.config.enabledPaths.includes('DLDIR')) c.enabledPaths.push('DLDIR');
   c.optimized=data.has('optimized');
   for (const key in folders) {
     if (data.has(key)) c.paths[key]=data.get(key).trim();
@@ -442,7 +443,13 @@ function readStorage(form,c) {
 }
 async function browse(path) {
   modal('Choose a folder','<p>Finding folders…</p>');
-  const result=await api('browse?path='+encodeURIComponent(path));
+  let result;
+  try {result=await api('browse?path='+encodeURIComponent(path));}
+  catch(e) {
+    if (picker) modal('Choose a folder',`<p>You can enter the full server path in the storage form.</p>
+      <div class="actions">${btn('close','Enter path manually')}</div>`);
+    throw e;
+  }
   if (!dialog.open || !picker) return;
   modal('Choose a folder',`<p>${esc(result.path||'Available locations')}</p>
     <div class="folders">${result.path?btn('navigate','Up one level','left','',result.parent||''):''}
@@ -450,8 +457,9 @@ async function browse(path) {
     <div class="actions">${btn('close','Enter path manually')}${result.path?btn('pick','Use this folder','check','primary',result.path):''}</div>`);
 }
 const presets={
-  essential:['Jellyfin','Stream movies, shows and music.',['jellyfin']],
-  library:['Managed library','Add movie and TV management.',['jellyfin','radarr','sonarr','prowlarr']],
+  essential:['Essential','One player for your existing library.',[]],
+  standard:['Standard','Add Sonarr, Radarr, Prowlarr and a download client.',['sonarr','radarr','prowlarr']],
+  family:['Family','Everything in Standard plus Seerr for household requests.',['sonarr','radarr','prowlarr','seerr']],
   custom:['Custom','Build your own selection.',[]]
 };
 function setup() {
@@ -464,6 +472,8 @@ function setup() {
     draft=edit();
     draft.step=1;
     draft.preset='essential';
+    draft.player='jellyfin';
+    draft.client='sabnzbd';
     draft.config.services=['jellyfin'];
   }
   const first=draft.step===1;
@@ -483,6 +493,10 @@ function setup() {
   const body=recovery+`<div class="steps"><span class="${first?'current':'complete'}">1 &nbsp; Applications</span><span class="${first?'':'current'}">2 &nbsp; Storage</span><span>3 &nbsp; Review</span></div>`+
     (first?`${section('Choose a starting point','You can add or remove applications at any time.')}
       <div class="presets">${presetsHtml}</div>
+      <div class="actions" id="preset-options" ${draft.preset==='custom'?'hidden':''}>
+        <label class="field">Player<select id="player">${options({jellyfin:'Jellyfin',plex:'Plex',emby:'Emby'},draft.player)}</select></label>
+        <label class="field" id="client-choice" ${draft.preset==='essential'?'hidden':''}>Download client<select id="client">${options({sabnzbd:'SABnzbd',nzbget:'NZBGet',qbittorrentvpn:'qBittorrent · PIA VPN',delugevpn:'Deluge · PIA VPN'},draft.client)}</select></label>
+      </div>
       <div class="actions"><span id="selection-count"></span><button class="primary" type="button" id="choose-storage" data-do="next">Choose storage ${icon('right')}</button></div>
       <div class="panel">${importPanel}</div>
       ${section('Customize your selection')}${catalogCards(true)}`:
@@ -532,11 +546,20 @@ async function requestPlan(secrets) {
     ids?.length?`<div class="diff"><b>${title}</b><span>${esc(ids.map(nameOf).join(', '))}</span></div>`:'').join('');
   const paths=Object.entries(plan.paths||{}).map(([key,path])=>
     `<div class="diff"><b>${esc(folders[key]||key)}</b><code>${esc(path)}</code></div>`).join('');
-  modal('Review changes',`<p>${esc(plan.summary)}</p>${diff}
+  const before=state.config, after=proposed.config;
+  const settings=[
+    ['Shared apps',before.shared,after.shared,ids=>ids.map(nameOf).join(', ')||'None'],
+    ['Backups',before.keep,after.keep,n=>n||'Keep all'],
+    ['Encoder',before.gpu,after.gpu,String],
+    ['Plex release',before.channel,after.channel,String],
+    ['Shared parent',before.optimized,after.optimized,v=>v?'Enabled':'Disabled'],
+    ['Libraries',before.enabledPaths,after.enabledPaths,ids=>ids.map(k=>folders[k]).join(', ')||'None']
+  ].filter(([,old,value])=>JSON.stringify(old)!==JSON.stringify(value))
+   .map(([title,old,value,format])=>`<div class="diff"><b>${title}</b><span>${esc(format(old))} → ${esc(format(value))}</span></div>`).join('');
+  modal('Review changes',`<p>${esc(plan.summary)}</p>${diff}${settings}
     ${plan.warnings?.map(warn).join('')||''}
     ${plan.services?.length?details('Applications after changes',listText(plan.services.map(nameOf))):''}
     ${paths?details('Storage paths',paths):''}${plan.ports?.length?details('Network ports',listText(plan.ports)):''}
-    ${!plan.unchanged&&state.installed?'<p>Applications may pause during backup and deployment.</p>':''}
     <div class="actions">${btn('close',plan.unchanged?'Close':'Go back')}
       ${plan.unchanged?'':`<button class="primary" id="apply" type="button" data-do="apply">${state.installed?'Apply changes':proposed.legacy?'Import server':'Install applications'}${icon('check')}</button>`}</div>`);
 }
@@ -808,14 +831,21 @@ document.addEventListener('change',event=>{
   if (el.name==='enabled') {
     for (const input of $$('.path-input input,.path-input button,textarea',el.closest('.path'))) input.disabled=!el.checked;
   }
-  if (el.name==='preset') {
-    draft.preset=el.value;
-    draft.config.services=presets[el.value][2].filter(id=>idOf(id));
+  if (el.name==='preset' || ['player','client'].includes(el.id)) {
+    draft.preset=$('[name=preset]:checked').value;
+    draft.player=$('#player').value;
+    draft.client=$('#client').value;
+    const managed=['standard','family'].includes(draft.preset);
+    $('#client-choice').hidden=!managed;
+    $('#preset-options').hidden=draft.preset==='custom';
+    draft.config.services=draft.preset==='custom'?[]:
+      [draft.player,...presets[draft.preset][2],...(managed?[draft.client]:[])];
     for (const input of $$('[name=app]')) input.checked=draft.config.services.includes(input.value);
     countSelected();
   }
   if (el.name==='app') {
     draft.preset='custom';
+    $('#preset-options').hidden=true;
     $('[name=preset][value=custom]').checked=true;
     draft.config.services=$$('[name=app]:checked').map(input=>input.value);
     countSelected();

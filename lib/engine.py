@@ -250,6 +250,19 @@ def verify_mounts(stack):
     require(mount_ids(stack.env,saved)==saved, 'Paths changed. Review settings before starting.')
 
 
+def independent_additions(old, candidate, apps, model, refresh=()):
+    """Only skip the pause when old app configuration and dependencies are unchanged."""
+    if (not old or 'MB_STORAGE' not in candidate.env or refresh
+            or not set(old.ids) < set(candidate.ids)
+            or set(candidate.ids) & {'homer','dashy'}):
+        return []
+    added = [s for s in candidate.ids if s not in old.ids]
+    if any(apps[s].get('depends','') not in ('','(none)') for s in added):
+        return []
+    before = Stack(old.env,apps).model()
+    return added if all(model[s]==before[s] for s in old.ids) else []
+
+
 def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh=()):
     candidate = Stack(env,apps)
     model = candidate.model()
@@ -258,7 +271,8 @@ def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh
     recorded = json.loads((ROOT/'.mounts.json').read_text()) if old else None
     mounts = mount_ids(env,recorded)
     require(planned is None or mounts==planned, 'Storage changed since the preview. Check the drives and retry.')
-    if old:
+    independent = independent_additions(old,candidate,apps,model,refresh) if not update else []
+    if old and not independent:
         recovery.check_space(ROOT,old.ids)
     if not origin:
         check_hardware(env,candidate.ids,setup=True)
@@ -281,11 +295,17 @@ def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh
         require(mounts == mount_ids(env), 'Storage changed while pulling images. Check the drives and retry.')
         prepare_paths(model,env)
         require(mounts == mount_ids(env), 'Mount changed during preparation.')
-        backup = snapshot(old,restart=False,automatic=True) if old else None
+        if independent:
+            previous = {key:(ROOT/key).read_text() for key in recovery.CONTROLS}
+            verify_mounts(old)
+        backup = snapshot(old,restart=False,automatic=True) if old and not independent else None
         try:
             require(mounts == mount_ids(env,mounts), 'Storage changed before starting services.')
-            dashboards(ROOT,stack.ids,env)
-            stack.up()
+            if independent:
+                stack.call('up','-d','--wait','--wait-timeout','180','--no-deps',*independent)
+            else:
+                dashboards(ROOT,stack.ids,env)
+                stack.up()
             removed = sorted(set(old.ids)-set(stack.ids)) if old else []
             if removed:
                 old.call('rm','-s','-f',*removed)
@@ -295,7 +315,12 @@ def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh
         except BaseException:
             print('Deployment failed. Attempting recovery.',file=sys.stderr)
             try:
-                stack.call('down')
+                if independent:
+                    for key,content in previous.items():
+                        atomic(ROOT/key,content)
+                    stack.call('rm','-s','-f',*independent)
+                else:
+                    stack.call('down')
                 if backup:
                     recovery.restore(ROOT,backup)
                     dashboards(ROOT,old.ids,old.env)
@@ -307,6 +332,6 @@ def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh
             raise
     if backup:
         recovery.maintain(ROOT,backup)
-    print('Running:',', '.join(stack.ids))
+    print('Started:',', '.join(independent or stack.ids))
     print('Use connect to review application setup. A running container may still need first sign-in.')
 
