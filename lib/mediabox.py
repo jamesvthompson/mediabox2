@@ -147,15 +147,23 @@ def configure(env,ids,apps,args,review=False):
         env['SPEEDTEST_KEY']='base64:'+base64.b64encode(secrets.token_bytes(32)).decode()
     for k in ('PIAUNAME','PIAPASS','MINIO_PASS','DUPLICATI_PASS','SQLITE_PASS','DUPLICATI_KEY'):
         if k not in keys:
-            env.pop(k,None)
+            if k != 'DUPLICATI_KEY':
+                env.pop(k,None)
             continue
         if k=='DUPLICATI_KEY' and not env.get(k):
-            env[k]=secrets.token_hex(32)
+            if (ROOT/'duplicati').is_dir() or args.action=='import':
+                require(sys.stdin.isatty(), 'Enter the original Duplicati settings key interactively.')
+                env[k]=getpass.getpass('Existing Duplicati settings encryption key: ')
+                require(env[k],'Original key required.')
+            else:
+                env[k]=secrets.token_hex(32)
         if not env.get(k) or (args.action=='settings' and not args.yes and k!='DUPLICATI_KEY'):
             require(sys.stdin.isatty(), f'Run in a terminal to enter {k}.')
             answer=getpass.getpass(k+(' [Enter keeps existing]' if env.get(k) else '')+': ')
             env[k]=answer or env.get(k,'')
             require(env[k].isprintable() and env[k], 'Missing or unsupported credential')
+    if 'MINIO_PASS' in keys:
+        require(len(env['MINIO_PASS']) >= 8,'MinIO requires at least 8 characters.')
     validate(env,apps)
 
 

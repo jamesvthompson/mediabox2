@@ -1,0 +1,29 @@
+# Backups, migration and rollback
+
+Use a local Docker host and the same Linux account that owns the installation. Start from the rebuild checkout. The original installation stays where it is.
+
+## Move from a legacy installation
+
+1. **Inspect first.** Run `./legacy-migration-prep.sh --check-only /path/to/old`. This standalone script needs Bash, Python 3 and Docker access. Without a directory it checks `~/mediabox`. Every invocation is read-only. Prior archive and force flags are rejected. It reads local settings and service headings as text, then checks running Docker project labels. No legacy code or Compose configuration is executed.
+2. **Confirm the source.** Check the printed project and services, disk mounts, real library paths, VPN credentials, and expected app directories. The importer supports standard Mediabox layouts with a single conventional Compose file, a regular `.env` and per-service directories such as `plex/` and `sonarr/`. Custom volume mappings, remote Docker hosts and external databases need separate verification and backups. Move no files yet.
+3. **Protect the original.** Make independent, restorable backups of important data. Stop the old project with its trusted project-specific tools and repeat the check. Ensure no other container or process is writing the same databases. If the original project is still registered in Docker, choose a different name for the new one or use the original project's normal shutdown procedure to release the name. Preserve its data volumes.
+4. **Import into a fresh, separate checkout.** Run `./mediabox.sh import /path/to/old`. Review services and paths before confirming. Keep host media paths pointing at the real libraries. If the legacy media lives under its own `content/`, leave that folder and its parent in place. Choose Seerr to copy a single existing Overseerr or Jellyseerr configuration. If both exist, reconcile them separately first.
+5. **Check the copy.** Compare libraries, watch history, users and request history. Check an import, playback and a restart before retiring anything. Review Plex's existing authorization exceptions, rotate credentials previously exposed through Homer, and verify VPN behavior before downloads. The importer removes old Homer credential pages from the new copy only.
+
+The importer refuses to overwrite existing application directories. If a later deployment step fails, preserve the failed checkout, resolve the reported problem and retry in a new, empty checkout. For rollback, stop the new project completely before restarting the unchanged old project. Never run two stacks against the same writable data. Writes to a shared media library after cutover require separate recovery.
+
+## Create and restore a snapshot
+
+Run `./mediabox.sh backup`. Expect downtime while the stack is quiesced and files are copied. The command prints the verified snapshot directory under `backups/`. Keep a private copy on another device with permissions and ownership intact.
+
+A snapshot contains the selected applications' local data directories, settings, mount records, image digest lock and a versioned checksum inventory. The copy is checked before publication. It excludes the repository, unselected applications, external volumes, and separate download and media folders. Anything stored directly in an application directory counts as application data, which can include large caches or local backups. Budget for a complete extra copy and additional staging space on restore.
+
+Run `./mediabox.sh restore /path/to/snapshot` using the directory that contains `manifest.json`. Use only trusted backups. Checksums detect accidental corruption but cannot establish the origin of a backup. Snapshots include private settings and are unencrypted. Keep them outside web roots and shared folders.
+
+Restore targets the same project and host. Keep the matching source revision separately. The image lock identifies versions but does not store image layers. Retain working images locally where possible. Restore verifies a staged copy before replacing application data. Replaced files remain under a private `.recovery-*` directory. Review that directory and any logs before removing old copies. If interrupted by a power loss during replacement, leave the project stopped, preserve both sets of files and restore the complete verified snapshot before restarting.
+
+## If a check fails
+
+- **Ownership.** Compare `id` with the reported UID and GID and inspect the named path with `stat`. The unprivileged copier refuses files owned by another user or group, including container-created root-owned files. Check the application's supported user settings. For mixed ownership, use an administrator-managed, ownership-preserving backup, and arrange a separate offline copy using the application's documented migration or export process. Confirm that the copy can run under the intended UID and GID before importing it. Avoid recursive ownership changes on the source. Never run the installer as root.
+- **Storage.** Reconnect missing drives, verify free space and check any nested mounts, special files or external links. The standard migration expects isolated app directories. Keep independent backups for custom mounted data.
+- **Verification.** If a database changed during copying, stop its writers and retry. Keep the original data and use another verified snapshot if recovery validation fails. Do not edit the checksum inventory.

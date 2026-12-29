@@ -94,6 +94,24 @@ def lifecycle(root):
 
     assert not containers(), "A previous Mediabox project exists on this runner"
     try:
+        if os.environ.get("MEDIA_TIER")=="standard":
+            cli("install","--preset","standard","--server","jellyfin","--client","sabnzbd","--yes")
+            env = settings.read_env(root / ".env")
+            host = env["IP_ADDRESS"]
+            expected = {"jellyfin","sabnzbd","sonarr","radarr","prowlarr"}
+            assert set(containers())==expected
+            wait_for(host,8096,"/System/Info/Public",b"Version")
+            for port in (8989,7878,9696):
+                wait_for(host,port,"/ping", b"OK")
+            shared=Path(env["DLDIR"])/"completed"/"sample.txt"
+            shared.write_text("import fixture")
+            for name in ["sabnzbd","sonarr","radarr"]:
+                cid=containers()[name]
+                assert subprocess.check_output(["docker","exec",cid,"cat","/data/completed/sample.txt"])==shared.read_bytes()
+            cli("doctor")
+            cli("backup","--yes")
+            print("Five-service stack and completed download mapping passed",flush=True)
+            return
         cli("install", "--preset", "essential", "--server", "jellyfin", "--yes")
         env = settings.read_env(root / ".env")
         host = env["IP_ADDRESS"]
@@ -111,6 +129,13 @@ def lifecycle(root):
         cli("status")
         cli("remove", "homer", "--yes")
         assert set(containers()) == {"jellyfin"}
+        wait_for(host, 8096, "/System/Info/Public", b"Version")
+        cli("backup","--yes")
+        checkpoint=max((root/"backups").glob("*/manifest.json"),key=lambda f:f.stat().st_mtime_ns).parent
+        cli("update","--yes")
+        cli("stop")
+        cli("start")
+        cli("restore",str(checkpoint),"--yes")
         wait_for(host, 8096, "/System/Info/Public", b"Version")
         cli("reset", "--yes")
         assert not containers()
@@ -138,5 +163,6 @@ if __name__ == "__main__":
             shutil.copytree(SOURCE / folder, root / folder)
         for file in ["compose.base.yml", *[f.name for f in SOURCE.glob("*.sh")]]:
             shutil.copy2(SOURCE / file, root / file)
-        matrix(root)
+        if os.environ.get("MEDIA_TIER")!="standard":
+            matrix(root)
         lifecycle(root)

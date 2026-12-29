@@ -22,3 +22,21 @@ jobs:
         run: |
           docker compose version
           python3 tests/compose_smoke.py
+  registry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 tests/images.py
+  standard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 tests/compose_smoke.py
+        env:
+          MEDIA_TIER: standard
