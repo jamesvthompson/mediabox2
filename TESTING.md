@@ -19,6 +19,7 @@ The tests use temporary fixtures and injected failures for service resolution, c
 - **Ubuntu** validates the catalog and preset matrix with native Compose. It installs Jellyfin in a temporary checkout, verifies the published information endpoint, serves a synthetic silent test clip via the local API and checks the media mount. It applies and removes Homer, performs a backup, update, start, stop and restore, and checks that reset preserves the sample file.
 - **Standard** starts Jellyfin, Sonarr, Radarr, Prowlarr and SABnzbd. It verifies the same completed file from three containers, exercises the API integrations twice, then checks a local backup.
 - **Family** starts Plex and Seerr with the same four automation services, checks first-run availability and takes a backup. It does not use a Plex account.
+- **Migration** checks a separate synthetic installation with local media paths, copies a settings marker into a fresh Jellyfin installation and checks both the original and new paths.
 - **Registry** resolves the default manifest for each module. Alternative Plex tags, platform-specific images and all optional apps still require individual runtime testing. An unavailable image or registry timeout fails this job.
 
 The startup statistics in the logs are snapshots on fresh hosts. They do not measure idle consumption, simultaneous playback or transcoding. No job connects to a personal server. Use a disposable checkout with no personal keys. The lifecycle scripts intentionally refuse to run outside hosted CI.

@@ -99,6 +99,25 @@ def lifecycle(root):
 
     assert not containers(), "A previous Mediabox project exists on this runner"
     try:
+        if os.environ.get("MEDIA_TIER")=="migration":
+            source=root.parent/"older"
+            source.mkdir()
+            for p in ["tv","movies","downloads","music","misc","jellyfin"]:
+                (source/p).mkdir()
+            (source/".env").write_text("DLDIR=downloads\nTVDIR=tv\nMOVIEDIR=movies\nMUSICDIR=music\nMISCDIR=misc\n")
+            (source/".mediabox_state").write_text('INSTALLED_SERVICES="jellyfin"\n')
+            (source/"docker-compose.yml").write_text("services:\n  jellyfin:\n    image: jellyfin/jellyfin\n")
+            (source/"jellyfin"/"sentinel").write_text("legacy settings")
+            (source/"movies"/"fixture.txt").write_text("media")
+            cli("import",str(source),"--yes")
+            host=settings.read_env(root/".env")["IP_ADDRESS"]
+            wait_for(host,8096,"/System/Info/Public",b"Version")
+            assert (root/"jellyfin"/"sentinel").read_text()=="legacy settings"
+            assert (source/"jellyfin"/"sentinel").read_text()=="legacy settings"
+            assert (source/"movies"/"fixture.txt").read_text()=="media"
+            assert settings.read_env(root/".env")["MOVIEDIR"]==str(source/"movies")
+            print("Legacy fixture import and preserved media passed",flush=True)
+            return
         if os.environ.get("MEDIA_TIER")=="family":
             cli("install","--preset","family","--server","plex","--client","sabnzbd","--yes")
             host = settings.read_env(root / ".env")["IP_ADDRESS"]
