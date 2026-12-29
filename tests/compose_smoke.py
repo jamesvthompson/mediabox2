@@ -164,12 +164,9 @@ def lifecycle(root):
             assert len(containers())==6
             wait_for(host,32400,"/identity",b"MediaContainer")
             tool = ["docker","exec","--user","plex",containers()["plex"],
-                    "/usr/lib/plexmediaserver/Plex Transcoder","-hide_banner"]
-            for detail in ("-encoders","-muxers"):
-                listing = subprocess.check_output(tool+[detail],text=True)
-                for row in listing.splitlines():
-                    if row.startswith(" V") or any(fmt in row for fmt in ("mpegts","rawvideo","h264","null","matroska")):
-                        print("Plex capabilities:",row,flush=True)
+                    "/usr/lib/plexmediaserver/Plex Transcoder","-hide_banner","-encoders"]
+            codecs = subprocess.check_output(tool,text=True)
+            assert all(codec in codecs for codec in ("mjpeg","h264_vaapi","h264_nvenc"))
             cli("gpu-test","--gpu","none")
             wait_for(host,5055,"/api/v1/settings/public",b"{")
             for port in (8989,7878,9696):
@@ -204,7 +201,7 @@ def lifecycle(root):
             cli("backup","--yes")
             print("Five-service stack and completed download mapping passed",flush=True)
             return
-        cli("install", "--preset", "essential", "--server", "jellyfin", "--yes")
+        cli("install", "--preset", "essential", "--server", "jellyfin", "--keep-backups","1","--yes")
         env = settings.read_env(root / ".env")
         host = env["IP_ADDRESS"]
         assert set(containers()) == {"jellyfin"}
@@ -232,6 +229,10 @@ def lifecycle(root):
         cli("backup","--yes")
         checkpoint=max((root/"backups").glob("*/manifest.json"),key=lambda f:f.stat().st_mtime_ns).parent
         cli("update","--yes")
+        cli("backups")
+        assert checkpoint.is_dir() and not checkpoint.name.startswith('auto-')
+        assert len(list((root/'backups').glob('auto-*/manifest.json')))==1
+        print("Automatic rotation retained the manual checkpoint",flush=True)
         cli("stop")
         cli("start")
         cli("restore",str(checkpoint),"--yes")

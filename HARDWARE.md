@@ -21,7 +21,7 @@ Software encoding is the default. Direct play usually needs no encoder. Enable a
 | `./mediabox.sh gpu-test --gpu amd` | Check only players configured for AMD. Use `intel` or `nvidia` to check the other vendors |
 | `./mediabox.sh settings --gpu none` | Return to software. Also deselect acceleration in player settings |
 
-The diagnostic runs a short, silent 320 × 192 synthetic encode inside each running server container. It sends raw frames through standard input and checks the encoded output in memory. No files in your library are opened. A pass confirms that the tested encoder ran. GPU decoding, 4K, HDR tone mapping, subtitle rendering, player preferences and concurrent load still require testing on the intended machine and playback clients.
+The diagnostic runs a short, silent 320 × 192 synthetic encode inside each running server container. The GPU test requests H.264 explicitly. The software control uses libx264 for Jellyfin and bundled MJPEG for Plex. It sends raw frames through standard input and checks the encoded output in memory. No files in your library are opened. A pass confirms that the tested encoder ran. GPU decoding, 4K, HDR tone mapping, subtitle rendering, player preferences and concurrent load still require testing on the intended machine and playback clients.
 
 ## Choosing a device
 

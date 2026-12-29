@@ -89,7 +89,11 @@ def _encode(cid, app, vendor, path=None):
     cmd += ['-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '320x192', '-i', 'pipe:0', '-an']
     if path:
         cmd += ['-vf', 'format=nv12,hwupload']
-    encoder = 'mpeg2video' if app=='plex' and vendor=='none' else ENCODERS[vendor]
+    # The stock Plex image has H.264 hardware encoders but ships no software
+    # H.264 encoder before account setup. Use its bundled MJPEG for CPU checks.
+    encoder = 'mjpeg' if app=='plex' and vendor=='none' else ENCODERS[vendor]
+    if encoder=='mjpeg':
+        cmd += ['-pix_fmt','yuvj420p']
     cmd += ['-c:v', encoder, '-f', 'mpegts', 'pipe:1']
     pixels = 320 * 192
     clip = b''.join(bytes([40 + 8*i])*pixels + b'\x80'*(pixels//2) for i in range(12))
@@ -98,7 +102,10 @@ def _encode(cid, app, vendor, path=None):
     except subprocess.TimeoutExpired:
         raise ValueError(f'{app} encoder timed out. Check the driver and player logs.') from None
     data = proc.stdout
-    if proc.returncode or len(data) < 188*4 or len(data) % 188 or any(b != 0x47 for b in data[::188]):
+    valid = len(data) >= 188*4 and len(data) % 188 == 0 and all(b == 0x47 for b in data[::188])
+    if encoder=='mjpeg':
+        valid = valid and b'\xff\xd8\xff' in data and b'\xff\xd9' in data
+    if proc.returncode or not valid:
         detail = proc.stderr.decode(errors='replace').strip().splitlines()[:2]
         raise ValueError(f'{app} {encoder} test failed. ' + ' '.join(detail)[:300] +
                          ' Check the driver, container device access and codec support. See HARDWARE.md.')

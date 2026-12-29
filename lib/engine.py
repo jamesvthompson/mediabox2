@@ -122,12 +122,12 @@ class Stack:
         atomic(output, json.dumps({'services':kept}, indent=2)+'\n')
 
 
-def check_hardware(env, ids, setup=False):
+def check_hardware(env, ids, setup=False, profile_root=ROOT):
     hardware.preflight(env, ids, lambda: json.loads(
         run(['docker','info','--format','{{json .Runtimes}}'], capture=True)))
     for name in set(ids) & {'qbittorrentvpn','delugevpn'}:
         require(Path('/dev/net/tun').exists(), 'VPN needs /dev/net/tun.')
-        folder = ROOT/name/('config/openvpn' if name=='delugevpn' else 'openvpn')
+        folder = profile_root/name/('config/openvpn' if name=='delugevpn' else 'openvpn')
         require(folder.resolve()==folder, 'VPN settings folder must not be linked.')
         options = ['--setup'] if setup and not any(folder.glob('*.ovpn')) else []
         run([sys.executable,str(ROOT/'ovpn/check.py'),str(folder),*options])
@@ -215,13 +215,14 @@ def verify_mounts(stack):
     require(mount_ids(stack.env,saved)==saved, 'Paths changed. Review settings before starting.')
 
 
-def deploy(env, apps, old=None, update=False, origin=None):
+def deploy(env, apps, old=None, update=False, origin=None, planned=None):
     candidate = Stack(env,apps)
     model = candidate.model()
     check_project(env,new=old is None)
     check_ports(model,old.model() if old else None)
     recorded = json.loads((ROOT/'.mounts.json').read_text()) if old else None
     mounts = mount_ids(env,recorded)
+    require(planned is None or mounts==planned, 'Storage changed since the preview. Check the drives and retry.')
     if old:
         recovery.check_space(ROOT,old.ids)
     if not origin:
@@ -239,10 +240,12 @@ def deploy(env, apps, old=None, update=False, origin=None):
             copied = recovery.import_legacy(ROOT,origin,stack.ids)
             print('Copied:',', '.join(copied))
             check_hardware(env,stack.ids,setup=True)
+        require(mounts == mount_ids(env), 'Storage changed while pulling images. Check the drives and retry.')
         prepare_paths(model,env)
         require(mounts == mount_ids(env), 'Mount changed during preparation.')
         backup = snapshot(old,restart=False,automatic=True) if old else None
         try:
+            require(mounts == mount_ids(env,mounts), 'Storage changed before starting services.')
             dashboards(ROOT,stack.ids,env)
             stack.up()
             removed = sorted(set(old.ids)-set(stack.ids)) if old else []

@@ -28,7 +28,7 @@ from settings import (ROOT, CLIENTS, EXCLUSIVE, PATHS, addresses, catalog, defau
 ACTIONS = {
     'install':'Set up a new server', 'import':'Copy from a stopped legacy installation',
     'setup':'Finish first-time setup', 'status':'View containers and ports', 'edit':'Change services',
-    'settings':'Storage, network, Plex and credentials', 'connect':'Connect applications',
+    'settings':'Storage, network, encoders, backups and accounts', 'connect':'Connect applications',
     'doctor':'Check configuration and storage', 'update':'Review and update images',
     'logs':'Recent service logs', 'backup':'Back up settings and apps',
     'restore':'Restore a verified backup', 'start':'Start services', 'stop':'Stop services',
@@ -164,7 +164,7 @@ def choose(args, apps):
     return preset(kind,server,client)
 
 
-def library_paths(folder):
+def library_paths(folder,keys=PATHS):
     """Use existing common folder names without silently picking between two libraries."""
     base = Path(folder).expanduser()
     require(base.is_absolute() and base != Path('/') and '..' not in base.parts,
@@ -172,7 +172,8 @@ def library_paths(folder):
     aliases = {'TVDIR':('tvshows','tv shows'), 'MUSICDIR':('mp3',)}
     entries = list(base.iterdir()) if base.is_dir() else []
     result = {}
-    for key, default in PATHS.items():
+    for key in keys:
+        default=PATHS[key]
         names = (default, *aliases.get(key, ()))
         matches = [p for p in entries if p.name.lower() in names and p.is_dir()]
         require(len(matches) <= 1, f'Multiple {default} folders in {base}. Set each path separately.')
@@ -188,11 +189,12 @@ def configure(env,ids,apps,args,review=False):
         raise ValueError('Multiple interfaces found. Use --ip with one of '+', '.join(lan))
     if prompt and not args.ip and (len(lan)>1 or ip not in lan or args.action=='settings'):
         ip = pick('LAN address for media services',lan,ip if ip in lan else None)
+    selected_drives=None
     if args.media_root:
         require(args.action in ('install','settings','plan'), 'Use --media-root with install, plan or settings.')
         env.update(library_paths(args.media_root))
     elif prompt:
-        storage.choose(env,args.action=='install',pick,ask,library_paths)
+        selected_drives=storage.choose(env,args.action=='install',pick,ask,library_paths)
     require(ip in lan,'Choose an IPv4 address on this host with --ip.')
     env.update(IP_ADDRESS=ip,CIDR_ADDRESS=lan[ip])
     env['MEDIABOX_SERVICES']=' '.join(ids)
@@ -270,6 +272,7 @@ def configure(env,ids,apps,args,review=False):
     if 'MINIO_PASS' in keys:
         require(len(env['MINIO_PASS']) >= 8,'MinIO requires at least 8 characters.')
     validate(env,apps)
+    return selected_drives
 
 
 def approve(args,question):
@@ -387,16 +390,18 @@ def change(args,apps,old):
     ids = resolve(ids,apps)
     if act in ('install','add','edit','replace') and 'jellyfin' in ids and not (ROOT/'jellyfin').exists():
         env['JELLYFIN_NEW']='1'
-    configure(env,ids,apps,args,not old or act=='settings')
+    selected_drives=configure(env,ids,apps,args,not old or act=='settings')
     if old and env == old.env and act in ('edit','add','settings'):
         print('No changes.')
         return
+    planned=mount_ids(env)
+    for key,identity in (selected_drives or {}).items():
+        require(planned[key][2:]==identity,f'Selected disk changed for {env[key]}. Check the mount and retry.')
     review_plan(env,ids,apps,old,args)
     if act=='plan':
-        mount_ids(env)
         return
     approve(args,'Apply this plan?')
-    engine.deploy(env,apps,old,act=='update',origin)
+    engine.deploy(env,apps,old,act=='update',origin,planned=planned)
     if act in ('install','add','import','update','replace','edit'):
         benchmark.startup(current(apps),apps)
     if act=='install' and not args.yes and sys.stdin.isatty():
@@ -442,7 +447,7 @@ def restore(args,apps,old):
     require(mount_ids(env,mounts)==mounts,'Backup disks have changed.')
     engine.check_project(env)
     target.model()
-    engine.check_hardware(env,target.ids)
+    engine.check_hardware(env,target.ids,profile_root=data.absolute())
     approve(args,f"Restore {path} and start {', '.join(target.ids)}?")
     if old:
         recovery.check_space(ROOT,old.ids)
@@ -608,8 +613,7 @@ def finish_setup(stack,args,apps):
     if set(ids)&set(vpncheck.CLIENTS):
         print('Keep transfers paused until you verify your VPN. Run ./mediabox.sh vpn-check.')
     for line in integrations.next_steps(ids):
-        if 'jellyfin' not in ids or not line.startswith('Next: jellyfin'):
-            print(line)
+        print(line)
     if set(ids)&{'sonarr','radarr'}:
         print('Finish first sign-in for each app before linking them. Add provider credentials inside your downloader.')
         if interactive and pick('Review library folders and supported connections?',{
