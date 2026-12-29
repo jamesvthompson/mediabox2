@@ -79,6 +79,11 @@ def wait_for(ip, port, path, marker):
     raise TimeoutError(f"No expected HTTP response on {port}{path}")
 
 
+def stats(containers):
+    subprocess.run(["docker","stats","--no-stream","--format","{{.Name}} {{.CPUPerc}} {{.MemUsage}}",
+                    *containers.values()],check=True,timeout=30)
+
+
 def lifecycle(root):
     def cli(*args):
         print("Running", *args, flush=True)
@@ -94,6 +99,19 @@ def lifecycle(root):
 
     assert not containers(), "A previous Mediabox project exists on this runner"
     try:
+        if os.environ.get("MEDIA_TIER")=="family":
+            cli("install","--preset","family","--server","plex","--client","sabnzbd","--yes")
+            host = settings.read_env(root / ".env")["IP_ADDRESS"]
+            assert len(containers())==6
+            wait_for(host,32400,"/identity",b"MediaContainer")
+            wait_for(host,5055,"/api/v1/settings/public",b"{")
+            for port in (8989,7878,9696):
+                wait_for(host,port,"/ping",b"OK")
+            stats(containers())
+            cli("doctor")
+            cli("backup","--yes")
+            print("Six-service family passed",flush=True)
+            return
         if os.environ.get("MEDIA_TIER")=="standard":
             cli("install","--preset","standard","--server","jellyfin","--client","sabnzbd","--yes")
             env = settings.read_env(root / ".env")
@@ -109,6 +127,9 @@ def lifecycle(root):
                 cid=containers()[name]
                 assert subprocess.check_output(["docker","exec",cid,"cat","/data/completed/sample.txt"])==shared.read_bytes()
             cli("doctor")
+            cli("connect","--yes")
+            cli("connect","--yes")
+            stats(containers())
             cli("backup","--yes")
             print("Five-service stack and completed download mapping passed",flush=True)
             return
@@ -117,6 +138,7 @@ def lifecycle(root):
         host = env["IP_ADDRESS"]
         assert set(containers()) == {"jellyfin"}
         wait_for(host, 8096, "/System/Info/Public", b"Version")
+        stats(containers())
         fixture = Path(env["MOVIEDIR"]) / "fixture.srt"
         fixture.write_text("1\n00:00:00,000 --> 00:00:01,000\nMediabox sample\n")
         cid = containers()["jellyfin"]
@@ -163,6 +185,6 @@ if __name__ == "__main__":
             shutil.copytree(SOURCE / folder, root / folder)
         for file in ["compose.base.yml", *[f.name for f in SOURCE.glob("*.sh")]]:
             shutil.copy2(SOURCE / file, root / file)
-        if os.environ.get("MEDIA_TIER")!="standard":
+        if not os.environ.get("MEDIA_TIER"):
             matrix(root)
         lifecycle(root)

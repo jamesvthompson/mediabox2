@@ -203,8 +203,8 @@ def review_plan(env,ids,apps,old,args):
             print(f'    {risk.upper()} · review ECOSYSTEM.md before enabling.')
             if name not in before and args.action!='plan':
                 require(args.allow_risk or not args.yes, 'Review these modules and pass --allow-risk explicitly.')
-        if name=='speedtest':
-            print('    Accepting this selection accepts the configured Ookla terms.')
+        if name=='minio':
+            print('    Silo is an independent fork. Import objects separately into its new directory.')
     if old:
         print('A verified backup will pause the stack before deployment.')
     for s in set(ids) & {'delugevpn','qbittorrentvpn'}:
@@ -226,6 +226,9 @@ def legacy_env(info,env,apps):
             env[key] = data[key]
     if env['PMSTAG']=='plexpass':
         env['PMSTAG']='beta'
+    if 'minio' in info['services']:
+        print('Legacy MinIO stays on the original host. Export objects separately. See ECOSYSTEM.md.')
+        info['services']=[s for s in info['services'] if s!='minio']
     unknown = set(info['services'])-set(apps)
     require(not unknown,'Map these old service IDs first: '+', '.join(sorted(unknown)))
     return ['seerr' if s in ('overseerr','jellyseerr') else s for s in info['services']]

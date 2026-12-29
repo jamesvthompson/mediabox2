@@ -13,6 +13,7 @@ services:
   seerr:
     image: ghcr.io/seerr-team/seerr:latest
     init: true
+    user: "${PUID}:${PGID}"
     restart: unless-stopped
     ports:
       - '${IP_ADDRESS}:5055:5055'

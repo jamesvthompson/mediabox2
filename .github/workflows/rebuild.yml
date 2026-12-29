@@ -30,7 +30,11 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tests/images.py
-  standard:
+  automation:
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [standard, family]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -39,4 +43,4 @@ jobs:
           persist-credentials: false
       - run: python3 tests/compose_smoke.py
         env:
-          MEDIA_TIER: standard
+          MEDIA_TIER: ${{ matrix.tier }}
