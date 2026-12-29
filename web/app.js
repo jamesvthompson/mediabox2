@@ -14,6 +14,10 @@ const scoped = (path,query='') => `${path}?stack=${encodeURIComponent(stack)}${q
 let stack='', navigation=0;
 const folders = {MOVIEDIR:'Movies', TVDIR:'TV shows', MUSICDIR:'Music', MISCDIR:'Other media', DLDIR:'Downloads'};
 const glyphs = {
+  music:'M9 18V5l12-2v13M9 9l12-2M9 18a3.5 3 0 1 1-7 0 3.5 3 0 0 1 7 0m12-2a3.5 3 0 1 1-7 0 3.5 3 0 0 1 7 0',
+  book:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+  help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 5 2.25L12 13v1m0 3v.1',
+  captions:'M5 4h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm5 6a2.5 2.5 0 1 0 0 4m8-4a2.5 2.5 0 1 0 0 4',
   route:'M8 5H16a3.5 3.5 0 1 1 0 7H8a3.5 3.5 0 0 0 0 7h8M7 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M15 16l4 3-4 3',
   stacks:'m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5',
   home:'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z',
@@ -239,7 +243,8 @@ function shell(title,subtitle,body,actions='',top='') {
       <div class="bar"><span>${breadcrumb}</span>
         <div>${top}${tool('refresh','Refresh status','refresh')}</div>
       </div>
-      <div class="page-title"><div><h1>${esc(title)}</h1>${subtitle?`<p>${esc(subtitle)}</p>`:''}</div>${actions}</div>
+      ${setupProgress()}${page==='stacks'&&!state.stacks.length?landscape(title,subtitle):
+        `<div class="page-title"><div><h1>${esc(title)}</h1>${subtitle?`<p>${esc(subtitle)}</p>`:''}</div>${actions}</div>`}
       <div data-errors></div>
       ${admin?jobBanner():''}
       ${admin?issueBanner():''}
@@ -421,17 +426,17 @@ function stacks() {
     ${section('Other projects','These containers are visible to Docker and remain outside your managed stacks.')}
     ${state.unmanaged.map(item=>`<div class="row"><div><b>${esc(item.name)}</b><small>${esc(item.path)}</small></div>
       ${item.path?btn('new-compose','Register','plus','',item.path):'<small>Check the project directory</small>'}</div>`).join('')}</section>`:'';
-  const intro='A stack is a group of apps you install and manage together. You can add more apps later.';
+  const intro='A stack is a group of apps that work together. Start with what you need today and add more anytime.';
   const name=nextStackName(items);
   const start=`<div class="start-options">
     <button type="button" class="start-card guided" data-do="new-stack" data-key="guide">
       ${icon('route')}<b>Guide me</b>
-      <span>Answer a few questions about your server. We’ll suggest a stack and explain each app.</span>
+      <span>Tell us what you want to do. We’ll match the right tools to each feature you choose.</span>
       <strong>Start walkthrough ${icon('right')}</strong>
     </button>
     <button type="button" class="start-card" data-do="new-stack" data-key="browse">
       ${icon('stacks')}<b>Browse stacks</b>
-      <span>Compare ready-made setups for streaming, automation and monitoring, or pick apps yourself.</span>
+      <span>Start with a ready-made setup for streaming or monitoring, or choose individual apps.</span>
       <strong>See all options ${icon('right')}</strong>
     </button>
   </div>
@@ -450,6 +455,20 @@ function stacks() {
     shell('Stacks','',stats+section('Your stacks')+`<div class="projects">${cards}</div>`+
       section('Add a stack',intro)+start,'',live()?'<small class="status up">Live</small>':'');
   } else wizardShell('Set up your server',intro,start);
+}
+function setupProgress() {
+  if (page!=='setup'||!mediaPreset(draft?.preset)) return '';
+  const view=draft.trail.at(-1);
+  const steps=[['players','Player'],['features','Add-ons'],['configure','Apps'],['storage','Folders']];
+  const active=steps.findIndex(([key])=>key===(view==='client'?'features':view));
+  if (active<0) return '';
+  return `<ol class="steps" aria-label="Media setup">${steps.map(([,label],i)=>
+    `<li ${i===active?'aria-current="step"':i<active?'class="done"':''}><span>${i<active?icon('check'):i+1}</span>${label}</li>`).join('')}</ol>`;
+}
+function landscape(title,sub) {
+  return `<div class="panorama">${$('#landscape').innerHTML}<div>
+    <h1>${esc(title)}</h1>${sub?`<p>${esc(sub)}</p>`:''}
+  </div></div>`;
 }
 function wizardShell(title,subtitle,body,actions='') {
   shell(title,subtitle,body,actions);
@@ -549,6 +568,20 @@ function compose() {
     `<div class="inline">${btn('update-compose','Update','refresh')}${btn('deploy','Deploy','play','primary')}</div>`,
     live()?'<small class="status up">Live</small>':'');
 }
+function mediaChecklist(ids) {
+  if (!ids.some(id=>playerApps.includes(id))) return '';
+  const steps=['Open each player, finish account setup and scan your media folders. Play a title to check the library.'];
+  if (ids.some(id=>['sabnzbd','nzbget'].includes(id))) steps.push('Enter your Usenet provider details in your downloader.');
+  if (ids.some(id=>['qbittorrentvpn','delugevpn'].includes(id))) steps.push('Pause transfers and run Check VPN in Maintenance before downloading.');
+  if (ids.includes('prowlarr')) steps.push('Add your search sources in Prowlarr.');
+  if (ids.some(id=>['sonarr','radarr'].includes(id))) steps.push('Check library connections, then use Connect apps in Maintenance to add missing links.');
+  if (ids.includes('seerr')) steps.push('Connect Seerr to your player and library managers, then set who can request titles.');
+  if (ids.includes('bazarr')) steps.push('Connect Bazarr to Sonarr and Radarr and select subtitle languages and providers.');
+  if (ids.includes('navidrome')) steps.push('Create your first Navidrome account and check that your music appears.');
+  if (ids.includes('audiobookshelf')) steps.push('Create your audiobook and podcast libraries in Audiobookshelf.');
+  if (ids.includes('uptimekuma')) steps.push('Add the apps you want to monitor in Uptime Kuma and test a notification.');
+  return '<details id="media-checklist"><summary>Finish setting up your apps</summary><ol>'+lines(steps)+'</ol></details>';
+}
 function home() {
   const admin=session.role==='admin';
   const apps=admin?selected():state.apps;
@@ -558,9 +591,10 @@ function home() {
     if (state.jellyfinNew && jelly && healthy(jelly))
       tasks+=`<div class="feature"><div><h2>Set up Jellyfin</h2><p>Create the first account and choose which media to scan.</p></div><button id="setup-jellyfin" type="button" data-do="jellyfin" class="primary">Set up Jellyfin ${icon('right')}</button></div>`;
     if (apps.some(a=>['sonarr','radarr'].includes(a.id)))
-      tasks+=`<div class="row"><div><b>Library connections</b><p>Check your download client and media managers after signing in.</p></div>${btn('action','Check connections','activity','', 'probe')}</div>`;
+      tasks+=`<div class="row"><div><b>Library connections</b><p>Check the connections between your library apps after signing in.</p></div>${btn('action','Check connections','activity','', 'probe')}</div>`;
   }
   // Polling can complete while a keyboard user is moving through Settings.
+  const checklistOpen=$('#media-checklist')?.open;
   const menu=$('#launcher-settings[open]');
   const focused=menu && $$('summary,a,button',menu).indexOf(document.activeElement);
   const links=[], services=[];
@@ -582,14 +616,16 @@ function home() {
       </div>
       <div data-errors></div>
       ${admin?issueBanner():''}${urgent?jobBanner():''}
-      <h1>${title}</h1>
+      ${landscape(title,admin?`${apps.filter(healthy).length} of ${apps.length} running · ${stack}`:'Choose an app to open it in a new tab.')}
       ${apps.length?'':`<div class="empty">${emptyText}</div>`}
       ${grid(links)}
       ${services.length&&links.length?section('Other services'):''}${grid(services)}
       ${tasks}
+      ${admin?mediaChecklist(apps.map(a=>a.id)):''}
       ${admin&&!urgent?jobBanner():''}
     </main>
   </div>`;
+  if (checklistOpen && $('#media-checklist')) $('#media-checklist').open=true;
   if (admin && menu) {
     const updated=$('#launcher-settings');
     updated.open=true;
@@ -932,67 +968,105 @@ async function browse(path) {
     ${result.folders.map(dir=>btn('navigate',result.path?dir.split('/').pop():dir,'folder','',dir)).join('')||'<p>No accessible subfolders.</p>'}</div>
     ${picker.find?'':`<div class="actions">${btn('close','Enter path manually')}${accept}</div>`}`);
 }
-// Keep the recipes and guided recommendations in one place. The most
-// complete recipe uses the worker's family collection with two extra apps.
-const automation=['sonarr','radarr','prowlarr'];
-const familyApps=[...automation,'seerr'];
+// The guide and the ready-made stacks use the same feature definitions.
+const features={
+  automation:{icon:'route',title:'Automate my library',apps:['sonarr','radarr','prowlarr'],
+    text:'Track shows and movies, download new releases and organize the files.'},
+  requests:{icon:'household',title:'Let people request titles',apps:['seerr'],
+    text:'Give family a search page. Approve requests and send them to your library.'},
+  subtitles:{icon:'captions',title:'Find subtitles',apps:['sonarr','radarr','bazarr'],
+    text:'Search for missing subtitles in the languages you choose.'},
+  monitoring:{icon:'activity',title:'Tell me when an app goes offline',apps:['uptimekuma'],
+    text:'Monitor your apps and get alerts when a service stops responding.'},
+  music:{icon:'music',title:'Stream my music',apps:['navidrome'],
+    text:'Browse your music folder by album, artist and playlist in a dedicated music app.'},
+  audiobooks:{icon:'book',title:'Listen to audiobooks',apps:['audiobookshelf'],
+    text:'Keep books and podcasts together and pick up where you left off.'}
+};
+function featureApps(keys) {
+  const ids=new Set();
+  for (const key of keys) {
+    if (key==='requests') features.automation.apps.forEach(id=>ids.add(id));
+    features[key].apps.forEach(id=>ids.add(id));
+  }
+  return [...ids];
+}
 const presets={
-  essential:{name:'Stream your library',icon:'play',apps:[],media:true,
-    description:'Watch movies and shows you already have. Share your folders with one or more media servers.',
-    needs:'Existing files or a folder you’ll fill later. No downloader needed.'},
-  standard:{name:'Automated library',icon:'route',apps:automation,media:true,downloads:true,
-    description:'Track movies and TV shows, then download and organize new releases automatically.',
-    needs:'Choose one or more media servers and a downloader. Connect your sources after installation.'},
-  family:{name:'Family requests',icon:'household',apps:familyApps,media:true,downloads:true,
-    description:'Give everyone a place to request movies and shows. You approve requests and the library handles downloads.',
-    needs:'Choose one or more media servers and a downloader. Connect Seerr to your library and invite people.'},
-  complete:{name:'Complete media',icon:'stacks',apps:[...familyApps,'bazarr','uptimekuma'],media:true,downloads:true,
-    description:'Combine streaming, automated downloads and family requests with subtitle searches and service alerts.',
-    needs:'Choose one or more media servers and a downloader. Set up sources, subtitle providers and alerts in the apps.'},
+  essential:{name:'Stream your library',icon:'play',features:[],
+    description:'Watch movies and shows from your own folders. Add files yourself.'},
+  standard:{name:'Automated library',icon:'route',features:['automation'],
+    description:'Track new releases, download them and organize the files automatically.'},
+  family:{name:'Family requests',icon:'household',features:['automation','requests'],
+    description:'Let people request movies and shows. You approve what gets added.'},
+  complete:{name:'Complete media',icon:'stacks',features:['automation','requests','subtitles','monitoring'],
+    description:'Combine streaming, downloads and family requests with subtitles and alerts.'},
   monitoring:{name:'Server monitoring',icon:'activity',apps:['uptimekuma','dozzle'],
     description:'Check which services are online and read container logs when something goes wrong.',
     needs:'Dozzle needs Docker access and opens on the server only. No media server required.'},
   custom:{name:'Pick individual apps',icon:'apps',apps:[],
-    description:'Build your own stack. Search by app name or browse categories and add only what you want.',
-    needs:'Start with one app or combine several. We’ll include any required companion apps.'}
+    description:'Start with an empty stack and search for the apps you want.',
+    needs:'Select one or more apps. We’ll include their required companion apps.'}
 };
-const questions={
-  guide:{title:'What would you like to do?',answers:[
-    ['media','play','Watch movies and TV','Stream your own library at home or share it with family.'],
-    ['monitoring','activity','Keep an eye on my server','Check uptime and look at logs when an app stops working.'],
-    ['custom','apps','Choose my own apps','Browse the full catalog for tools, downloads, backups and more.']
-  ]},
-  media:{title:'How will you add movies and shows?',answers:[
-    ['essential','folder','I’ll manage my files','I have folders to stream from, or I’ll add files myself.'],
-    ['automate','route','Find and organize releases for me','I’ll connect my own sources and a Usenet or torrent downloader.']
-  ]},
-  automate:{title:'Which extras would help?',answers:[
-    ['standard','check','Just automate my library','Track and organize releases for me. I’ll choose what to add.'],
-    ['family','household','Let my family request movies and shows','Give people a search page and let me approve requests.'],
-    ['complete','stacks','Add requests, subtitles and alerts','I also want to find subtitles and know when a service goes offline.']
-  ]}
-};
-const appRoles={
-  sonarr:'Tracks TV shows and organizes episodes.',radarr:'Tracks movies and organizes files.',
-  prowlarr:'Manages the sources your apps search.',seerr:'Lets people request movies and shows for approval.',
-  bazarr:'Finds subtitles for your movies and shows.',uptimekuma:'Checks service availability and sends alerts.',
-  dozzle:'Shows live container logs on the server.'
-};
+const goals=[
+  ['media','play','Watch movies and TV','Choose your player first. Then we’ll help you decide what else you need.'],
+  ['monitoring','activity','Keep an eye on my server','Check which services are online and read logs when something goes wrong.'],
+  ['custom','apps','Choose my own apps','Build a stack from the catalog, including storage, backups and other tools.']
+];
 const playerChoices={
-  plex:'Use Plex apps and sign in with your Plex account.',
-  jellyfin:'Host your own accounts and library on this server.',
-  emby:'Connect your library to the Emby apps on your devices.'
+  plex:'Already use Plex? Sign in with your Plex account and connect the apps on your devices.',
+  jellyfin:'Want local control? Create accounts on your own server and manage who can watch.',
+  emby:'Already use Emby apps? Connect them to this server and manage profiles for your household.'
+};
+const playerTips={
+  local:['I’m starting fresh','Jellyfin is a good starting point. You can create your first local account and scan your folders right here in Mediabox.'],
+  plex:['I have a Plex account','Choose Plex to keep using your Plex account and familiar apps. Sign in once the server is running.'],
+  emby:['My devices use Emby','Choose Emby to keep using those apps. Connect them to the new library after installation.']
 };
 const clientChoices={
-  sabnzbd:'Usenet · Manage downloads in a web browser.',
-  nzbget:'Usenet · Use NZBGet for your download queue.',
-  qbittorrentvpn:'Torrents · Run qBittorrent through a PIA VPN.',
-  delugevpn:'Torrents · Run Deluge through a PIA VPN.'
+  sabnzbd:'Start here if you have a Usenet account and want to manage downloads in your browser.',
+  nzbget:'Choose this if you already use NZBGet or want to keep its familiar download queue.',
+  qbittorrentvpn:'Use the qBittorrent web interface with a Private Internet Access VPN connection.',
+  delugevpn:'Use this if you prefer Deluge and have a Private Internet Access VPN account.'
 };
-const mediaPreset=id=>!!presets[id]?.media;
-const needsClient=()=>!!presets[draft.preset]?.downloads;
+const appRoles={
+  ...clientChoices,
+  sonarr:'Tracks TV series and organizes episodes.',radarr:'Tracks movies and organizes movie files.',
+  prowlarr:'Shares your search sources with Sonarr and Radarr.',seerr:'Collects requests for your approval.',
+  bazarr:'Finds and saves subtitles for movies and shows.',uptimekuma:'Checks whether your apps are online and sends alerts.',
+  dozzle:'Shows live container logs on the server.',navidrome:'Streams music from your music folder.',
+  audiobookshelf:'Plays audiobooks and podcasts from your other media folder.',
+  plex:'Streams your library to Plex apps.',jellyfin:'Streams your library using accounts on this server.',
+  emby:'Streams your library to Emby apps.'
+};
+const mediaPreset=id=>!!presets[id]?.features;
+const needsClient=()=>draft.features?.some(key=>key==='automation'||key==='requests')||false;
 const missingPlayer=()=>mediaPreset(draft.preset)&&!draft.config.services.some(id=>playerApps.includes(id));
 const missingClient=()=>needsClient()&&!draft.config.services.some(id=>Object.hasOwn(clientChoices,id));
+const joinNames=ids=>ids.map(nameOf).join(', ');
+function beginSetup(key) {
+  const preset=presets[key];
+  if (key!==draft.preset) {
+    draft.preset=key;
+    draft.features=[...(preset.features||[])];
+    draft.client='';
+    draft.config=copy(state.config);
+    draft.config.services=preset.features?featureApps(draft.features):[...preset.apps];
+  }
+  wizardStep(preset.features?'players':'configure');
+}
+function changeFeatures(keys) {
+  // Retain independent catalog selections and apps shared by several add-ons.
+  const previous=featureApps(draft.features);
+  const needed=featureApps(keys);
+  const added=featureApps(keys.filter(key=>!draft.features.includes(key)));
+  const hadDownloads=needsClient();
+  draft.features=keys;
+  const dropClient=hadDownloads&&!needsClient();
+  const services=draft.config.services.filter(id=>
+    (!previous.includes(id)||needed.includes(id))&&(!dropClient||id!==draft.client));
+  if (dropClient) draft.client='';
+  draft.config.services=[...new Set([...services,...added])];
+}
 
 function legacyImport() {
   const info=state.legacyInfo||{};
@@ -1036,60 +1110,126 @@ function legacyCredentials() {
   $('#review-import').disabled=!ids.length||!!incompatible(ids).length;
   showAdvice($('#legacy-advice'),ids);
 }
-function stackCard(id,recommended=false) {
+function stackCard(id) {
   const p=presets[id];
-  const items=[
-    ...(p.media?['Your choice of media servers']:[]),
-    ...p.apps.map(nameOf),
-    ...(p.downloads?['Your downloader']:[])
-  ];
-  const count=items.length;
-  return `<button type="button" class="recipe ${recommended?'recommended':''}" data-do="preset" data-key="${id}">
+  const items=p.features?['Your player',...featureApps(p.features).map(nameOf),...(p.features.includes('automation')?['Your downloader']:[])]:p.apps.map(nameOf);
+  return `<button type="button" class="recipe" data-do="preset" data-key="${id}">
     <span class="project-title"><span class="stat-symbol">${icon(p.icon)}</span><b>${p.name}</b></span>
     <span>${p.description}</span>
-    ${count?`<small><b>${p.media?'From ':''}${count} app${count===1?'':'s'}</b> · ${esc(items.join(' · '))}</small>`:''}
-    <strong>${recommended?'Use this stack':count?'Choose stack':'Open catalog'} ${icon('right')}</strong>
+    ${items.length?`<small>${esc(items.join(' · '))}</small>`:''}
+    <strong>${p.features?'Choose players':items.length?'See apps':'Open catalog'} ${icon('right')}</strong>
   </button>`;
 }
-function includedApps(ids) {
-  return `<div class="included">${ids.map(id=>`<div>${mark(idOf(id))}<span><b>${esc(nameOf(id))}</b>
-    <small>${esc(appRoles[id]||idOf(id).description)}</small></span></div>`).join('')}</div>`;
-}
+const setupBack=()=>btn('setup-back','Back','left','back-button');
+const adviceBox='<div id="advice" class="advice" aria-live="polite"></div>';
 function chooseStack(view) {
-  const back=btn('setup-back','Back','left','back-button');
   const recovery=state.backups?.length?details('Restore from a backup',snapshotRows()):'';
   if (view==='browse') {
-    const group=media=>Object.keys(presets).filter(id=>mediaPreset(id)===media).map(id=>stackCard(id)).join('');
-    wizardShell('Choose a stack','Start with a ready-made selection. You can change the apps before installing.',
+    const group=media=>Object.keys(presets).filter(id=>mediaPreset(id)===media).map(stackCard).join('');
+    wizardShell('Choose a stack','Pick a starting point. Your player and add-ons are yours to choose.',
       `<div class="recipes">${group(true)}</div>
         ${section('Other setups','These work without a media server.')}
-        <div class="recipes">${group(false)}</div>${recovery}`,back);
-  } else if (questions[view]) {
-    const q=questions[view];
-    const rows=q.answers.map(([key,glyph,label,copy])=>
-      `<button type="button" class="option-row" data-do="answer" data-key="${key}">
-        <span class="stat-symbol">${icon(glyph)}</span><span><b>${label}</b><small>${copy}</small></span>${icon('chevron')}
-      </button>`).join('');
-    wizardShell(q.title,'Choose the closest match. You can go back and change your answers.',
-      `<div class="guide"><div class="eyebrow">Guided setup · Question ${draft.trail.length}</div>
-        ${rows}${recovery}</div>`,back);
+        <div class="recipes">${group(false)}</div>${recovery}`,setupBack());
   } else {
-    const p=presets[view];
-    wizardShell('Your suggested stack','Based on your answers, here’s a good place to start.',
-      `<div class="guide">${stackCard(view,true)}
-        <div class="panel">${section('What you’ll need',p.needs)}${includedApps(p.apps)}</div>
-        <div class="actions">${btn('answer','Compare all stacks','layers','','browse')}</div></div>`,back);
+    const rows=goals.map(([key,glyph,label,description])=>
+      `<button type="button" class="option-row" data-do="answer" data-key="${key}">
+        <span class="stat-symbol">${icon(glyph)}</span><span><b>${label}</b><small>${description}</small></span>${icon('chevron')}
+      </button>`).join('');
+    wizardShell('What would you like to do?','Choose a goal and we’ll walk you through the tools that fit.',
+      `<div class="guide">${rows}${recovery}</div>`,setupBack());
   }
 }
-function choiceGroup(key,title,description,choices) {
+function choiceGroup(key,choices) {
   const cards=Object.entries(choices).map(([id,text])=>
     `<label class="preset">
       <input type="${key==='player'?'checkbox':'radio'}" name="${key}" value="${id}"
         ${(key==='player'?draft.config.services.includes(id):draft.client===id)?'checked':''}>
       ${mark(idOf(id))}<span><b>${esc(nameOf(id))}</b><small>${esc(text)}</small></span>
     </label>`).join('');
-  return `<fieldset class="choice-group"><legend>${title}</legend><p>${description}</p>
-    <div class="presets ${key}">${cards}</div></fieldset>`;
+  return `<div class="presets ${key}">${cards}</div>`;
+}
+const nextBar=(key,label)=>`<div class="next-bar">
+  <div id="step-note" role="status"></div>
+  <button class="primary" id="continue-${key}" data-do="continue-${key}" type="button">${label} ${icon('right')}</button>
+</div>`;
+function choosePlayers() {
+  const help=`<details id="player-help" class="coach"><summary>${icon('help')} Help me choose ${icon('chevron')}</summary>
+    <div class="buttons">${Object.entries(playerTips).map(([key,[label]])=>btn('player-help',label,'','',key)).join('')}</div>
+    <p id="player-tip" role="status">Choose the option that sounds like you for a suggestion.</p></details>`;
+  wizardShell('Choose your player','This is where you’ll watch your movies and shows. Pick one or more to share the same library.',
+    help+choiceGroup('player',playerChoices)+adviceBox+nextBar('players','Choose add-ons'),setupBack());
+  playerStatus();
+}
+function playerStatus() {
+  const ids=draft.config.services.filter(id=>playerApps.includes(id));
+  $('#continue-players').disabled=!ids.length;
+  $('#step-note').textContent=ids.length?joinNames(ids):'Select at least one player.';
+  showAdvice($('#advice'),ids);
+}
+function chooseFeatures() {
+  const cards=Object.entries(features).map(([key,f])=>`<label class="addon">
+    <input type="checkbox" name="feature" value="${key}" ${draft.features.includes(key)?'checked':''}>
+    <span class="stat-symbol">${icon(f.icon)}</span><span><b>${f.title}</b><span>${f.text}</span>
+    <small>${esc(joinNames(f.apps))}${key==='requests'?' + library automation':key==='automation'?' + your downloader':''}</small></span>
+  </label>`).join('');
+  const suggested=presets[draft.preset].features.length?`We’ve marked the features in ${presets[draft.preset].name}. Keep only what you’ll use.`:
+    'Just playing your own files? You can leave everything off and add features later.';
+  wizardShell('What else should your server do?',suggested,
+    `<div class="addons">${cards}</div><div id="feature-help" class="coach-note"></div>${nextBar('features','See my apps')}`,setupBack());
+  featureStatus();
+}
+function selectFeature(el) {
+  const keys=new Set(draft.features);
+  if (el.checked) keys.add(el.value);
+  else keys.delete(el.value);
+  changeFeatures([...keys]);
+  featureStatus();
+}
+function featureStatus() {
+  const requests=draft.features.includes('requests');
+  const automation=$('[name=feature][value=automation]');
+  automation.disabled=requests;
+  automation.checked=requests||draft.features.includes('automation');
+  const count=featureApps(draft.features).length;
+  const notes=[];
+  if (requests) notes.push('Requests include library automation. Deselect requests to change automation separately.');
+  if (needsClient()) notes.push('Next, choose how to download files. You can skip downloads if you don’t have a provider.');
+  else if (draft.features.includes('subtitles')) notes.push('Sonarr and Radarr tell Bazarr which shows and movies you own. You can use them without downloads.');
+  $('#feature-help').textContent=notes.join(' ');
+  $('#step-note').textContent=count?`${count} supporting app${count===1?'':'s'} · ${joinNames(featureApps(draft.features))}`:'Playback only';
+  $('#continue-features').innerHTML=(needsClient()?'Choose downloader':'See my apps')+' '+icon('right');
+}
+function chooseClient() {
+  const group=(title,desc,keys)=>`<section class="download-group">${section(title,desc)}
+    ${choiceGroup('client',Object.fromEntries(keys.map(id=>[id,clientChoices[id]])))}</section>`;
+  const body=group('I use Usenet','Add your Usenet provider details in the downloader after installation.',['sabnzbd','nzbget'])+
+    group('I use torrents with a VPN','These options require a Private Internet Access (PIA) account. Have your credentials ready.',['qbittorrentvpn','delugevpn'])+
+    `<div class="skip-download"><div><b>Don’t have either?</b><p>Skip downloads and requests for now. Your player and other add-ons stay selected.</p></div>
+    ${btn('skip-downloads','Skip downloads')}</div>${nextBar('client','See my apps')}`;
+  wizardShell('How will you download files?','Choose one downloader for your setup. You’ll also need to connect your own search sources in Prowlarr.',body,setupBack());
+  clientStatus();
+}
+function clientStatus() {
+  $('#continue-client').disabled=missingClient();
+  $('#step-note').textContent=missingClient()?'Choose a downloader or skip this step.':nameOf(draft.client);
+}
+function projectSummary(ids) {
+  const groups=[
+    ['Playback',playerApps],
+    ['Library & downloads',['sonarr','radarr','prowlarr',...Object.keys(clientChoices)]],
+    ['Requests & subtitles',['seerr','bazarr']],
+    ['Music & books',['navidrome','audiobookshelf']],
+    ['Monitoring',['uptimekuma','dozzle']]
+  ];
+  const listed=new Set(groups.flatMap(([,keys])=>keys));
+  groups.push(['Other apps',ids.filter(id=>!listed.has(id))]);
+  return groups.map(([title,keys])=>{
+    const items=keys.filter(id=>ids.includes(id));
+    if (!items.length) return '';
+    return `<section><h2>${title}</h2><div class="included">${items.map(id=>`<div>
+      ${mark(idOf(id))}<span><b>${esc(nameOf(id))}</b><small>${esc(appRoles[id]||idOf(id).description.replace(nameOf(id)+' - ',''))}</small></span>
+    </div>`).join('')}</div></section>`;
+  }).join('');
 }
 function setup() {
   if (pending(latest())) {
@@ -1102,6 +1242,9 @@ function setup() {
     draft={...edit(),trail:[start]};
   }
   const view=draft.trail.at(-1);
+  if (view==='players') return choosePlayers();
+  if (view==='features') return chooseFeatures();
+  if (view==='client') return chooseClient();
   if (view==='storage') {
     const playback=performanceOptions(draft.config);
     wizardShell('Choose your folders','Use the suggested folders or find the files you already have.',
@@ -1112,26 +1255,28 @@ function setup() {
   }
   if (view!=='configure') return chooseStack(view);
   const p=presets[draft.preset];
-  const body=`${p.media?choiceGroup('player','Choose your media servers',
-      'Pick at least one. You can run several side by side and point them at the same folders.',playerChoices):''}
-    ${p.downloads?choiceGroup('client','Choose a downloader',
-      'For Usenet, add your provider in the app after setup. For torrents, have your Private Internet Access (PIA) credentials ready.',clientChoices):''}
-    ${p.apps.length?details('What does each app do?',includedApps(p.apps)):''}
+  const body=`<div id="project-summary"></div>
     <div class="selection-wrap">
-    <div class="panel selection">
-      <div><b id="selection-count" aria-live="polite"></b><p id="selection-names"></p></div>
-      <button class="primary" type="button" id="choose-storage" data-do="next">Continue ${icon('right')}</button>
+      <div class="panel selection">
+        <div><b id="selection-count" aria-live="polite"></b><p id="selection-names"></p></div>
+        <button class="primary" type="button" id="choose-storage" data-do="next">Continue ${icon('right')}</button>
+      </div>
+      ${adviceBox}
     </div>
-    <div id="advice" class="advice" aria-live="polite"></div></div>
     <details id="customize" ${draft.preset==='custom'?'open':''}><summary>Customize apps</summary>${catalogCards(true)}</details>`;
-  wizardShell(p.name,p.needs,body,btn('setup-back','Back','left','back-button'));
+  wizardShell(p.features?'Your media setup':p.name,p.needs||'Here’s what each app will do for you. Go back to change features or customize the list below.',body,setupBack());
   countSelected();
 }
 function countSelected() {
   const resolved=withDependencies(draft.config.services);
   const count=resolved.length;
-  $('#selection-names').textContent=missingPlayer()?'Choose Plex, Jellyfin or Emby. You can select more than one.':
-    missingClient()?'Choose a downloader to continue.':count?resolved.map(nameOf).join(', '):'Choose at least one app below.';
+  const omitted=featureApps(draft.features).filter(id=>!resolved.includes(id));
+  const names=missingPlayer()?'Choose Plex, Jellyfin or Emby. You can select more than one.':
+    missingClient()?'Choose a downloader to continue.':
+    omitted.length?'Your custom list leaves out '+joinNames(omitted)+'. Some features may need these apps.':
+    count?joinNames(resolved):'Choose at least one app below.';
+  if (draft.preset!=='custom') $('#project-summary').innerHTML=projectSummary(resolved);
+  $('#selection-names').textContent=names;
   $('#selection-count').textContent=`${count} app${count===1?'':'s'} selected`;
   $('#choose-storage').disabled=!count||missingPlayer()||missingClient()||!!incompatible(resolved).length;
   showAdvice($('#advice'),resolved,'setup');
@@ -1146,11 +1291,10 @@ function selectApps(el) {
   if (el.checked) services.add(el.value);
   else services.delete(el.value);
   draft.config.services=[...services];
-  // Mirror the checklist and server tiles. Only the downloader shortcut is single-choice.
-  const clients=$$('[name=client]');
-  if (!services.has(draft.client)) draft.client=clients.find(input=>services.has(input.value))?.value||'';
-  for (const input of clients) input.checked=input.value===draft.client;
-  for (const input of $$('[name=app],[name=player]')) input.checked=services.has(input.value);
+  if (el.name==='player') return playerStatus();
+  if (el.name==='client') return clientStatus();
+  if (!services.has(draft.client)) draft.client=draft.config.services.find(id=>Object.hasOwn(clientChoices,id))||'';
+  for (const input of $$('[name=app]')) input.checked=services.has(input.value);
   countSelected();
 }
 function wizardStep(step) {
@@ -1223,7 +1367,8 @@ function busyPort(message,ids) {
   return true;
 }
 async function requestPlan(secrets) {
-  const collection=proposed.preset==='complete'?'family':proposed.preset;
+  const collection=mediaPreset(proposed.preset)?
+    (proposed.features.includes('requests')?'family':proposed.features.includes('automation')?'standard':'essential'):proposed.preset;
   let plan;
   try {
     plan=await api('plan',{stack,collection,legacyServices:proposed.legacyServices,
@@ -1465,15 +1610,23 @@ async function handleClick(control) {
       return legacyCredentials();
     case 'new-stack': return startStack(key);
     case 'new-import': return nameImport();
-    case 'answer': return wizardStep(key);
+    case 'answer': return beginSetup(key==='media'?'essential':key);
     case 'setup-back': return wizardStep();
-    case 'preset':
-      if (draft.preset!==key) {
-        draft.preset=key;
-        draft.client='';
-        draft.config=copy(state.config);
-        draft.config.services=[...presets[key].apps];
-      }
+    case 'preset': return beginSetup(key);
+    case 'player-help':
+      for (const button of $$('[data-do=player-help]')) button.setAttribute('aria-pressed',String(button.dataset.key===key));
+      $('#player-tip').textContent=playerTips[key][1];
+      return;
+    case 'continue-players':
+      if (!missingPlayer()) return wizardStep('features');
+      return;
+    case 'continue-features': return wizardStep(needsClient()?'client':'configure');
+    case 'continue-client':
+      if (!missingClient()) return wizardStep('configure');
+      return;
+    case 'skip-downloads':
+      changeFeatures(draft.features.filter(key=>!['automation','requests'].includes(key)));
+      draft.trail.pop();
       return wizardStep('configure');
     case 'new-compose': return register(key);
     case 'deploy': return reviewCompose('deploy');
@@ -1589,6 +1742,7 @@ document.addEventListener('change',event=>{
   if (el.name==='enabled') {
     for (const input of $$('.path-input input,.path-input button,textarea',el.closest('.path'))) input.disabled=!el.checked;
   }
+  if (el.name==='feature') selectFeature(el);
   if (['app','player','client'].includes(el.name)) selectApps(el);
   if (el.matches('#stack-name input')) $('#stack-name summary span').textContent=el.value;
 });

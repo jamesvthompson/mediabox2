@@ -7,14 +7,14 @@ Three workflows check `web-manager` and `main`. The individual app workflow runs
 | Workflow | Coverage |
 | --- | --- |
 | [Project checks](.github/workflows/checks.yml) | Shell syntax, Python unit tests, registry manifests, native Compose rendering and three real catalog deployments over HTTPS. The five-service test checks download paths and repeated connection setup. The six-service test exercises Plex and Seerr. |
-| [Individual app checks](.github/workflows/catalog.yml) | One Ubuntu runner per catalog selection. The 49 non-VPN cases exercise installation, startup, diagnostics, restart, backup and restore. Two isolated VPN cases check missing credentials and client startup without using a subscription. Template-only changes can run a subset. Manual dispatch runs the full catalog. |
+| [Individual app checks](.github/workflows/catalog.yml) | One Ubuntu runner per catalog selection. The 47 non-VPN cases exercise installation, startup, diagnostics, restart, backup and restore. Two isolated VPN cases check missing credentials and client startup without using a subscription. Template-only changes can run a subset. Manual dispatch runs the full catalog. |
 | [Web manager](.github/workflows/web.yml) | The HTTPS API, phone and desktop browser flows, original Mediabox import, independent stacks, catalog storage layouts and a clean Ubuntu 24.04 virtual machine. |
 
 The web workflow tests several boundaries that matter for existing installations.
 
 - **Stacks** registers an Nginx and PostgreSQL project using an override file, environment file, profile, file bind and named volume. It runs alongside Uptime Kuma and a separate imported Jellyfin stack. The test checks stale-plan rejection, per-service controls, updates, configuration recovery, preservation of source files, and that other stacks keep running.
 - **Migration** selects a subset of a stopped installation with nested and external media. It checks original file contents, withheld credentials, a stale review, manual export notices, folder permissions and removal of the old settings mount.
-- **Browser and API** cover pairing, guided setup, browsing stacks, monitoring without a player, multiple media servers, download client selection, a simulated port collision, release recommendations, app links, administrator controls, access restrictions, advanced Compose registration, folder discovery, updates and recovery.
+- **Browser and API** cover pairing, guided setup and media templates that start with player selection, optional add-ons, monitoring without a player, multiple media servers, conditional download client selection, a simulated port collision, release recommendations, app links, administrator controls, access restrictions, advanced Compose registration, folder discovery, updates and recovery.
 - **Guest** boots without Docker, downloads the exact commit's installer, attaches a test disk and provisions Jellyfin. It checks a synthetic video byte for byte and decodes it from another machine. It repeats playback after reboot and after recovering from a deliberately missing disk.
 
 ## Run local checks

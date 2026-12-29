@@ -1,17 +1,32 @@
 # Compare stacks and apps
 
-Choose **Guide me** to get a recommendation based on what you want to do. **Browse stacks** shows all six options. You can adjust any selection under **Customize apps** before installing.
+Choose **Guide me → Watch movies and TV** to build a media stack, or **Browse stacks** to start with one of the options below. Both media paths start with your choice of players. Use **Help me choose** to compare Plex, Jellyfin and Emby. You can run more than one.
 
-| Choose | When you want to… | What you get |
+| Choose | When you want to… | Suggested setup |
 | --- | --- | --- |
 | **Stream your library** | Play movies and shows you already own. | Any combination of Plex, Jellyfin and Emby. |
-| **Automated library** | Download and organize new movies and shows. | A media server, Sonarr for shows, Radarr for movies, Prowlarr for search sources and a download client. |
+| **Automated library** | Download and organize new movies and shows. | Your players, Sonarr for shows, Radarr for movies, Prowlarr for search sources and a download client. |
 | **Family requests** | Let household members request shows and movies. | Automated library plus Seerr for requests. |
 | **Complete media** | Handle requests, add subtitles and check service availability. | Family requests plus Bazarr for subtitles and Uptime Kuma for monitoring. |
 | **Server monitoring** | Check whether services are reachable and inspect container logs. | Uptime Kuma and Dozzle. Dozzle needs Docker socket access. |
 | **Pick individual apps** | Build your own stack or run a single tool. | An empty selection. The manager includes dependencies for the apps you choose. |
 
-The first four stacks require you to choose at least one media server, even when you customize them. For downloads, select SABnzbd or NZBGet for Usenet, or a [PIA VPN](ovpn/README.md) client for torrents. No server or download client is preselected. Monitoring, individual apps and existing Compose projects have no player requirement.
+The first four stacks require at least one player. Monitoring, individual apps and existing Compose projects work independently.
+
+## Choose add-ons
+
+Every add-on is optional. Media templates preselect suggested features. Clear them all for playback alone, or mix and match.
+
+| Feature | Apps and requirements |
+| --- | --- |
+| Download and organize movies and shows | Sonarr, Radarr, Prowlarr and a download client. |
+| Household requests | Seerr plus the download and organization tools. |
+| Subtitles | Bazarr, Sonarr and Radarr. Works with an existing library without a download client. |
+| Service alerts | Uptime Kuma checks availability and sends alerts you configure. |
+| Music | Navidrome streams your music collection. |
+| Audiobooks | Audiobookshelf streams your audiobooks. |
+
+Only downloads and requests take you to the download client screen. Choose SABnzbd or NZBGet for Usenet, or a [PIA VPN](ovpn/README.md) client for torrents. No player or client is preselected. If you lack a provider, skip downloads and requests. Review your apps by purpose and use **Customize apps** for individual changes before choosing folders and reviewing the final plan.
 
 After installation, open apps from **Your apps**. Use **Settings → Add apps** to expand a stack later. To replace a media server, add its replacement before removing the last one. The catalog contains 49 service templates, including six compatibility entries hidden from fresh selections.
 

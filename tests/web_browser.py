@@ -101,7 +101,9 @@ def setup_choices(page):
     browse = page.locator('[data-do=new-stack][data-key=browse]')
     back = page.locator('[data-do=setup-back]')
     proceed = page.locator('#choose-storage')
-    selected = page.locator('input[name=app]:checked')
+    players = page.locator('#continue-players')
+    features = page.locator('#continue-features')
+    client = page.locator('#continue-client')
     advice = page.locator('#advice')
     # Keep the release comparison deterministic and independent of external services.
     releases = {
@@ -118,8 +120,25 @@ def setup_choices(page):
     def preset(key):
         page.locator(f'[data-do=preset][data-key={key}]').click()
 
-    def choices():
+    def option(name, value):
+        return page.locator(f'input[name={name}][value={value}]')
+
+    def choices(name='app'):
+        selected = page.locator(f'input[name={name}]:checked')
         return set(selected.evaluate_all('inputs => inputs.map(x => x.value)'))
+
+    def check_player_step():
+        assert page.locator('input[type=checkbox][name=player]').count() == 3
+        assert not page.locator('[name=feature], [name=client], [name=app]').count()
+        assert not choices('player') and players.is_disabled()
+        check_width(page)
+
+    def media_template(key, server, expected):
+        preset(key)
+        check_player_step()
+        option('player', server).check()
+        players.click()
+        assert choices('feature') == expected
 
     guide.wait_for()
     assert browse.is_visible()
@@ -132,15 +151,42 @@ def setup_choices(page):
     page.locator('#dialog [data-do=close]').first.click()
     check_width(page)
 
-    stage('Following the guide and changing an answer before choosing a stack')
+    stage('Getting media server guidance without making an automatic choice')
     guide.click()
     answer('media')
-    answer('automate')
-    answer('complete')
-    assert page.locator('[data-do=preset]').count() == 1
-    preset('complete')
-    page.locator('[name=player][value=jellyfin]').check()
-    page.locator('[name=client][value=sabnzbd]').check()
+    check_player_step()
+    page.locator('#player-help > summary').click()
+    page.locator('[data-do=player-help][data-key=local]').click()
+    page.locator('#player-tip').filter(has_text='Jellyfin').wait_for()
+    assert not choices('player') and players.is_disabled()
+    check_width(page)
+    option('player', 'jellyfin').check()
+    players.click()
+
+    stage('Building the complete media stack from requests, subtitles and alerts')
+    assert page.locator('input[type=checkbox][name=feature]').count() == 6
+    assert not choices('feature') and not page.locator('[name=client]').count()
+    # Requests alone should pull in the automation tools.
+    for name in ('requests', 'subtitles', 'monitoring'):
+        option('feature', name).check()
+    assert option('feature', 'automation').is_checked()
+    assert option('feature', 'automation').is_disabled()
+    check_width(page)
+    features.click()
+    assert page.locator('input[type=radio][name=client]').count() == 4
+    assert not choices('client') and client.is_disabled()
+    check_width(page)
+    option('client', 'sabnzbd').check()
+    client.click()
+    automation = {'sonarr', 'radarr', 'prowlarr'}
+    family = automation | {'seerr'}
+    complete = family | {'bazarr', 'uptimekuma'}
+    assert choices() == complete | {'jellyfin', 'sabnzbd'}
+    assert not page.locator('[name=player], [name=client]').count()
+    summary = page.locator('#project-summary').inner_text()
+    assert all(name in summary for name in ('Jellyfin', 'Seerr', 'SABnzbd', 'Bazarr'))
+    assert not page.locator('#customize').evaluate('node => node.open')
+    check_width(page)
     proceed.click()
     assert page.locator('#storage input[name=DLDIR]').is_visible()
     page.locator('#review').click()
@@ -151,15 +197,16 @@ def setup_choices(page):
     check_width(page)
     page.locator('#dialog [data-do=close]').first.click()
     page.locator('#storage [data-do=back]').click()
-    back.click()  # Recommendation
-    back.click()  # Automation options
-    back.click()  # Existing library or automation
-    answer('essential')
-    assert page.locator('[data-do=preset][data-key=essential]').is_visible()
-    back.click()
-    back.click()
+    back.click()  # Downloader
+    assert choices('client') == {'sabnzbd'}
+    back.click()  # Features
+    assert {'requests', 'subtitles', 'monitoring'} <= choices('feature')
+    back.click()  # Media servers
+    assert choices('player') == {'jellyfin'}
+    back.click()  # Goal
+
+    stage('Choosing server monitoring without a player or media folders')
     answer('monitoring')
-    preset('monitoring')
     assert not page.locator('[name=player], [name=client]').count()
     assert choices() == {'dozzle', 'uptimekuma'}
     proceed.click()
@@ -168,7 +215,6 @@ def setup_choices(page):
     assert not page.locator('#storage, [name=gpu], [name=channel]').count()
     check_width(page)
     page.locator('#dialog [data-do=close]').first.click()
-    back.click()  # Recommendation
     back.click()  # Goal
     back.click()  # Start
 
@@ -194,8 +240,9 @@ def setup_choices(page):
     sabnzbd = page.locator('[name=app][value=sabnzbd]')
     sabnzbd.check()
     page.locator('[name=app][value=nzbget]').check()
-    advice.filter(has_text='Newest release · SABnzbd').wait_for()
-    assert all(text in advice.inner_text() for text in ('8085', 'SABnzbd', 'NZBGet'))
+    advice.filter(has_text='Newest release · SABnzbd').filter(has_text=releases['sabnzbd']['date']).wait_for()
+    warning = advice.inner_text()
+    assert all(text in warning for text in ('8085', 'SABnzbd', 'NZBGet'))
     assert proceed.is_disabled()
     check_width(page)
     advice.locator('[data-do=drop-choice][data-key=nzbget]').click()
@@ -207,62 +254,95 @@ def setup_choices(page):
     assert proceed.is_enabled()
     back.click()
 
-    stage('Requiring a deliberate server choice for every media stack')
-    automation = {'sonarr', 'radarr', 'prowlarr'}
-    family = automation | {'seerr'}
-    for key, apps in [('essential', set()), ('standard', automation),
-                      ('complete', family | {'bazarr', 'uptimekuma'}), ('family', family)]:
-        preset(key)
-        assert choices() == apps
-        assert not page.locator('#customize').evaluate('node => node.open')
-        assert page.locator('input[type=checkbox][name=player]').count() == 3
-        assert page.locator('[name=client]').count() == (4 if apps else 0)
-        assert not page.locator('[name=player]:checked, [name=client]:checked').count()
-        assert 'Choose Plex, Jellyfin or Emby' in page.locator('#selection-names').inner_text()
-        assert proceed.is_disabled()
-        check_width(page)
-        if key != 'family':
-            back.click()
+    stage('Checking server choice and optional features for each media template')
+    media_template('standard', 'emby', {'automation'})
+    features.click()
+    assert not choices('client') and client.is_disabled()
+    back.click()  # Features
+    back.click()  # Media servers
+    back.click()  # Templates
 
-    stage('Switching servers and clients while keeping custom app choices')
+    stage('Skipping downloads while keeping subtitles and monitoring')
+    family_features = {'automation', 'requests'}
+    media_template('complete', 'emby', family_features | {'subtitles', 'monitoring'})
+    features.click()
+    assert not choices('client') and client.is_disabled()
+    page.locator('[data-do=skip-downloads]').click()
+    # Bazarr needs the organizers even without downloads.
+    assert choices() == {'emby', 'sonarr', 'radarr', 'bazarr', 'uptimekuma'}
+    assert proceed.is_enabled()
+    back.click()
+    assert choices('feature') == {'subtitles', 'monitoring'}
+    back.click()  # Media servers
+    back.click()  # Templates
+
+    stage('Enforcing the media server and downloader choices in Customize')
+    media_template('family', 'emby', family_features)
+    features.click()
+    option('client', 'sabnzbd').check()
+    client.click()
+    assert choices() == family | {'emby', 'sabnzbd'}
     page.locator('#customize summary').first.click()
-    add_on = page.locator('[name=app][value=uptimekuma]')
-    add_on.check()
+    option('app', 'uptimekuma').check()
+    option('app', 'emby').uncheck()
     assert proceed.is_disabled()
-    page.locator('[name=player][value=emby]').check()
+    assert 'Choose Plex, Jellyfin or Emby' in page.locator('#selection-names').inner_text()
+    option('app', 'emby').check()
+    option('app', 'sabnzbd').uncheck()
+    assert proceed.is_disabled()
     assert 'Choose a downloader' in page.locator('#selection-names').inner_text()
-    assert proceed.is_disabled()
-    page.locator('[name=client][value=sabnzbd]').check()
-    assert proceed.is_enabled() and add_on.is_checked()
-    page.locator('[name=app][value=emby]').uncheck()
-    assert proceed.is_disabled() and not page.locator('[name=player]:checked').count()
-    page.locator('[name=player][value=emby]').check()
-    page.locator('[name=app][value=sabnzbd]').uncheck()
-    assert proceed.is_disabled() and not page.locator('[name=client]:checked').count()
-    page.locator('[name=client][value=sabnzbd]').check()
+    option('app', 'sabnzbd').check()
+    assert proceed.is_enabled()
+    proceed.click()
+    page.locator('#storage [data-do=back]').click()
+    assert choices() == family | {'emby', 'sabnzbd', 'uptimekuma'}
 
-    stage('Keeping multiple media servers with a nonblocking overlap notice')
-    players = [page.locator(f'[name=player][value={key}]') for key in ('emby', 'jellyfin', 'plex')]
-    for player in players:
-        player.check()
+    stage('Editing the downloader, features and players while keeping custom apps')
+    back.click()
+    assert choices('client') == {'sabnzbd'}
+    option('client', 'nzbget').check()
+    back.click()
+    assert family_features <= choices('feature')
+    option('feature', 'subtitles').check()
+    back.click()
+    assert choices('player') == {'emby'}
+    option('player', 'jellyfin').check()
+    option('player', 'plex').check()
     advice.filter(has_text='media servers').wait_for()
-    assert choices() == family | {'emby', 'jellyfin', 'plex', 'sabnzbd', 'uptimekuma'}
+    assert players.is_enabled()
+    check_width(page)
+    players.click()
+    assert family_features | {'subtitles'} <= choices('feature')
+    features.click()
+    assert choices('client') == {'nzbget'}
+    client.click()
+    assert choices() == complete | {'emby', 'jellyfin', 'plex', 'nzbget'}
     assert proceed.is_enabled()
     check_width(page)
     proceed.click()
     page.locator('#storage [data-do=back]').click()
-    assert all(player.is_checked() for player in players)
-    assert page.locator('[name=client][value=sabnzbd]').is_checked()
-    for player in players:
-        assert proceed.is_enabled()
-        player.uncheck()
-    assert proceed.is_disabled() and not page.locator('[name=player]:checked').count()
-    page.locator('[name=player][value=plex]').check()
-    page.locator('[name=client][value=nzbget]').check()
+    back.click()  # Downloader
+    back.click()  # Features
+    back.click()  # Media servers
+    assert choices('player') == {'emby', 'jellyfin', 'plex'}
+    for name in ('emby', 'jellyfin', 'plex'):
+        assert players.is_enabled()
+        option('player', name).uncheck()
+    assert players.is_disabled()
+    option('player', 'plex').check()
+    players.click()
+    option('feature', 'subtitles').uncheck()
+    features.click()
+    client.click()
     assert choices() == family | {'plex', 'nzbget', 'uptimekuma'}
-    back.click()
-    preset('essential')
-    page.locator('[name=player][value=jellyfin]').check()
+    back.click()  # Downloader
+    back.click()  # Features
+    back.click()  # Media servers
+    back.click()  # Templates
+
+    stage('Choosing a standalone player with no extra features or downloader')
+    media_template('essential', 'jellyfin', set())
+    features.click()
     assert choices() == {'jellyfin'}
     check_width(page)
     proceed.click()
@@ -293,6 +373,9 @@ def provision(page, admin, player):
     page.locator(LAUNCH).wait_for()
     assert page.url == URL+'/#home/my-stack'
     assert page.locator(LAUNCH).get_attribute('target') == '_blank'
+    page.locator('#media-checklist summary').click()
+    assert 'scan your media folders' in page.locator('#media-checklist').inner_text()
+    assert 'Usenet' not in page.locator('#media-checklist').inner_text()
     page.locator('#launcher-settings > summary').click()
     assert page.locator('[data-do=update-all]').is_visible()
     assert page.locator('[data-do=catalog]').is_visible()
@@ -335,6 +418,34 @@ def launcher(page):
     page.goto(URL)
     page.locator(LAUNCH).wait_for()
     page.locator('a[href="#stacks"]').click()
+
+
+def desktop_addons(page):
+    stage('Choosing music and audiobooks without downloads in a new desktop stack')
+    page.locator('[data-do=new-stack][data-key=guide]').click()
+    page.locator('[data-do=answer][data-key=media]').click()
+    assert page.locator('#continue-players').is_disabled()
+    page.locator('[name=player][value=plex]').check()
+    check_width(page)
+    page.locator('#continue-players').click()
+    for key in ('music', 'audiobooks'):
+        page.locator(f'[name=feature][value={key}]').check()
+    check_width(page)
+    page.locator('#continue-features').click()
+    assert not page.locator('[name=client]').count()
+    selected = page.locator('[name=app]:checked').evaluate_all('inputs => inputs.map(x => x.value)')
+    assert set(selected) == {'plex', 'navidrome', 'audiobookshelf'}
+    page.locator('#customize summary').first.click()
+    page.locator('[name=app][value=navidrome]').uncheck()
+    page.locator('[data-do=setup-back]').click()
+    page.locator('[name=feature][value=monitoring]').check()
+    page.locator('#continue-features').click()
+    assert not page.locator('[name=app][value=navidrome]').is_checked()
+    assert 'Navidrome' in page.locator('#selection-names').inner_text()
+    assert page.locator('[name=app][value=uptimekuma]').is_checked()
+    assert page.locator('#choose-storage').is_enabled()
+    check_width(page)
+    page.goto(URL+'/#stacks')
 
 
 def compose_stack(page):
@@ -517,6 +628,7 @@ def main():
             desktop = open_page(browser, DESKTOP, errors)
             login(desktop, admin)
             launcher(desktop)
+            desktop_addons(desktop)
             compose_stack(desktop)
             snapshot = controls(desktop)
             refresh_storage(desktop)

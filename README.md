@@ -4,7 +4,7 @@
 
 Run and open your home server apps from a phone or computer. A **stack** is a group of Docker apps you manage together. Answer a few questions, choose a ready-made stack or [import an original Mediabox installation](#import-an-original-mediabox-server). Each stack has its own settings and controls.
 
-Only two management containers run alongside your projects. The HTTPS interface talks to a private worker over a local socket. Only the worker needs Docker access. The installer builds both images locally. No host application runtime or extra dashboard is required.
+The HTTPS web interface runs in its own Docker container and talks to a private worker container through a local socket. Of these two containers, only the worker controls Docker. The installer builds both images locally. No host application runtime or extra dashboard is required.
 
 ## Install on Ubuntu Server 24.04
 
@@ -25,14 +25,17 @@ To install from a checkout, run `bash install.sh` in the repository. A standalon
 
 ## Create a stack from applications
 
-1. Choose **Guide me** for a recommendation or **Browse stacks** to compare [the options](ECOSYSTEM.md).
-2. Choose your stack. For example, **Stream your library** plays files you already have. **Server monitoring** watches services and logs without requiring a player or media folders.
-3. For a media stack, select one or more of Plex, Jellyfin and Emby. They can share the same media folders. If the stack includes downloads, choose a download client too. Neither choice has a default. Use **Customize apps** to adjust the selection.
-4. Check any requested folders and credentials. Review the apps, dependencies, ports, storage permissions and warnings before installing.
+1. Choose **Guide me → Watch movies and TV** or pick a media setup under **Browse stacks**. [Server monitoring and individual apps](ECOSYSTEM.md) work independently without a player.
+2. Choose one or more players from Plex, Jellyfin and Emby. None is preselected. Open **Help me choose** to compare them. They can share the same media folders.
+3. Select optional **Add-ons** for downloads, household requests, subtitles, alerts, music or audiobooks. Ready-made stacks suggest features here. Clear all the boxes for playback alone.
+4. Downloads and household requests require a download client. Choose one on the next screen, or skip both features if you don't have a provider.
+5. Review the apps by purpose and use **Customize apps** to adjust them. Confirm any requested folders and credentials, then check the final plan, ports, permissions and warnings before installing.
 
 ## Open and manage your apps
 
 After installation, **Your apps** shows the stack's app links. Select an app to open it in a new tab and finish its own sign-in or setup. Returning to the manager's base URL opens the last catalog stack you visited in this browser when available. Use **Stacks** to switch or add projects.
+
+For media stacks, expand **Finish setting up your apps** below the app links for a checklist tailored to the apps you installed.
 
 As administrator, open **Settings → Add apps** to browse the catalog or **Settings → Update stack** to review updates for the current stack. Apply the changes when ready. To replace your only media server, add its replacement first.
 
