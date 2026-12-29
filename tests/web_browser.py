@@ -248,6 +248,7 @@ def setup_choices(page):
     stage('Choosing Essential or Advanced without preselecting a player')
     answer('media')
     option('level','essential').check()
+    assert page.locator('.steps li').count()==2
     assert players.is_enabled() == bool(choices('player'))
     option('player','jellyfin').check()
     players.click()
@@ -255,6 +256,7 @@ def setup_choices(page):
     assert not page.locator('[name=feature], [name=app]').count()
     page.locator('#storage [data-do=back]').click()
     option('level','advanced').check()
+    assert page.locator('.steps li').count()==4
     option('player','plex').check()
     players.click()
     page.locator('#extra-tools[open]').wait_for()
@@ -306,6 +308,7 @@ def setup_choices(page):
     page.locator('#dialog [data-do=close]').first.click()
     back.click()
     bundle('private')
+    assert not option('app','portainer').count() and not option('app','dozzle').count()
     assert proceed.is_disabled()
     option('app','immich').check()
     proceed.click()

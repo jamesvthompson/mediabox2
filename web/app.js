@@ -14,6 +14,11 @@ const scoped = (path,query='') => `${path}?stack=${encodeURIComponent(stack)}${q
 let stack='', navigation=0;
 const folders = {MOVIEDIR:'Movies', TVDIR:'TV shows', MUSICDIR:'Music', MISCDIR:'Other media', DLDIR:'Downloads'};
 const glyphs = {
+  photo:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2Zm-2 13 5-5 3 3 5-6 5 6M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0',
+  channels:'M4 6h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V8q0-2 2-2Zm4-4 4 4 4-4m-6 8 5 3-5 3Z',
+  document:'M5 2h9l5 5v15H5Zm9 0v6h5M9 12h6m-6 4h4',
+  alert:'M5 16q2-3 2-8a5 5 0 0 1 10 0q0 5 2 8H5Zm5 4q2 2 4 0',
+  unpack:'M12 3 3 8l9 5 9-5-9-5ZM3 8v9l9 5 9-5V8m-9 5v9m-5-16 10 5',
   music:'M9 18V5l12-2v13M9 9l12-2M9 18a3.5 3 0 1 1-7 0 3.5 3 0 0 1 7 0m12-2a3.5 3 0 1 1-7 0 3.5 3 0 0 1 7 0',
   book:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
   help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 5 2.25L12 13v1m0 3v.1',
@@ -342,11 +347,13 @@ async function enqueue(path, data) {
   await navigate();
   if (state && pending(latest())) notice('Task started. You can close this window.');
 }
+const appGlyphs={immich:'photo',paperless:'document',dispatcharr:'channels',unpackerr:'unpack',
+  scrutiny:'storage',gotify:'alert',gluetun:'shield',tailscale:'route',tracearr:'activity','filebrowser-quantum':'folder'};
 function mark(a) {
   const hue=[...a.id].reduce((v,ch)=>v+ch.charCodeAt(0),0)%7;
   const monogram=(a.name.match(/[A-Z\d]/g)||[]).slice(0,2).join('')||a.name.slice(0,2).toUpperCase();
   const image=/^[\w.-]+\.png$/i.test(a.icon)?`<img alt="" loading="lazy" src="/icons/${esc(a.icon)}">`:'';
-  return `<span class="mark color-${hue}" aria-hidden="true">${esc(monogram)}${image}</span>`;
+  return `<span class="mark color-${hue}" aria-hidden="true">${icon(appGlyphs[a.id])||esc(monogram)}${image}</span>`;
 }
 document.addEventListener('error',e=>{if(e.target.matches?.('.mark img')) e.target.remove();},true);
 function appStatus(a) {
@@ -436,7 +443,7 @@ function stacks() {
     </button>
     <button type="button" class="start-card" data-do="new-stack" data-key="browse">
       ${icon('stacks')}<b>Browse stacks</b>
-      <span>Start with a ready-made setup for streaming or monitoring, or choose individual apps.</span>
+      <span>Choose a setup for streaming, photos, documents or server health, or pick your own apps.</span>
       <strong>See all options ${icon('right')}</strong>
     </button>
   </div>
@@ -646,10 +653,16 @@ function home() {
 function appDialog(id) {
   const a=idOf(id), url=launchUrl(a);
   const tip=a.tip;
+  const helpers=a.companions?.map(h=>h.name)||[];
+  const remote=(state.privateApps||[]).map(key=>nameOf(key)+' · HTTPS '+state.remotePorts[key]);
   const lastPlayer=playerApps.includes(id)&&selected().filter(app=>playerApps.includes(app.id)).length===1;
   modal(a.name,`<div class="app-intro">${mark(a)}<div>${appStatus(a)}<p>${esc(a.description)}</p></div></div>
     <div id="app-advice" class="advice"></div>
     ${tip?`<div class="hint">${esc(tip)}</div>`:''}
+    ${helpers.length?details('Managed with this app',listText(helpers)):''}
+    ${id==='tailscale'&&remote.length?details('Shared on your private network',listText(remote)):''}
+    ${id==='scrutiny'?`<p>${state.monitored?.length?'Monitoring '+esc(state.monitored.join(', ')):'No disks selected. Choose disks to start monitoring.'}</p>`:''}
+    ${id==='gluetun'?'<p>For the first sign-in, read the temporary admin password in the gluetun-qbit container log on the server. Change it in qBittorrent.</p>':''}
     ${a.local?'<p>This page is local to the server. Use its browser or a trusted tunnel.</p>':''}
     <div class="buttons">${url&&healthy(a)?`<a class="button primary" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Open ${esc(a.name)}${icon('external')}</a>`:''}
     ${id==='jellyfin'&&state.jellyfinNew&&healthy(a)?btn('jellyfin','Set up Jellyfin','right'):''}
@@ -673,7 +686,7 @@ const isClassic=id=>Object.hasOwn(classicTools,id);
 const catalogApps=()=>state.apps.filter(a=>a.risk!=='legacy'||a.selected);
 function catalogCards(setup=false) {
   const ids=setup?draft.config.services:state.config.services;
-  const choices=catalogApps();
+  const choices=catalogApps().filter(a=>!setup||draft.preset!=='private'||state.remotePorts?.[a.id]);
   const groups=[...new Set(choices.map(a=>a.category))].sort();
   const rows=choices.map(a=>{
     const id=esc(a.id), included=ids.includes(a.id);
@@ -1022,16 +1035,16 @@ function featureApps(keys) {
   return [...ids];
 }
 const presets={
-  photos:{bundle:true,name:'Family photos',icon:'household',apps:['immich'],
+  photos:{bundle:true,name:'Family photos',icon:'photo',apps:['immich'],
     description:'Back up phone photos and videos, search by face or place, and share albums privately.',
     needs:'Create the first Immich account after installation. Photos live in this stack, so allow room for uploads and a separate backup.'},
-  documents:{bundle:true,name:'Digital filing cabinet',icon:'folder',apps:['paperless'],
+  documents:{bundle:true,name:'Digital filing cabinet',icon:'document',apps:['paperless'],
     description:'Turn scanned receipts, bills and PDFs into a searchable document library.',
     needs:'Paperless-ngx stores documents privately in this stack. Upload a sample file after creating your account.'},
   health:{bundle:true,name:'Server health',icon:'activity',apps:['uptimekuma','dozzle','scrutiny','gotify'],
     description:'Check uptime, read container logs, watch disk health and send alerts to your phone.',
     needs:'Choose the drives Scrutiny can read during review. Dozzle needs Docker access. Use a Gotify token to connect your alerts after setup.'},
-  live:{bundle:true,name:'Live TV & channels',icon:'play',features:[],apps:['dispatcharr','tunarr'],
+  live:{bundle:true,name:'Live TV & channels',icon:'channels',features:[],apps:['dispatcharr','tunarr'],
     description:'Organize a TV subscription or turn your library into scheduled channels.',
     needs:'Dispatcharr needs your own authorized TV source. Tunarr creates channels from your existing library. Keep either or both.'},
   private:{bundle:true,name:'Private remote access',icon:'shield',apps:['tailscale'],
@@ -1104,6 +1117,7 @@ function beginSetup(key) {
     draft.preset=key;
     draft.features=[...(preset.features||[])];
     draft.level=key==='live'?'advanced':'recommended';
+    draft.savedExtras=null;
     draft.client='';
     draft.config=copy(state.config);
     draft.config.services=[...featureApps(draft.features),...(preset.apps||[])];
@@ -1180,7 +1194,7 @@ const setupBack=()=>btn('setup-back','Back','left','back-button');
 const adviceBox='<div id="advice" class="advice" aria-live="polite"></div>';
 function chooseStack(view) {
   const recovery=state.backups?.length?details('Restore from a backup',snapshotRows()):'';
-  const advanced=`<details id="advanced-stacks"><summary>Advanced stacks</summary>
+  const advanced=`<details id="advanced-stacks"><summary>Advanced stacks <span>Photos, documents, live TV, health and remote access</span></summary>
     <p>Choose a project and we’ll include the databases and background services it needs.</p>
     <div class="recipes">${Object.keys(presets).filter(id=>presets[id].bundle).map(stackCard).join('')}</div></details>`;
   if (view==='browse') {
@@ -1264,7 +1278,7 @@ function chooseFeatures() {
     <span class="stat-symbol">${icon(f.icon)}</span><span><b>${f.title}</b><span>${f.text}</span>
     <small>${esc(joinNames(f.apps))}${key==='requests'?' + library automation':key==='automation'?' + your downloader':''}</small></span>
   </label>`).join('');
-  const suggested=presets[draft.preset].features.length?`We’ve marked the features in ${presets[draft.preset].name}. Keep only what you’ll use.`:
+  const suggested=draft.preset==='live'?'We included Dispatcharr and Tunarr below. Keep either TV source or use both.':presets[draft.preset].features.length?`We’ve marked the features in ${presets[draft.preset].name}. Keep only what you’ll use.`:
     'Just playing your own files? You can leave everything off and add features later.';
   wizardShell('What else should your server do?',suggested,
     `<div class="addons">${cards}
@@ -1387,7 +1401,7 @@ function setup() {
       </div>
       ${adviceBox}
     </div>
-    <details id="customize" ${['custom','private'].includes(draft.preset)?'open':''}><summary>Customize apps</summary>${catalogCards(true)}</details>`;
+    <details id="customize" ${['custom','private'].includes(draft.preset)?'open':''}><summary>${draft.preset==='private'?'Choose apps for private access':'Customize apps'}</summary>${catalogCards(true)}</details>`;
   wizardShell(p.features?'Your media setup':p.name,p.needs||'Here’s what each app will do for you. Go back to change features or customize the list below.',body,setupBack());
   countSelected();
 }
@@ -1824,10 +1838,17 @@ async function handleClick(control) {
       return;
     case 'continue-players':
       if (!missingPlayer()&&draft.level==='essential') {
+        draft.savedExtras??={features:draft.features,client:draft.client,apps:draft.config.services.filter(id=>!playerApps.includes(id))};
         draft.config.services=draft.config.services.filter(id=>playerApps.includes(id));
         draft.features=[];
         draft.client='';
         return wizardStep('storage');
+      }
+      if (!missingPlayer()&&draft.savedExtras) {
+        draft.config.services.push(...draft.savedExtras.apps);
+        draft.features=draft.savedExtras.features;
+        draft.client=draft.savedExtras.client;
+        draft.savedExtras=null;
       }
       if (!missingPlayer()) return wizardStep('features');
       return;
@@ -1961,7 +1982,11 @@ document.addEventListener('change',event=>{
     for (const input of $$('.path-input input,.path-input button,textarea',el.closest('.path'))) input.disabled=!el.checked;
   }
   if (el.name==='GLUETUN_PROVIDER') vpnFields();
-  if (el.name==='level') {draft.level=el.value; playerStatus();}
+  if (el.name==='level') {
+    draft.level=el.value;
+    $('.steps').outerHTML=setupProgress();
+    playerStatus();
+  }
   if (el.name==='feature') selectFeature(el);
   if (['app','player','client','tool'].includes(el.name)) selectApps(el);
   if (el.matches('#stack-name input')) $('#stack-name summary span').textContent=el.value;

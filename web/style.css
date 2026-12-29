@@ -645,3 +645,8 @@ dialog .actions { border-top:1px solid var(--line); padding-top:20px }
   .setup-level small { margin-top:0 }
   #advanced-stacks .recipes { grid-template-columns:1fr }
 }
+.mark .ico { width:60%; height:60% }
+#advanced-stacks summary span { color:var(--muted); font-size:.87rem; font-weight:450; padding-left:10px }
+@media (max-width:690px) {
+  #advanced-stacks summary span { display:block; margin:5px 0 0 8px }
+}
