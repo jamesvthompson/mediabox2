@@ -8,6 +8,8 @@
 !webserver/**
 !lib/
 !lib/*.py
+lib/mediabox.py
+lib/storage.py
 !modules/
 !modules/*.yml
 !ovpn/

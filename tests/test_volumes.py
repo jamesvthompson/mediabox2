@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'lib'))
+import first_run
 import volumes as v
 
 
@@ -112,6 +113,43 @@ class Storage(unittest.TestCase):
         self.env['MOVIEDIR'] = str(self.disk/'completed/movies')
         with self.assertRaisesRegex(ValueError,'separate'):
             self.prepare()
+
+    def test_setup_tips_match_enabled_player_binds(self):
+        self.choose('jellyfin plex emby', enabledPaths=['MOVIEDIR'],
+                    extra={'MOVIEDIR':[str(self.disk),str(self.disk/'Films')],
+                           'TVDIR':[str(self.disk/'TV Shows')]})
+        for name in self.names:
+            with self.subTest(name=name):
+                targets = set(self.binds(name))
+                self.assertEqual(set(v.player_paths(self.env, name)), targets)
+                tip = first_run.setup_tip(name, self.env)
+                self.assertTrue(all(target in tip for target in targets))
+                self.assertNotRegex(tip, r'/tv|/music|/misc')
+                self.assertNotIn(str(self.disk),tip)
+        self.choose('plex', enabledPaths=[])
+        tip = first_run.setup_tip('plex', self.env)
+        self.assertIn('Storage', tip)
+        self.assertNotIn('/', tip)
+
+    def test_setup_tips_follow_queue_and_manager_paths(self):
+        self.env.update(TVDIR=str(self.root/'TV Shows'), MOVIEDIR=str(self.root/'Movies'),
+                        MUSICDIR=str(self.root/'MP3'))
+        for optimized in (False, True):
+            self.choose('sonarr radarr lidarr', optimized=optimized)
+            for name,key in v.MANAGERS.items():
+                path = '/data/'+Path(self.env[key]).name if optimized else '/'+v.PATHS[key]
+                self.assertIn(path, first_run.setup_tip(name, self.env))
+            queue = '/data/downloads' if optimized else '/data'
+            for name in v.CLIENTS:
+                self.assertIn(queue, self.binds(name))
+                tip = first_run.setup_tip(name, self.env)
+                self.assertIn(queue+'/completed', tip)
+                self.assertIn(queue+'/incomplete', tip)
+            for name in ('sickchill','headphones','couchpotato'):
+                self.assertIn(queue+'/completed', self.binds(name))
+                self.assertIn(queue+'/completed', first_run.setup_tip(name, self.env))
+        for name in first_run.TIPS:
+            self.assertNotIn('mediabox.sh', first_run.setup_tip(name, self.env))
 
     def test_optimized_managers_and_hardlink_probe(self):
         self.choose('sonarr radarr lidarr qbittorrentvpn',optimized=True)

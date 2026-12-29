@@ -7,7 +7,10 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from settings import CLIENTS, PATHS, ROOT, SOURCE, require
+if __package__:
+    from .settings import CLIENTS, PATHS, ROOT, SOURCE, require
+else:
+    from settings import CLIENTS, PATHS, ROOT, SOURCE, require
 
 HOSTINFO = Path('/host/mountinfo')
 UUIDS = Path('/host/uuid')
@@ -71,6 +74,27 @@ def manager_path(env, key):
     return '/' + PATHS[key]
 
 
+def queue_root(env):
+    return '/data/downloads' if _options(env).get('optimized') else '/data'
+
+
+def numbered_paths(target, count):
+    return [target] + [f'{target}-{n}' for n in range(2, count+2)]
+
+
+def player_paths(env, name):
+    """Return only the container folders available to this player, even when a disk is offline."""
+    require(name in PLAYERS, 'Choose a media player.')
+    opts = _options(env)
+    paths = []
+    for spec in _templates(name):
+        match = MEDIA.fullmatch(spec)
+        if match and match[1] in opts.get('enabledPaths', LIBRARIES):
+            count = len(opts.get('extra', {}).get(match[1], []))
+            paths.extend(numbered_paths(match[3], count))
+    return paths
+
+
 def _templates(name):
     """Read the catalog's single-quoted short binds. Fail closed on schema changes."""
     require(re.fullmatch('[a-z0-9_-]+',name), 'Unknown service.')
@@ -123,8 +147,8 @@ class _Plan:
                         self.bind(name, dl.parent, '/data')
                     self.need(path, True)
                 elif key == 'DLDIR' and not sub:
-                    if optimized and name in CLIENTS and target == '/data':
-                        target = '/data/downloads'
+                    if name in CLIENTS and target == '/data':
+                        target = queue_root(env)
                     for child in ('completed','incomplete'):
                         if narrow:
                             self.bind(name, dl/child, target+'/'+child)
@@ -135,11 +159,12 @@ class _Plan:
                 else:
                     self.bind(name, path, target, bool(ro))
                     if optimized and key == 'DLDIR' and target == '/data/completed':
-                        self.bind(name, path, '/data/downloads/completed', bool(ro))
+                        self.bind(name, path, queue_root(env)+'/completed', bool(ro))
                     if name in PLAYERS:
-                        for number, value in enumerate(extra.get(key, []), 2):
+                        additional = extra.get(key, [])
+                        for value, destination in zip(additional, numbered_paths(target, len(additional))[1:]):
                             require(_path(value) != path, f'Remove duplicate library {value}.')
-                            self.bind(name, _path(value), f'{target}-{number}', True)
+                            self.bind(name, _path(value), destination, True)
         if 'DLDIR' in self.keys:
             for p in libraries:
                 require(not dl.is_relative_to(p) and not p.is_relative_to(dl/'completed')

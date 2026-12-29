@@ -17,7 +17,9 @@ for component in ('worker','web'):
     assert container['HostConfig']['ReadonlyRootfs']
     assert any(m['Source']=='/var/run/docker.sock' for m in container['Mounts']) == (component=='worker')
     assert not container['Config']['User'].startswith('0:')
-print('51 entries, pairing, socket isolation and non-root services verified')
+subprocess.run(['docker','exec','mediabox-management-worker-1','python3','-c',
+                "from pathlib import Path; assert not any(Path('/opt/mediabox/lib', name).exists() for name in ('mediabox.py','storage.py'))"], check=True)
+print('51 entries, pairing, socket isolation, non-root services and headless worker verified')
 subprocess.run(['docker','stats','--no-stream','--format','{{.Name}} {{.MemUsage}} {{.CPUPerc}}',
                 'mediabox-management-web-1','mediabox-management-worker-1'], check=True)
 cfg = state['config']
@@ -43,6 +45,8 @@ api.request('apply',dict(id=preview['id']),expected=(400,409))
 assert not (ROOT/'appdata/content').exists() and p['add']==['jellyfin']
 apply(p)
 assert set(os.listdir(ROOT/'appdata/content'))=={'movies'}
+tip = next(app['tip'] for app in api.state()['apps'] if app['id']=='jellyfin')
+assert '/media/movies' in tip and '/media/tv' not in tip
 assert plan()['unchanged']
 print('No arbitrary directories, no replay, no unused media folders')
 api.job('action',dict(action='doctor'))

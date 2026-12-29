@@ -23,7 +23,7 @@ class Manager(TestCase):
                         MB_STORAGE='{}',MB_SHARED='["jellyfin","portainer"]',PIAPASS='fixture-only')
         self.old = Mock(env=self.env,ids=['jellyfin','portainer'])
         for target in (patch.object(worker,'ROOT',self.root),
-                       patch.object(worker.mediabox,'current',return_value=self.old),
+                       patch.object(worker.project,'current',return_value=self.old),
                        patch.object(worker,'status',return_value={}),
                        patch.object(worker,'addresses',return_value={'192.168.1.20':'192.168.1.0/24'}),
                        patch.object(engine,'verify_mounts')):

@@ -10,6 +10,12 @@ import socket
 import tempfile
 from urllib.parse import urlencode
 
+if __package__:
+    from . import first_run, volumes
+else:
+    import first_run
+    import volumes
+
 
 def _write_public(path, data):
     """Atomic replacement, including if an old file was a symlink."""
@@ -190,7 +196,7 @@ def _register(call, resource, implementation, target, values, apply, sab_ip=None
         return "OK: matching entry already present. Credentials unchanged"
     if "password" in values and not values["password"]:
         if apply:
-            return "Next: run connect interactively and enter this client's Web UI credentials"
+            return "Next: select this client and enter its Web UI credentials when connecting"
         return "Plan: enter Web UI credentials, test connection and register"
     if not apply:
         return ("Plan: add missing SABnzbd category, test and register" if sab_ip
@@ -244,18 +250,18 @@ def _folder(call, path, apply):
     return "OK: root folder added"
 
 
-def next_steps(selected):
+def next_steps(selected, env=None):
     """Manual tasks for this selection. Internal hostnames are for apps, not browsers."""
+    env = env or {}
     selected = set(selected)
     players = []
     for name, port in (("plex", 32400), ("jellyfin", 8096), ("emby", 8096)):
         if name in selected:
             players.append(f"{name}:{port}")
-            folders = ("/media/tv, /media/movies, /media/music and /media/misc" if name == "jellyfin"
-                       else "/data/tvshows, /data/movies, /data/music and /data/misc")
-            yield f"Next: {name} — select the libraries you use from {folders}"
+            yield f"Next: {name} — {first_run.setup_tip(name, env)}"
     if selected & _CLIENTS.keys():
-        yield "Next: check completed downloads at /data/completed and temporary files at /data/incomplete"
+        root = volumes.queue_root(env)
+        yield f"Next: check completed downloads at {root}/completed and temporary files at {root}/incomplete"
     if selected & {"delugevpn", "qbittorrentvpn"}:
         yield "Next: verify VPN routing and the kill switch before starting transfers"
     if "prowlarr" in selected:
@@ -267,7 +273,7 @@ def next_steps(selected):
     if "bazarr" in selected:
         yield f"Next: Bazarr — connect {managers or 'your managers'} and select subtitle languages"
     if "lidarr" in selected:
-        yield "Next: Lidarr — choose /music and configure your indexers and download client manually"
+        yield "Next: Lidarr — " + first_run.setup_tip("lidarr", env)
     for name, path in (("navidrome", "/music"), ("audiobookshelf", "/audiobooks and /podcasts"),
                        ("komga", "/data")):
         if name in selected:
@@ -278,10 +284,8 @@ def connect(root, selected, env, *, apply=False):
     """Check or add supported links. Call only for the running local project."""
     root = Path(root)
     result = []
-    managers = {"sonarr": "/tv", "radarr": "/movies"}
-    if 'MB_STORAGE' in env:
-        import volumes
-        managers = {s:volumes.manager_path(env, k) for s,k in volumes.MANAGERS.items() if s in managers}
+    managers = {s: volumes.manager_path(env, k) for s, k in volumes.MANAGERS.items()
+                if s in selected and s in _APPS}
     clients = sorted(set(selected) & _CLIENTS.keys())
     password_clients = set(clients) - {"sabnzbd"}
     if set(selected) & managers.keys():
@@ -334,5 +338,5 @@ def connect(root, selected, env, *, apply=False):
                 report(f"{app} to {client}", downloader, app, client)
     if not result:
         result.append("OK: no automatic connections needed for this selection")
-    result.extend(next_steps(selected))
+    result.extend(next_steps(selected, env))
     return result

@@ -1,6 +1,6 @@
-# Previous terminal workflow (rebuild branch)
+# Maintainer reference for terminal regression tests
 
-This reference describes the optional command line checkout. The Docker manager uses [install.sh](install.sh) and keeps its own application project. Never run terminal checkout commands against the manager’s appdata directory.
+For normal use, follow the [Mediabox2 installation guide](README.md). The Docker manager has its own application project. The commands below are for testing the separate terminal implementation in a disposable checkout. Never run them against the manager’s appdata directory.
 
 [![Ubuntu checks](https://github.com/jamesvthompson/mediabox2/actions/workflows/rebuild.yml/badge.svg?branch=rebuild)](https://github.com/jamesvthompson/mediabox2/actions/workflows/rebuild.yml)
 

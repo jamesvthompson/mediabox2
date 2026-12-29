@@ -15,7 +15,6 @@ import socketserver
 import threading
 import time
 from http.server import BaseHTTPRequestHandler
-from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import benchmark
@@ -23,7 +22,7 @@ import engine
 import first_run
 import hardware
 import integrations
-import mediabox
+import project
 import recovery
 import volumes
 import vpncheck
@@ -121,7 +120,7 @@ def application(name, env, states, household=False):
         needs.add('TDARR_ADMIN_PASS')
     return dict(**row,category=meta.get('category','Other'),description=meta['description'],
                 local=local,requires=sorted(k for k in needs if not env.get(k)),
-                depends=resolve([name],APPS)[1:],tip=first_run.TIPS.get(name,''),
+                depends=resolve([name],APPS)[1:],tip=first_run.setup_tip(name,env) if row['selected'] else '',
                 risk=meta.get('risk',''),shareable=bool(name in SHAREABLE and url and not local))
 
 
@@ -137,7 +136,7 @@ def backups():
 def state(household=False):
     issues = []
     try:
-        old = mediabox.current(APPS)
+        old = project.current(APPS)
     except Exception:
         if household:
             return dict(installed=False,apps=[])
@@ -197,7 +196,7 @@ def folder_access(model):
 
 
 def review(body):
-    old = mediabox.current(APPS)
+    old = project.current(APPS)
     before = old.ids if old else []
     env = dict(old.env) if old else initial()
     cfg = body.get('config')
@@ -210,7 +209,7 @@ def review(body):
     if origin:
         require(not old and LEGACY and origin==LEGACY,'Run the installer with --legacy and approve your storage paths first.')
         info = recovery.inspect_legacy(Path(origin))
-        ids = resolve(mediabox.legacy_env(info,env,APPS),APPS)
+        ids = resolve(project.legacy_env(info,env,APPS),APPS)
         warnings.append('Copies stopped application data. Media stays in place. MinIO objects require separate export. Check all paths.')
     else:
         ids = resolve(array(cfg['services'],APPS),APPS)
@@ -234,10 +233,13 @@ def review(body):
                 'Check the application credentials.')
         if value:
             env[key] = value
-    args = SimpleNamespace(ip=HOST,media_root=None,yes=True,
-        gpu=cfg['gpu'] if not origin and set(ids)&set(hardware.PLAYERS) else None,
-        action='import' if origin else 'settings' if old else 'install')
-    mediabox.configure(env,ids,APPS,args)
+    lan = addresses()
+    require(HOST in lan, 'LAN address missing. Rerun install.sh with --ip.')
+    env.update(IP_ADDRESS=HOST,CIDR_ADDRESS=lan[HOST],MEDIABOX_SERVICES=' '.join(ids))
+    if not origin:
+        for name in set(ids) & set(hardware.PLAYERS):
+            env[name.upper()+'_GPU'] = cfg['gpu']
+    project.finish_config(env,ids,APPS,ROOT,'import' if origin else 'settings' if old else 'install')
     refresh = array(body.get('update',[]),set(before)&set(ids))
     saved = json.loads((ROOT/'.mounts.json').read_text()) if old else None
     mounts = mount_ids(env,saved)
@@ -312,7 +314,7 @@ def validate_host(old):
 def apply(plan):
     require(signature()==plan['signature'] and time.monotonic()<plan['expires'],
             'Settings changed or preview expired. Review again.')
-    old = mediabox.current(APPS)
+    old = project.current(APPS)
     if old:
         engine.verify_mounts(old)
     env = plan['env']
@@ -324,7 +326,7 @@ def apply(plan):
     engine.deploy(env,APPS,old,origin=plan['origin'],planned=plan['mounts'],refresh=plan['refresh'])
     paused = stopped() & set(env['MEDIABOX_SERVICES'].split())
     if paused:
-        mediabox.current(APPS).call('stop',*sorted(paused))
+        project.current(APPS).call('stop',*sorted(paused))
     save_pause(paused)
 
 
@@ -359,14 +361,14 @@ def restore(body):
     require('MB_STORAGE' in env and env['IP_ADDRESS']==HOST,'Check the server address and backup source.')
     engine.check_project(env)
     try:
-        old = mediabox.current(APPS)
+        old = project.current(APPS)
     except (ValueError,KeyError,OSError):
         old = None
     if not old:
         require(not engine.run(['docker','ps','-aq','--filter',
                 'label=com.docker.compose.project=mediabox-media'],capture=True).strip(),
                 'Control files incomplete. Preserve application data and remove stale media containers before recovery.')
-    mediabox.restore(SimpleNamespace(items=[str(path)],yes=True),APPS,old)
+    project.restore(path,APPS,old)
     save_pause([])
 
 
@@ -374,7 +376,7 @@ def action(body):
     op = body['action']
     if op=='restore':
         return restore(body)
-    old = mediabox.current(APPS)
+    old = project.current(APPS)
     require(old,'Install or import a server first.')
     engine.check_project(old.env)
     app = body.get('app')
@@ -460,7 +462,7 @@ def execute(job, op, payload):
     stream = io.StringIO()
     sensitive = [payload.get('password'),payload.get('clientPassword')]
     try:
-        with mediabox.locked(), contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
+        with project.locked(), contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
             env = payload.get('env',{}) if op=='apply' else {}
             if (ROOT/'.env').is_file() and op!='restore':
                 env = dict(read_env(ROOT/'.env'),**env)

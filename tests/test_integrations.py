@@ -220,6 +220,35 @@ class Links(unittest.TestCase):
         self.assertTrue(result[0].startswith("Review:"))
         self.assertTrue(result[-1].startswith("Next:"))
 
+    def test_web_guidance_and_registered_folders_share_layout(self):
+        env = dict(self.env, TVDIR='/srv/media/TVShows', MOVIEDIR='/srv/media/Family Films',
+                   MUSICDIR='/srv/media/MP3', MB_STORAGE=json.dumps(dict(
+                       optimized=True, enabledPaths=['MOVIEDIR'], extra={'MOVIEDIR':['/mnt/films']})))
+        selected = ['sonarr', 'radarr', 'lidarr', 'jellyfin', 'sabnzbd']
+        rows = {'sonarr': [], 'radarr': []}
+
+        def request(ip, name, key, endpoint, body=None):
+            if endpoint == 'rootfolder':
+                if body:
+                    rows[name].append(body)
+                return rows[name]
+            self.assertEqual(endpoint, 'downloadclient')
+            return [dict(implementation='Sabnzbd',name='test',
+                         fields=[dict(name='host', value='sabnzbd'),dict(name='port', value=8080)])]
+
+        with patch.object(app, '_request', request), patch.object(app.socket, 'socket'):
+            preview = app.connect(self.root, selected, env)
+            self.assertEqual(rows, {'sonarr': [], 'radarr': []})
+            applied = app.connect(self.root, selected, env, apply=True)
+        self.assertEqual(rows, {'sonarr':[{'path':'/data/TVShows'}], 'radarr':[{'path':'/data/Family Films'}]})
+        for result in (preview, applied):
+            self.assertEqual([line for line in result if line.startswith('Next:')], list(app.next_steps(selected, env)))
+            for path in ('/data/TVShows','/data/Family Films','/data/MP3','/media/movies-2',
+                         '/data/downloads/completed','/data/downloads/incomplete'):
+                self.assertIn(path, str(result))
+            for path in ('/media/tv','/media/music','/media/misc','/data/completed','/srv/','/mnt/'):
+                self.assertNotIn(path, str(result))
+
     def test_failed_client_test_never_saves(self):
         def call(endpoint, body=None):
             if endpoint == "downloadclient/schema":

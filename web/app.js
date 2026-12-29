@@ -328,7 +328,7 @@ function home() {
 }
 function appDialog(id) {
   const a=idOf(id), url=launchUrl(a);
-  const tip=state.config.optimized?a.tip?.replaceAll('/data/completed','/data/downloads/completed'):a.tip;
+  const tip=a.tip;
   modal(a.name,`<div class="app-intro">${mark(a)}<div>${appStatus(a)}<p>${esc(a.description)}</p></div></div>
     ${tip?`<div class="hint">${esc(tip)}</div>`:''}
     ${a.local?'<p>This page is local to the server. Use its browser or a trusted tunnel.</p>':''}
@@ -411,6 +411,7 @@ function storageInputs(c) {
   }).join('');
   return `<div class="panel">
       ${section('Media folders','Choose existing folders or enter full server paths. Uncheck unused libraries. Apps that need download queues still create them.')}
+      ${btn('find-folders','Find existing folders','search')}
       <p>Additional folders are read-only. For a second movie folder, use <code>/media/movies-2</code> in Jellyfin or <code>/data/movies-2</code> in Plex and Emby.</p>
       ${paths}
       ${details('Advanced storage',`<div class="stack">
@@ -447,20 +448,46 @@ function readStorage(form,c) {
   }
   readPools(form,c);
 }
+function folderSuggestions(result) {
+  const aliases={MOVIEDIR:['movies'], TVDIR:['tv','tvshows','tv shows'], MUSICDIR:['music','mp3'],
+    MISCDIR:['misc'], DLDIR:['downloads']};
+  const children=result.folders.map(path=>({path,name:path.split('/').pop()}));
+  picker.matches={};
+  const rows=Object.entries(aliases).map(([key,names])=>{
+    const candidates=children.filter(d=>names.includes(d.name.toLowerCase())).map(d=>d.path);
+    // Queue names are literal bind targets. A differently cased queue needs manual review.
+    if (key==='DLDIR' && !candidates.length) {
+      const queue=children.filter(d=>['completed','incomplete'].includes(d.name.toLowerCase()));
+      if (queue.length && queue.every(d=>d.name===d.name.toLowerCase())) candidates.push(result.path);
+    }
+    const input=$('#storage').elements.namedItem(key);
+    const reason=input.disabled?'Unchecked':candidates.length>1?'Multiple matches':!candidates.length?'No match':'';
+    if (reason) return `<div class="diff"><b>${esc(folders[key])}</b><span>${reason} · unchanged</span></div>`;
+    picker.matches[key]=candidates[0];
+    return `<div class="diff">${check('matched',folders[key],true,key)}<code>${esc(candidates[0])}</code></div>`;
+  });
+  return `<p>Choose which paths to fill in. You can edit them before review. No files will be changed.</p>${rows.join('')}`;
+}
 async function browse(path) {
-  modal('Choose a folder','<p>Finding folders…</p>');
+  const title=picker.find?'Find existing folders':'Choose a folder';
+  modal(title,'<p>Finding folders…</p>');
   let result;
   try {result=await api('browse?path='+encodeURIComponent(path));}
   catch(e) {
-    if (picker) modal('Choose a folder',`<p>You can enter the full server path in the storage form.</p>
+    if (picker) modal(title,`<p>You can enter the full server path in the storage form.</p>
       <div class="actions">${btn('close','Enter path manually')}</div>`);
     throw e;
   }
   if (!dialog.open || !picker) return;
-  modal('Choose a folder',`<p>${esc(result.path||'Available locations')}</p>
+  const preview=picker.find && result.path?folderSuggestions(result):'';
+  const accept=picker.find?(preview && Object.keys(picker.matches).length?btn('fill-folders','Use selected folders','check','primary'):''):
+    result.path?btn('pick','Use this folder','check','primary',result.path):'';
+  modal(title,`<p>${esc(result.path||(picker.find?'Choose the parent folder containing your libraries.':'Available locations'))}</p>
+    ${preview}
+    ${picker.find?`<div class="actions">${btn('close','Cancel')}${accept}</div>`:''}
     <div class="folders">${result.path?btn('navigate','Up one level','left','',result.parent||''):''}
     ${result.folders.map(dir=>btn('navigate',result.path?dir.split('/').pop():dir,'folder','',dir)).join('')||'<p>No accessible subfolders.</p>'}</div>
-    <div class="actions">${btn('close','Enter path manually')}${result.path?btn('pick','Use this folder','check','primary',result.path):''}</div>`);
+    ${picker.find?'':`<div class="actions">${btn('close','Enter path manually')}${accept}</div>`}`);
 }
 const presets={
   essential:['Essential','One player for your existing library.',[]],
@@ -487,14 +514,12 @@ function setup() {
     `<label class="preset"><input type="radio" name="preset" value="${id}" ${id===draft.preset?'checked':''}>
     <span><b>${title}</b><small>${copy}</small></span></label>`).join('');
   const poolInputs=poolFields(state.config);
-  const importPanel=details('Import an existing Mediabox server',
+  const importPanel=state.legacy?.length?details('Import an existing Mediabox server',
     `<form id="import"><p>Review the services and paths found in the old installation before applying changes.</p>
-      ${!state.legacy?.length?'<p>First approve the old project with <code>install.sh --legacy</code> and allow its storage locations.</p>':''}
-      ${field('Existing project folder','legacy',`required pattern="/.*" list="previous" value="${esc(state.legacy?.[0]||'')}" placeholder="/path/to/mediabox"`)}
-      <datalist id="previous">${(state.legacy||[]).map(p=>`<option value="${esc(p)}"></option>`).join('')}</datalist>
+      ${field('Approved project folder','legacy',`readonly value="${esc(state.legacy[0])}"`)}
       ${poolInputs?details('MergerFS member disks',poolInputs):''}
       ${details('Missing credentials (optional)',`<p>Only fill in values missing from the old configuration. Keep existing encryption keys to access old data.</p>${credentialFields(Object.keys(secretLabels))}`)}
-      ${submit('Review import')}</form>`);
+      ${submit('Review import')}</form>`):'';
   const recovery=state.backups?.length?`<div class="panel">${section('Recover an existing server','Choose a backup to restore your settings and app data.')}${snapshotRows()}</div>`:'';
   const body=recovery+`<div class="steps"><span class="${first?'current':'complete'}">1 &nbsp; Applications</span><span class="${first?'':'current'}">2 &nbsp; Storage</span><span>3 &nbsp; Review</span></div>`+
     (first?`${section('Choose a starting point','You can add or remove applications at any time.')}
@@ -503,16 +528,21 @@ function setup() {
         <label class="field">Player<select id="player">${options({jellyfin:'Jellyfin',plex:'Plex',emby:'Emby'},draft.player)}</select></label>
         <label class="field" id="client-choice" ${draft.preset==='essential'?'hidden':''}>Download client<select id="client">${options({sabnzbd:'SABnzbd',nzbget:'NZBGet',qbittorrentvpn:'qBittorrent · PIA VPN',delugevpn:'Deluge · PIA VPN'},draft.client)}</select></label>
       </div>
-      <div class="actions"><span id="selection-count"></span><button class="primary" type="button" id="choose-storage" data-do="next">Choose storage ${icon('right')}</button></div>
-      <div class="panel">${importPanel}</div>
-      ${section('Customize your selection')}${catalogCards(true)}`:
+      <div class="panel">
+        <b id="selection-count" aria-live="polite"></b><p id="selection-names"></p>
+        <details id="customize" ${draft.preset==='custom'?'open':''}><summary>Customize applications</summary>${catalogCards(true)}</details>
+        <div class="actions"><button class="primary" type="button" id="choose-storage" data-do="next">Choose storage ${icon('right')}</button></div>
+      </div>
+      ${importPanel?`<div class="panel">${importPanel}</div>`:''}`:
     `<form id="storage">${storageInputs(draft.config)}${performanceOptions(draft.config)}
       <div class="actions">${btn('back','Applications','left')}${submit('Review setup','review')}</div></form>${driveList()}`);
   shell('Set up your server','',body);
   if (first) countSelected();
 }
 function countSelected() {
-  const count=draft.config.services.length;
+  const resolved=withDependencies(draft.config.services);
+  const count=resolved.length;
+  $('#selection-names').textContent=count?resolved.map(nameOf).join(', '):'Choose at least one application below.';
   $('#selection-count').textContent=`${count} app${count===1?'':'s'} selected`;
   $('#choose-storage').disabled=!count;
 }
@@ -800,12 +830,17 @@ async function handleClick(control) {
       draft.step=1;
       setup();
       return focusMain();
-    case 'browse':
-      picker=$(`input[name="${key}"]`);
+    case 'find-folders': case 'browse':
+      picker={find:op==='find-folders',key};
       return browse('');
     case 'navigate': return browse(key);
+    case 'fill-folders':
+      for (const input of $$('input[name=matched]:checked',dialog)) {
+        $('#storage').elements.namedItem(input.value).value=picker.matches[input.value];
+      }
+      return dismiss();
     case 'pick':
-      picker.value=key;
+      $('#storage').elements.namedItem(picker.key).value=key;
       return dismiss();
     case 'catalog':
       filter='all';
@@ -855,6 +890,7 @@ document.addEventListener('change',event=>{
     const managed=['standard','family'].includes(draft.preset);
     $('#client-choice').hidden=!managed;
     $('#preset-options').hidden=draft.preset==='custom';
+    $('#customize').open=draft.preset==='custom';
     draft.config.services=draft.preset==='custom'?[]:
       [draft.player,...presets[draft.preset][2],...(managed?[draft.client]:[])];
     for (const input of $$('[name=app]')) input.checked=draft.config.services.includes(input.value);

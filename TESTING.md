@@ -12,13 +12,15 @@
 
 Allow for registry throttling, network failures and startup timeouts. Review the job logs for each failed test before treating a build as verified. Check actual hardware encoding, VPN egress, commercial accounts, mergerfs hardware and existing databases on a separate test host before cutover.
 
-## Earlier rebuild verification
+## Reproduce the checks
 
-[Branch runs](https://github.com/jamesvthompson/mediabox2/actions?query=branch%3Arebuild) record the exact checkout and outcome. Inspect all jobs on the same commit. A catalog check says nothing about the availability of personal accounts, the security of an application or the suitability of your media hardware.
+The [web workflow](.github/workflows/web.yml) runs on the `web-manager` branch. The guest test downloads the exact commit from the current run, installs Docker with consent in a disposable Ubuntu VM and attaches a separate disk. The guest checks the stream byte for byte. An external client reads part of the file and decodes all 50 frames. The test repeats playback after reboot, verifies safe startup refusal when the disk is absent and plays the sample again after recovery.
 
-## Local checks
+The [app workflow](.github/workflows/catalog.yml) uses separate disposable hosts. The 49 non-VPN jobs exercise the HTTPS manager, including real installs, readiness, diagnostics, restart, backup and restore. A web response or a healthy process does not establish that every feature behind a login works. The two VPN jobs run offline. Never add personal keys or provider credentials to test fixtures.
 
-From a clean checkout, run the following with no credentials and no live media attached.
+The [core workflow](.github/workflows/rebuild.yml) also runs unit tests, registry checks, Compose validation and terminal regression tests for shared code. The Standard and Family jobs exercise multi-app setup, download paths, app connections and software encoding. The terminal test tools stay outside the installed web manager.
+
+On an Ubuntu 24.04 development machine with a clean checkout, you can run the unit tests without starting the media stack.
 
 ```bash
 for f in *.sh; do bash -n "$f" || exit 1; done
@@ -26,37 +28,7 @@ python3 -m unittest discover -s tests -v
 python3 -m unittest ovpn.test_check -v
 ```
 
-The tests use temporary fixtures and injected failures for service resolution, cancellation, private settings, mount identity, missing or mismatched modules, failed start/pull/down, manifest verification, migration, partial restore, dashboards, application APIs and VPN configuration. The VPN parser tests use synthetic files. Registry checks require Docker Buildx and make requests for public image manifests.
-
-## From a clean Ubuntu server to playback
-
-[Fresh Ubuntu install](https://github.com/jamesvthompson/mediabox2/actions/workflows/fresh.yml) boots an independent Ubuntu 24.04 amd64 guest from a signed, checksum-verified cloud image. It starts without Docker. The runner attaches a temporary second disk with existing Movies, TVShows and MP3 folders. The test account has passwordless sudo only in this throwaway VM. The installer still requires explicit consent for host changes.
-
-1. Fetch the bootstrap at the tested commit, use the text menus to approve package installation and select Essential, Jellyfin and the media drive. Rerun the installer and check that configuration stays intact.
-2. Drive the account wizard through a terminal with a generated password. Add a movie library with local metadata, index a two-second synthetic silent video and compare the streamed bytes with the source.
-3. Check storage, the software encoder, benchmark, backup and diagnostics. From outside the guest, sign in through a loopback-only forwarded port, verify a partial read and decode the entire video.
-4. Reboot the guest and verify a new boot ID, the mounted disk, the original file, the account and playback. The test password lives briefly in a private guest file, outside the backup inventory. The test removes it at the second login and destroys the VM.
-
-## Disposable Ubuntu 24.04 jobs
-
-- **Ubuntu** validates all 51 apps and 81 preset and encoder combinations with native Compose. It installs Jellyfin in a temporary checkout, verifies the published information endpoint, serves a synthetic silent test clip via the local API and checks the media mount. It applies and removes Homer, checks automatic retention with a protected manual copy, update, start, stop and restore, and checks that reset preserves the sample file.
-- **Standard** starts Jellyfin, Sonarr, Radarr, Prowlarr and SABnzbd. It verifies the same completed file from three containers, exercises the API integrations twice, then checks a local backup.
-- **Family** starts Plex and Seerr with the same four automation services, checks first-run availability, encodes a silent MJPEG sample with the bundled Plex transcoder and takes a backup. It does not use a Plex account.
-- **Migration** checks a separate synthetic installation with local media paths, copies a settings marker into a fresh Jellyfin installation and checks both the original and new paths.
-- **Registry** resolves the default manifest for each module. Alternative Plex tags and platform-specific images still require separate testing. An unavailable image or registry timeout fails this job.
-
-The startup statistics in the logs are snapshots on fresh hosts. They do not measure idle consumption, simultaneous playback or transcoding. No job connects to a personal server. Use a disposable checkout with no personal keys. The lifecycle scripts intentionally refuse to run outside hosted CI.
-
-## Testing one application at a time
-
-Use [Individual app checks](https://github.com/jamesvthompson/mediabox2/actions/workflows/catalog.yml) on the rebuild branch. The workflow can run the entire catalog on separate Ubuntu 24.04 machines. Pushing changes to individual modules selects those modules and any dependent apps. Updating the catalog test itself requests the full matrix. Check the job list for the scope of a particular run.
-
-Each job previews one selection. For the 49 selections without a VPN, the test runs install, checks the published web endpoint or service process, checks the setup guide, startup benchmark, backup forecast, status and doctor, restarts, makes a verified backup, checks advertised container health after resuming, restores it and checks availability again. It checks that the recovered settings match. Required passwords are generated inside the disposable job. The tests never submit real household information.
-
-- A successful web check accepts an initial page, redirect or authentication prompt. It cannot validate all controls behind a login. The Plex and Jellyfin preset jobs check specific responses. The Jellyfin playback job also indexes and streams a synthetic clip.
-- Tdarr Node includes the required server. Its own image health check must report the worker connected. Watchtower has no web UI. The test checks for the running scheduler.
-- The two VPN jobs verify that missing credentials block installation. They exercise the VPN images with no provider profile in an isolated network. An independent client-only test uses a separate container with no external network or published ports to check the local interface before and after restart. The shipped services always require VPN. These jobs cannot verify a tunnel, public exit address, kill switch, live transfers or a provider-authenticated backup.
-- The main workflow also checks a fresh host, drives the text menu to a cancelled install and tests a noninteractive preview against an existing library containing spaces and mixed-case folder names.
+Use hosted runners for Docker lifecycle tests. They create and remove test containers and data. No workflow needs access to your media server.
 
 ## Before rolling out to an existing library
 

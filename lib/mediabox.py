@@ -1,18 +1,14 @@
 """Mediabox operator menu and noninteractive CLI. No running management process."""
 import argparse
-import base64
 import datetime
-import fcntl
 import getpass
 import json
 import os
 from pathlib import Path
-import secrets
 import shutil
 import subprocess
 import sys
 import time
-from contextlib import contextmanager
 
 import benchmark
 import engine
@@ -22,8 +18,10 @@ import storage
 import vpncheck
 import integrations
 import recovery
+import project
+from project import CONFIG, current, legacy_env, locked
 from settings import (ROOT, CLIENTS, EXCLUSIVE, PATHS, addresses, catalog, defaults, mount_ids,
-                      preset, read_env, require, resolve, validate)
+                      preset, read_env, require, resolve)
 
 ACTIONS = {
     'install':'Set up a new server', 'import':'Copy from a stopped legacy installation',
@@ -38,7 +36,6 @@ ACTIONS = {
     'vpn-check':'Check VPN routes and public addresses',
     'catalog':'Explore all services', 'quit':'Exit'}
 EXTRA = ['add','remove','replace','plan','rebuild','link']
-CONFIG = ROOT/'.env'
 
 
 class Cancel(Exception):
@@ -221,75 +218,15 @@ def configure(env,ids,apps,args,review=False):
         env['BACKUP_KEEP']=str(count)
     elif args.action=='settings' and prompt:
         env['BACKUP_KEEP']=ask('Automatic backups to retain (1–100 or 0 for all)',env.get('BACKUP_KEEP','0'))
-    recovery.keep_count(env)
-    keys = set()
-    for name in ids:
-        keys.update(apps[name].get('config_requires','').split(','))
-    if 'tdarr-node' in ids:
-        if not env.get('TDARR_API_KEY'):
-            env['TDARR_API_KEY']='tapi_'+secrets.token_hex(24)
-        if not env.get('TDARR_ADMIN_PASS'):
-            if args.action=='plan':
-                env['TDARR_ADMIN_PASS']='placeholder-for-plan'
-            else:
-                require(sys.stdin.isatty(), 'Set the first Tdarr admin password in a terminal.')
-                password=getpass.getpass('Choose a Tdarr admin password (existing accounts stay unchanged): ')
-                require(password and password.isprintable(), 'Enter a non-empty Tdarr password.')
-                env['TDARR_ADMIN_PASS']=password
-    else:
-        env.pop('TDARR_API_KEY',None)
-        env.pop('TDARR_ADMIN_PASS',None)
-    if 'SPEEDTEST_KEY' in keys and not env.get('SPEEDTEST_KEY'):
-        data = ROOT/'speedtest/current'
-        if args.action!='plan' and data.is_dir() and any(data.iterdir()):
-            require(sys.stdin.isatty(), 'Retained Speedtest data. Restore a backup or enter the original SPEEDTEST_KEY interactively.')
-            key = getpass.getpass('Original Speedtest application key (from the old .env): ')
-            require(key.startswith('base64:') and len(base64.b64decode(key[7:],validate=True))==32,
-                    'Use the saved base64 Speedtest application key.')
-            env['SPEEDTEST_KEY']=key
-        else:
-            env['SPEEDTEST_KEY']='base64:'+base64.b64encode(secrets.token_bytes(32)).decode()
-    for k in ('PIAUNAME','PIAPASS','MINIO_PASS','DUPLICATI_PASS','SQLITE_PASS','DUPLICATI_KEY'):
-        if k not in keys:
-            if k != 'DUPLICATI_KEY':
-                env.pop(k,None)
-            continue
-        if args.action=='plan':
-            env.setdefault(k,'placeholder-for-plan')
-            continue
-        if k=='DUPLICATI_KEY' and not env.get(k):
-            if (ROOT/'duplicati').is_dir() or args.action=='import':
-                require(sys.stdin.isatty(), 'Enter the original Duplicati settings key interactively.')
-                env[k]=getpass.getpass('Existing Duplicati settings encryption key: ')
-                require(env[k],'Original key required.')
-            else:
-                env[k]=secrets.token_hex(32)
-        if not env.get(k) or (args.action=='settings' and not args.yes and k!='DUPLICATI_KEY'):
-            require(sys.stdin.isatty(), f'Run in a terminal to enter {k}.')
-            answer=getpass.getpass(k+(' [Enter keeps existing]' if env.get(k) else '')+': ')
-            env[k]=answer or env.get(k,'')
-            require(env[k].isprintable() and env[k], 'Missing or unsupported credential')
-    if 'MINIO_PASS' in keys:
-        require(len(env['MINIO_PASS']) >= 8,'MinIO requires at least 8 characters.')
-    validate(env,apps)
+    project.finish_config(env,ids,apps,ROOT,args.action,
+                          ask_secret=getpass.getpass if sys.stdin.isatty() else None,
+                          edit_secrets=args.action=='settings' and not args.yes)
     return selected_drives
 
 
 def approve(args,question):
     if not args.yes and ask(question+' [y/N]').lower() not in ('y','yes'):
         raise Cancel
-
-
-def current(apps):
-    if not CONFIG.exists():
-        require(not CONFIG.is_symlink(), 'Do not link private settings.')
-        require(not any((ROOT/x).exists() for x in ['docker-compose.yml','.mediabox_state','.images.json','.mounts.json']),
-                'Partial or legacy state found. Use restore or import to a separate checkout.')
-        return None
-    require(not CONFIG.is_symlink() and CONFIG.stat().st_mode & 0o077 == 0,
-            'Private settings required. For a legacy installation, import into a separate checkout.')
-    env = read_env(CONFIG)
-    return engine.Stack(env,apps,ROOT/'.images.json')
 
 
 def review_plan(env,ids,apps,old,args):
@@ -325,27 +262,6 @@ def review_plan(env,ids,apps,old,args):
         print(s,'requires PIA and an OpenVPN profile.')
     if old and set(old.ids)-set(ids):
         print('Removing a service retains its application data.')
-
-
-def legacy_env(info,env,apps):
-    require(not info['running'], 'Stop the old project before importing.')
-    data = read_env(info['env'],legacy=True)
-    for key in PATHS:
-        if data.get(key):
-            path = (info['root']/data[key]).resolve()
-            require(path.is_dir(),f'Check legacy path {path}')
-            env[key] = str(path)
-    for key in ('PIAUNAME','PIAPASS','TZ','PMSTAG','PLEX_GPU'):
-        if data.get(key):
-            env[key] = data[key]
-    if env['PMSTAG']=='plexpass':
-        env['PMSTAG']='beta'
-    if 'minio' in info['services']:
-        print('Legacy MinIO stays on the original host. Export objects separately. See ECOSYSTEM.md.')
-        info['services']=[s for s in info['services'] if s!='minio']
-    unknown = set(info['services'])-set(apps)
-    require(not unknown,'Map these old service IDs first: '+', '.join(sorted(unknown)))
-    return ['seerr' if s in ('overseerr','jellyseerr') else s for s in info['services']]
 
 
 def change(args,apps,old):
@@ -437,29 +353,7 @@ def show_links(env,ids,apps):
 
 def restore(args,apps,old):
     path = Path(args.items[0] if args.items else ask('Backup directory')).expanduser()
-    meta = recovery.snapshot_meta(path)
-    data = path/'data'
-    env = read_env(data/'.env')
-    target = engine.Stack(env,apps,data/'.images.json')
-    require(target.ids == meta['services'] and (not old or old.env['COMPOSE_PROJECT_NAME']==meta['project']),
-            'Snapshot does not match the project.')
-    mounts = json.loads((data/'.mounts.json').read_text())
-    require(mount_ids(env,mounts)==mounts,'Backup disks have changed.')
-    engine.check_project(env)
-    target.model()
-    engine.check_hardware(env,target.ids,profile_root=data.absolute())
-    approve(args,f"Restore {path} and start {', '.join(target.ids)}?")
-    if old:
-        recovery.check_space(ROOT,old.ids)
-        engine.snapshot(old,restart=False)
-        old.call('down')
-    recovery.restore(ROOT,path)
-    restored = current(apps)
-    integrations.dashboards(ROOT,restored.ids,restored.env)
-    if 'MB_STORAGE' in restored.env:
-        engine.verify_mounts(restored)
-    restored.up()
-    print('Restore verified. Check playback and application databases.')
+    project.restore(path,apps,old,confirm=lambda question: approve(args,question))
 
 
 def check_new_host(apps):
@@ -631,17 +525,6 @@ def finish_setup(stack,args,apps):
         print('Check playback by opening a title from another device on your LAN.')
 
 
-
-
-@contextmanager
-def locked():
-    fd=os.open(ROOT/'.mediabox.lock',os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,0o600)
-    with os.fdopen(fd,'r+'):
-        try:
-            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise ValueError('Another Mediabox operation is running.') from None
-        yield
 
 
 def execute(args,apps):

@@ -2,7 +2,7 @@
 
 Reviewed 29 December 2026. There are 51 selectable services, plus optional VA-API and NVIDIA overrides for both Plex and Jellyfin. Each module is a separate Compose fragment. Catalog size has no effect on how many containers start. A player alone is sufficient for an existing collection. Add automation only for media you intend to manage. No dashboard, updater or monitoring daemon is required.
 
-## Eight new options
+## Optional features
 
 | Need | Module and documentation | Decision |
 | --- | --- | --- |
@@ -15,10 +15,10 @@ Reviewed 29 December 2026. There are 51 selectable services, plus optional VA-AP
 | Household invitations | [Wizarr](https://docs.wizarr.dev/getting-started/installation) | Optional guided invitations. Built-in authentication stays enabled. Keep invitations on trusted networks unless secure remote access is separately configured. |
 | Queue maintenance | [Cleanuparr](https://github.com/Cleanuparr/Cleanuparr) | Administrative, localhost only. Review each policy before enabling cleanup. It can act through service APIs and has no direct library bind. |
 
-## Existing applications
+## Choosing players, downloaders and tools
 
 - Use [Prowlarr stable](https://docs.linuxserver.io/images/docker-prowlarr/). Before replacing a development build, confirm schema compatibility with a backup. Keep Jackett or NZBHydra2 only when you need another indexer workflow.
-- Point downloaders at `/data/completed` and `/data/incomplete`. SABnzbd and NZBGet also retain the original `/downloads` alias. Update old completion settings and verify the *reported* path matches the one in Sonarr, Radarr and Lidarr. Existing queues can require an application-side path mapping.
+- Use `/data/completed` and `/data/incomplete` for separate folders or `/data/downloads/completed` and `/data/downloads/incomplete` for [optimized imports](STORAGE.md#optimized-imports). SABnzbd and NZBGet also retain the original `/downloads` alias. Update old completion settings and verify the *reported* path matches the one in Sonarr, Radarr and Lidarr. Existing queues can require an application-side path mapping.
 - See [VPN setup](ovpn/README.md) for the two Binhex clients. The old Deluge service key `arch-delugevpn` is now `delugevpn`. Configure daemon access in Deluge only if required. Privoxy and host peer ports remain off by default. For users who need the optional Deluge proxy, enable it in the service environment and publish its 8118 port only to an authorized interface.
 - Players mount libraries read-only by default. Allow edits explicitly in a local module only when writing sidecar metadata or deleting media from a player is required. Plex’s [authorization exception](https://github.com/plexinc/pms-docker#parameters) is omitted. Check existing server settings separately. Intel and AMD require a matching render device. NVIDIA requires the container toolkit. See [hardware diagnostics](HARDWARE.md). Verify hardware playback before depending on it.
 - [Uptime Kuma](https://github.com/louislam/uptime-kuma/security/policy) uses its supported v2 line. Back up v1 data first. [Maintainerr](https://docs.maintainerr.info/3.31.0/installation/) uses the project image. Review all deletion rules first. [Requestrr](https://github.com/thomst08/requestrr) uses the active fork and mounts the existing host directory at `/root/config`. Verify application settings after migration.

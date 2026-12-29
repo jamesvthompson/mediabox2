@@ -2,6 +2,12 @@
 
 Keep existing folders in place. Mount each external disk on the host before starting the manager and approve its media folder for the worker. Use the same absolute path on the host and in the folder picker. The project’s `content` folder is available by default. Keep the project, app settings and backups outside any shared media folder.
 
+## Find existing folders
+
+Choose **Find existing folders** in setup or **Storage**. Open the parent containing your media and review the proposed paths. The picker looks one level down for Movies, TV, TVShows, TV Shows, Music, MP3, misc and Downloads. It preserves capitalization. If there is no Downloads folder but the parent has `completed` or `incomplete`, check whether that parent is the correct queue location.
+
+Uncheck any suggestion you want to skip, then choose **Use selected folders**. Ambiguous, missing and disabled fields keep their earlier values. Check every path before you apply, especially when combining disks. The picker never moves media.
+
 ## Choose a layout
 
 - **Existing installation or multiple disks** — Keep each library at its current location, including its capitalization. Leave optimized imports off. A movie manager can import from another disk by copying.

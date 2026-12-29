@@ -5,7 +5,12 @@ import json
 import secrets
 import time
 from urllib.parse import urlencode
-from settings import require
+if __package__:
+    from . import volumes
+    from .settings import require
+else:
+    import volumes
+    from settings import require
 
 LIBRARIES = {
     'movies': ('Movies','movies','/media/movies'),
@@ -66,7 +71,7 @@ class Jellyfin:
         try:
             for key in dict.fromkeys(folders):
                 label,kind,path=LIBRARIES[key]
-                paths=[path]+[path+'-'+str(i) for i in range(2,2+(extra or {}).get(key,0))]
+                paths=volumes.numbered_paths(path, (extra or {}).get(key,0))
                 params=urlencode(dict(name=label,collectionType=kind,paths=paths,refreshLibrary='true'),doseq=True)
                 options={'EnableRealtimeMonitor':True}
                 if local_only:
@@ -164,6 +169,31 @@ TIPS = {
     'tdarr-node':'Confirm this worker appears as connected in Tdarr.',
     'tubesync':'Configure an authorized source and verify its output under /downloads.',
     'uptimekuma':'Create the first account and add a monitor for your player.',
-    'watchtower':'Check logs with ./mediabox.sh logs watchtower. Updates remain manual.',
+    'watchtower':'Check Watchtower logs for available updates. Install updates manually.',
     'wizarr':'Verify the player connection and review permissions before sharing invites.',
 }
+
+
+def setup_tip(name, env):
+    """Give the operator paths inside this application, never host storage paths."""
+    if name in volumes.PLAYERS:
+        intro = {'plex':'Sign in and claim the server. ', 'emby':'Create the administrator account. ',
+                 'jellyfin':''}[name]
+        paths = volumes.player_paths(env, name)
+        if not paths:
+            return intro + 'Enable a library in Storage before scanning media.'
+        return intro + 'Choose library folders in the player from ' + ', '.join(paths) + '.'
+    if name in volumes.MANAGERS:
+        path = volumes.manager_path(env, volumes.MANAGERS[name])
+        if name == 'lidarr':
+            return f'Choose {path} as the music root, then configure indexers and a download client manually.'
+        kind = 'series' if name == 'sonarr' else 'movie'
+        return f'Set up sign-in and choose {path} as the {kind} root.'
+    tip = TIPS.get(name, '')
+    if name in volumes.CLIENTS:
+        root = volumes.queue_root(env)
+        return f'{tip} Set completed downloads to {root}/completed and temporary files to {root}/incomplete.'
+    if name in {'headphones','sickchill','couchpotato'}:
+        library = {'headphones':'/music', 'sickchill':'/tv', 'couchpotato':'/movies'}[name]
+        return f'Check {library} and {volumes.queue_root(env)}/completed before enabling imports.'
+    return tip

@@ -1,24 +1,24 @@
-# Mediabox · Docker web manager
+# Mediabox2 · Docker web manager
 
 [![Web manager](https://github.com/jamesvthompson/mediabox2/actions/workflows/web.yml/badge.svg?branch=web-manager)](https://github.com/jamesvthompson/mediabox2/actions/workflows/web.yml)
 
 Choose a player, point it at your media and manage it from a phone or computer on your home network. Start with Jellyfin alone or pick from 51 applications. Only your selections and their dependencies run alongside the two management containers.
 
-**Evaluation branch.** Keep your current installation and an independent backup until you have verified the new server. Use a trusted private network. Do not forward management or application ports to the internet.
+Use a trusted home network. Keep management and application ports off the public internet. If you are bringing an original Mediabox server across, read [Import an original Mediabox server](#import-an-original-mediabox-server) before installing.
 
 ## Install on Ubuntu Server 24.04
 
-Sign in as a regular user with sudo access. Keep manager data on an always-mounted local disk. Use a clean directory in your home folder and a stable private IPv4 address. Review [install.sh](install.sh), then run
+Sign in as a regular user with sudo access. Use a stable private IPv4 address and an always-mounted local disk for `~/mediabox-web`. Review [install.sh](install.sh), then run the command below for a new server. If your media is on another disk, [add your storage paths](#keep-your-existing-folders) before you choose the apps.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jamesvthompson/mediabox2/web-manager/install.sh -o mediabox-install.sh && bash mediabox-install.sh
 ```
 
-The installer asks before installing Docker Engine and the Compose plugin if missing. It builds both images on the server. No Git checkout, host application runtime, separate dashboard or Docker group membership is required. Existing installations need a local Docker Engine with a current Compose v2 plugin. The worker ships its own Compose client for the application templates.
+The installer asks before installing Docker Engine and the Compose plugin if missing. It builds both images on the server. No Git checkout, host application runtime, separate dashboard or Docker group membership is required. If Docker is already installed, use the local Engine and a current Compose v2 plugin. The worker ships its own Compose client for the application templates.
 
 1. Open the printed HTTPS address. Compare the certificate fingerprint to the one printed by the installer before trusting the self-signed certificate. Keep the pairing code private.
-2. Enter the one-use code and create the administrator password. Choose the applications you want.
-3. Select storage. The built-in location is `~/mediabox-web/appdata/content`. For external libraries, use the storage options below. Only selected paths are created when you apply.
+2. Enter the one-use code and create the administrator password. Start with **Essential** for a single player or choose another preset. Open **Customize applications** for individual choices.
+3. Select storage. Use the built-in `~/mediabox-web/appdata/content` folder or choose **Find existing folders**. Select a parent folder and confirm the matches you want. Review unmatched paths manually. Only the folders your apps use are created when you apply.
 4. Check **Folder access by app** to see the server path, path inside each container and write permissions. Review the apps, ports and warnings, then apply once. You can close the browser while work runs.
 5. Use **Set up Jellyfin** to create its separate first account and select libraries. For other apps, open the launcher and complete their own sign-in. Test a title from a second device. Check **Maintenance** for application connections.
 
@@ -56,7 +56,7 @@ Use your actual project path and supply each external media location with its ow
 2. Confirm the import. The worker copies supported app data into the new project and leaves the media in place. Check playback, libraries, queues and watched history. Never run both projects against the same writable library.
 3. Rerun `bash mediabox-install.sh --detach-legacy` to remove access to old settings. Media approvals stay active. Keep the old directory in place if it still contains your media.
 
-Legacy MinIO objects need a separate export. The original importer uses a different format from a previous rebuild checkout. Read the [recovery notes](RECOVERY.md) before migration.
+Legacy MinIO objects need a separate export. Read the [recovery notes](RECOVERY.md) before migration.
 
 ## Everyday use
 
@@ -86,7 +86,7 @@ Administrator and household access are separate. Household members see only the 
 - If you lose access, run the installer with `--repair-code` from the original account and directory. This resets both web logins, including household access, and issues a new pairing code. It leaves player accounts and app data alone.
 - Store the TLS fingerprint and login code privately. Renew the local certificate by rerunning the installer before expiration. Read the new fingerprint before accepting a changed certificate.
 
-[Verification](TESTING.md) · [Hardware](HARDWARE.md) · [Earlier terminal workflow](CLI.md). The older scripts remain available for regression testing and existing checkouts. They are outside the browser setup path.
+[Storage](STORAGE.md) · [Connecting apps](INTEGRATIONS.md) · [Hardware acceleration](HARDWARE.md) · [Backups and recovery](RECOVERY.md) · [Verification](TESTING.md)
 
 ## Attribution
 

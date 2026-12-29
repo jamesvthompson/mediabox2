@@ -104,6 +104,15 @@ def provision(page, admin, player):
     credentials(form, admin)
     assert page.locator('[name=preset][value=essential]').is_checked()
     assert not pairing.exists()
+    assert not page.locator('#import').count()
+    assert not page.locator('#customize').evaluate('node => node.open')
+    assert 'Jellyfin' in page.locator('#selection-names').inner_text()
+    page.locator('[name=preset][value=custom]').check()
+    assert page.locator('#choose-storage').is_disabled()
+    page.locator('[name=app][value=tdarr-node]').check()
+    assert '2 apps selected' in page.locator('#selection-count').inner_text()
+    page.locator('[name=preset][value=essential]').check()
+    assert not page.locator('#customize').evaluate('node => node.open')
     selected = page.locator('input[name=app]:checked')
     assert selected.count() == 1 and selected.first.get_attribute('value') == 'jellyfin'
     page.locator('[name=preset][value=family]').check()
@@ -187,6 +196,43 @@ def refresh_storage(page):
     check_width(page)
 
 
+def find_folders(page):
+    stage('Previewing real folders and preserving ambiguous or unmatched paths')
+    root = ROOT/'appdata/content'
+    library = root/'My collection'
+    names = ('MoViEs', 'TV Shows', 'MP3', 'Music', 'completed', 'incomplete')
+    for name in names:
+        (library/name).mkdir(parents=True)
+    def preview():
+        page.get_by_role('button', name='Find existing folders').click()
+        page.get_by_role('button', name=str(root), exact=True).click()
+        page.get_by_role('button', name=library.name, exact=True).click()
+        page.locator('#dialog [data-do=fill-folders]').wait_for()
+    def path(key):
+        return page.locator(f'#storage input[name={key}]').input_value()
+    original = {k:path(k) for k in ('MOVIEDIR','TVDIR','MUSICDIR','MISCDIR','DLDIR')}
+    preview()
+    assert 'Multiple matches' in page.locator('#dialog').inner_text()
+    assert page.locator('#dialog input[name=matched]').count() == 3
+    assert path('MOVIEDIR') == original['MOVIEDIR']
+    page.locator('#dialog [data-do=fill-folders]').click()
+    assert path('MOVIEDIR') == str(library/'MoViEs')
+    assert path('TVDIR') == str(library/'TV Shows')
+    assert path('DLDIR') == str(library)
+    assert all(path(k) == original[k] for k in ('MUSICDIR','MISCDIR'))
+    assert {p.name for p in library.iterdir()} == set(names)
+    (library/'Music').rmdir()
+    (library/'Downloads').mkdir()
+    (library/'misc').mkdir()
+    preview()
+    page.locator('#dialog input[value=MOVIEDIR]').uncheck()
+    page.locator('#dialog [data-do=fill-folders]').click()
+    assert path('DLDIR') == str(library/'Downloads')
+    assert path('MUSICDIR') == str(library/'MP3')
+    assert path('MISCDIR') == str(library/'misc')
+    check_width(page)
+
+
 def share(page, admin, household):
     stage('Enabling a separate household password and sharing only Jellyfin')
     page.locator('nav a[href="#settings"]').click()
@@ -248,6 +294,7 @@ def main():
             login(desktop, admin)
             snapshot = controls(desktop)
             refresh_storage(desktop)
+            find_folders(desktop)
             share(desktop, admin, household)
             verify_household(open_page(browser, PHONE, errors), household)
             restore(desktop, snapshot, player)
