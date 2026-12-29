@@ -112,6 +112,11 @@ guest 'set -eu
     test "$ID:$VERSION_ID" = ubuntu:24.04
     if command -v docker || test -d ~/mediabox-web; then exit 1; fi
     echo "Verified a clean Ubuntu guest without Docker"'
+if [[ $app == release ]]; then
+    tar -C "$src" --exclude=.git --exclude=__pycache__ -cf - . | guest 'mkdir src && tar -C src -xf -'
+    guest "cd src && GITHUB_REPOSITORY=$GITHUB_REPOSITORY GITHUB_SHA=$GITHUB_SHA bash tests/release_smoke.sh"
+    exit 0
+fi
 options=
 if [[ -z $app ]]; then
     guest 'set -eu

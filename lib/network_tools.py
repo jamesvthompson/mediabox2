@@ -19,7 +19,7 @@ TARGETS = {
     'jellyfin': (8096, 8096), 'plex': (32400, 32400), 'emby': (8096, 8696),
     'seerr': (5055, 5055), 'ombi': (3579, 3579), 'navidrome': (4533, 4533),
     'audiobookshelf': (80, 13378), 'komga': (25600, 25600),
-    'immich': (2283, 2283), 'paperless': (8000, 8010),
+    'immich': (2283, 2283), 'paperless': (8000, 8010), 'syncthing': (8384, 8384),
 }
 
 

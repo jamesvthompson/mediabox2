@@ -9,6 +9,10 @@ import time
 # Public upstream and, where available, the catalog image tag on Docker Hub.
 # Jellyseerr's former repository now points to Seerr, a different application.
 SOURCES = {
+    'syncthing': ('syncthing/syncthing', ''),
+    'calibre-web-automated': ('crocodilestick/Calibre-Web-Automated', ''),
+    'mealie': ('mealie-recipes/mealie', ''),
+    'paperless-office': ('apache/tika', ''),
     'tracearr': ('connorgallopo/Tracearr', ''),
     'dispatcharr': ('Dispatcharr/Dispatcharr', ''),
     'unpackerr': ('Unpackerr/unpackerr', ''),

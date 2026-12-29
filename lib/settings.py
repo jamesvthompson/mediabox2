@@ -93,7 +93,7 @@ def children(owner, apps):
 
 
 GENERATED = {key for meta in catalog().values() for key in meta.get('generated','').split(',') if key}
-ADMIN_KEYS = {'GOTIFY_PASS','QUANTUM_PASS','UNPACKERR_PASS'}
+ADMIN_KEYS = {'GOTIFY_PASS','QUANTUM_PASS','UNPACKERR_PASS','SYNCTHING_PASS'}
 if __package__:
     from . import network_tools
 else:

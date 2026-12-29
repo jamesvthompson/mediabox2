@@ -91,6 +91,10 @@ class Jellyfin:
 
 # One first action for each enabled app. Keep authentication with its owner.
 TIPS = {
+    'syncthing': 'Sign in as admin with your setup password. Pair a trusted device and share a test folder under /var/syncthing/Sync.',
+    'calibre-web-automated': 'Sign in locally as admin with admin123 and change the password. Put copies in /cwa-book-ingest. Processing removes those copies.',
+    'mealie': 'Sign in locally with changeme@example.com and MyPassword. Change both before adding recipes.',
+    'paperless-office': 'Open Paperless-ngx and upload a test Office document. Check the searchable text and PDF preview.',
     'tracearr': 'Create your account, then connect each player you want to monitor.',
     'dispatcharr': 'Add an authorized M3U source and program guide, then connect the tuner to your player.',
     'unpackerr': 'Sign in and add the address and API key of each library manager that uses your downloads.',
@@ -170,6 +174,12 @@ def setup_tip(name, env):
             return f'Choose {path} as the music root, then configure indexers and a download client manually.'
         kind = 'series' if name == 'sonarr' else 'movie'
         return f'Set up sign-in and choose {path} as the {kind} root.'
+    if name in volumes.SYNC_PAIR and volumes.SYNC_PAIR <= set(env.get('MEDIABOX_SERVICES','').split()):
+        if name=='syncthing':
+            return ('Sign in as admin with your setup password. Pair a trusted device and share '
+                    '/var/syncthing/Shared. FileBrowser edits and deletions sync to paired devices.')
+        return ('Sign in as admin with your setup password. Shared opens the Syncthing folder. '
+                'Changes and deletions there can reach every paired device.')
     tip = TIPS.get(name, '')
     if name in volumes.CLIENTS or name == 'gluetun':
         root = volumes.queue_root(env)

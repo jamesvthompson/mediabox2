@@ -20,6 +20,7 @@ PLAYERS = {'plex', 'emby', 'jellyfin'}
 MANAGERS = {'sonarr': 'TVDIR', 'radarr': 'MOVIEDIR', 'lidarr': 'MUSICDIR'}
 LIBRARIES = set(PATHS) - {'DLDIR'}
 MEDIA = re.compile(r'\$\{([A-Z]+DIR)\}(/[^:]*)?:([^:]+)(:ro)?$')
+SYNC_PAIR = {'filebrowser-quantum','syncthing'}
 BROAD = {Path(p) for p in ('/home', '/media', '/run/media', '/mnt', '/srv', '/tmp', '/opt')}
 
 
@@ -117,6 +118,9 @@ class _Plan:
         self.options = opts = _options(env)
         self.paths, self.services = {}, {}
         self.keys, self.probes, self.warnings = set(), set(), []
+        if SYNC_PAIR <= set(ids):
+            self.warnings.append('FileBrowser Quantum users with access to Shared can edit synced files. '
+                                 'Deletions can reach every paired device.')
         enabled = set(opts.get('enabledPaths', LIBRARIES))
         extra = opts.get('extra', {})
         dl = _path(env['DLDIR'])
@@ -204,6 +208,13 @@ def override(env, ids):
         return ''
     rows = []
     extra = advanced.overlays(env,ids)
+    if SYNC_PAIR <= set(ids):
+        # Expose only the paired folder, never the Syncthing configuration or
+        # the contents of an existing default sync folder.
+        name = 'filebrowser-quantum'
+        extra[name] = extra.get(name,'') + (
+            '    volumes: [{type: bind, source: ./syncthing/Shared, target: /srv/Shared, '
+            'bind: {create_host_path: false}}]\n')
     for name, binds in _Plan(env, ids).services.items():
         rows.append(f"  {name}:\n    restart: 'no'\n    volumes: !override {json.dumps(binds)}\n"+extra.pop(name,''))
     rows.extend(f"  {name}:\n{data}" for name,data in extra.items())
@@ -339,6 +350,12 @@ def _directory(path, create=False):
 def prepare(model, env):
     plan = _Plan(env, model)
     mount_ids(dict(env, MEDIABOX_SERVICES=' '.join(model)))
+    if SYNC_PAIR <= set(model):
+        # Docker would otherwise leave a root-owned mountpoint inside /srv,
+        # making an unprivileged snapshot impossible. Never cover existing files.
+        target = project_root(ROOT)/'filebrowser-quantum/shared/Shared'
+        with _directory(target, create=True) as fd:
+            require(not os.listdir(fd), 'Move files out of FileBrowser’s Shared folder before pairing Syncthing.')
     for path in plan.paths:
         if not path.exists():
             with _directory(path, create=True):

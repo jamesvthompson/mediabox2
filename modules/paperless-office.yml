@@ -1,0 +1,30 @@
+# module: paperless-office
+# description: Paperless Office support - Search Office documents and archive emails with Apache Tika and Gotenberg.
+# category: Utilities
+# depends: paperless,gotenberg
+# config_requires:
+# port:
+# display_name: Paperless Office support
+
+services:
+  paperless-office:
+    image: apache/tika:3.3.1.0
+    restart: unless-stopped
+    networks: [document-processing]
+
+  # Compose merges these options into Paperless only while the feature is selected.
+  paperless:
+    networks: [document-processing]
+    depends_on:
+      paperless-office:
+        condition: service_started
+      gotenberg:
+        condition: service_started
+    environment:
+      - PAPERLESS_TIKA_ENABLED=1
+      - PAPERLESS_TIKA_GOTENBERG_ENDPOINT=http://gotenberg:3000
+      - PAPERLESS_TIKA_ENDPOINT=http://paperless-office:9998
+
+networks:
+  document-processing:
+    internal: true

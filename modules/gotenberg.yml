@@ -1,0 +1,18 @@
+# module: gotenberg
+# description: Gotenberg - Convert Office files and emails into PDFs for Paperless-ngx.
+# category: Utilities
+# depends: (none)
+# internal: paperless-office
+# config_requires:
+# port:
+# display_name: Gotenberg
+
+services:
+  gotenberg:
+    image: gotenberg/gotenberg:8.38
+    restart: unless-stopped
+    networks: [document-processing]
+    command:
+      - gotenberg
+      - --chromium-disable-javascript=true
+      - --chromium-allow-list=^file:///tmp/.*

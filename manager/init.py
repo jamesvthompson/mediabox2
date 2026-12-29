@@ -13,6 +13,8 @@ parser = argparse.ArgumentParser()
 for key in ('base','host','version','machine','gid','port'):
     parser.add_argument('--'+key, required=True)
 parser.add_argument('--storage', action='append', default=[])
+parser.add_argument('--remove-storage', action='append', default=[])
+parser.add_argument('--release', default='development')
 parser.add_argument('--project', action='append', default=[])
 parser.add_argument('--remove-project', action='append', default=[])
 parser.add_argument('--device', action='append', default=[])
@@ -49,7 +51,9 @@ if settings.is_symlink():
 prior = json.loads(settings.read_text()) if settings.is_file() else {}
 if prior and prior['base'] != str(base):
     parser.error('Do not move a live manager. Restore from backup.')
-roots = list(dict.fromkeys(prior.get('roots',[]) + args.storage))
+if not set(args.remove_storage) <= set(prior.get('roots',[])) or set(args.remove_storage) & set(args.storage):
+    parser.error('Remove only an existing storage approval. Do not add it in the same command.')
+roots = [p for p in dict.fromkeys(prior.get('roots',[]) + args.storage) if p not in args.remove_storage]
 legacy = '' if args.detach_legacy else args.legacy or prior.get('legacy','')
 projects = [p for p in dict.fromkeys(prior.get('projects',[]) + args.project)
             if p not in args.remove_project]
@@ -123,7 +127,7 @@ websvc['ports'] = [f'{host}:{int(args.port)}:8443']
 worker = service('worker',"import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect('/run/mediabox/worker.sock')")
 worker.update(group_add=[args.gid],network_mode='host',stop_grace_period='3m')
 worker['environment'].update(MB_ROOT=str(base/'appdata'), MB_ROOTS=json.dumps(roots),
-    MB_PROJECTS=json.dumps(projects), MB_LEGACY=legacy, MB_WORKER='1', MB_MACHINE=args.machine, MB_GID=args.gid, MB_VERSION=args.version)
+    MB_PROJECTS=json.dumps(projects), MB_LEGACY=legacy, MB_WORKER='1', MB_MACHINE=args.machine, MB_GID=args.gid, MB_VERSION=args.version, MB_RELEASE=args.release)
 worker['volumes'] += [bind(base/'appdata'), bind('/var/run/docker.sock'), bind('/etc/localtime',readonly=True),
                       bind('/proc/1/mountinfo','/host/mountinfo',True)]
 if legacy:
@@ -134,6 +138,6 @@ for path in roots:
     worker['volumes'].append(bind(path))
 for path in args.device:
     worker['volumes'].append(bind(path,'/host/uuid' if path=='/dev/disk/by-uuid' else path,True))
-write(settings,json.dumps(dict(host=str(host),base=str(base),roots=roots,legacy=legacy,projects=projects))+'\n')
+write(settings,json.dumps(dict(host=str(host),port=int(args.port),base=str(base),roots=roots,legacy=legacy,projects=projects))+'\n')
 write(root/'compose.yaml',json.dumps(dict(services=dict(worker=worker,web=websvc)),indent=2)+'\n')
 

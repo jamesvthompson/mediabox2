@@ -16,11 +16,13 @@ else:
 # Rough planning headroom in MiB for a small installation, including private helpers.
 # Excludes user data, backups, accelerated processing and simultaneous transcodes.
 BUDGET = {'immich': (6144,12288), 'paperless': (2048,5120), 'tracearr': (2048,6144),
+          'paperless-office': (2048,4096), 'syncthing': (384,512),
+          'calibre-web-automated': (1536,4096), 'mealie': (1024,2048),
           'dispatcharr': (1536,4096), 'scrutiny': (768,2048), 'gotify': (128,256),
           'gluetun': (512,1024), 'tailscale': (128,384), 'unpackerr': (128,256),
           'filebrowser-quantum': (256,512), 'jellyfin': (1024,2048),
           'plex': (1024,2048), 'emby': (1024,2048), 'tdarr': (2048,4096)}
-FLEXIBLE = set(BUDGET)-{'jellyfin','plex','emby','tdarr','tailscale'}
+FLEXIBLE = set(BUDGET)-{'jellyfin','plex','emby','tdarr','tailscale','syncthing','paperless-office'}
 PORT = re.compile(r"""^\s*-\s*['"]?(\$\{IP_ADDRESS\}|127\.0\.0\.1):(\d+):(\d+)(?:/tcp)?['"]?\s*$""", re.M)
 DISK = re.compile(r'(?:sd[a-z]+|nvme\d+n\d+|hd[a-z]+|vd[a-z]+|xvd[a-z]+)')
 
@@ -45,6 +47,8 @@ def configure(env, ids, apps, root):
     for name in ids:
         for key in set(apps[name].get('config_requires','').split(',')) & ADMIN_KEYS:
             require(len(env.get(key,''))>=12, f'Choose at least 12 characters for {name}.')
+            if key=='SYNCTHING_PASS':
+                require(len(env[key].encode())<=72,'Syncthing passwords can use up to 72 UTF-8 bytes.')
         keys = set(apps[name].get('generated','').split(',')) & GENERATED
         if not keys:
             continue

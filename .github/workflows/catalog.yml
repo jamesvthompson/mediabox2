@@ -39,7 +39,8 @@ jobs:
           from lib.settings import catalog, resolve, public
           apps = catalog()
           advanced = {'gluetun','tailscale','immich','paperless','tracearr','scrutiny','dispatcharr',
-                      'unpackerr','gotify','filebrowser-quantum'}
+                      'unpackerr','gotify','filebrowser-quantum',
+                      'syncthing','calibre-web-automated','mealie','paperless-office'}
           selected = set()
           before = os.getenv('BEFORE')
           if before and not subprocess.call(['git','cat-file','-e',before],stderr=subprocess.DEVNULL):

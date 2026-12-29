@@ -1,0 +1,39 @@
+# module: syncthing
+# description: Syncthing - Keep a folder in sync across devices you pair.
+# category: Utilities
+# depends: (none)
+# config_requires: SYNCTHING_PASS
+# port: 8384
+# display_name: Syncthing
+# url: http://{host}:8384
+
+services:
+  syncthing:
+    image: syncthing/syncthing:latest
+    restart: unless-stopped
+    user: "${PUID}:${PGID}"
+    ports:
+      - '${IP_ADDRESS}:8384:8384'
+      - '${IP_ADDRESS}:22000:22000/tcp'
+      - '${IP_ADDRESS}:22000:22000/udp'
+    environment:
+      - TZ=${TZ}
+      - MB_PASSWORD=${SYNCTHING_PASS:?Set the initial Syncthing admin password}
+    volumes:
+      - './syncthing:/var/syncthing'
+    # Install the password before exposing the GUI. Keep later GUI changes.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ ! -s "$$STHOMEDIR/config.xml" ]; then
+          printf '%s\n' "$$MB_PASSWORD" | /bin/syncthing generate --home="$$STHOMEDIR" --gui-user=admin --gui-password=-
+        fi
+        unset MB_PASSWORD
+        exec /bin/syncthing serve
+    healthcheck:
+      test: ["CMD", "curl", "-fkLsS", "--max-time", "3", "http://127.0.0.1:8384/rest/noauth/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 8

@@ -109,7 +109,7 @@ class AdvancedSetup(unittest.TestCase):
             advanced.configure(self.env, ids, self.apps, self.root)
 
     def test_admin_passwords_are_required_and_private(self):
-        for name in ('gotify', 'unpackerr', 'filebrowser-quantum'):
+        for name in ('gotify', 'unpackerr', 'filebrowser-quantum', 'syncthing'):
             with self.subTest(app=name):
                 ids = self.select(name)
                 key = self.apps[name]['config_requires']

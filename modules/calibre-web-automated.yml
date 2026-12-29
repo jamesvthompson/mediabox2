@@ -1,0 +1,25 @@
+# module: calibre-web-automated
+# description: Calibre-Web Automated - Import, organize and read ebooks in a private library.
+# category: Utilities
+# depends: (none)
+# config_requires:
+# port: 8083
+# display_name: Calibre-Web Automated
+# risk: admin
+
+services:
+  calibre-web-automated:
+    image: crocodilestick/calibre-web-automated:latest
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:8083:8083'
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - NETWORK_SHARE_MODE=false
+    volumes:
+      - './calibre-web-automated/config:/config'
+      - './calibre-web-automated/ingest:/cwa-book-ingest'
+      - './calibre-web-automated/originals:/cwa-originals'
+      - './calibre-web-automated/library:/calibre-library'

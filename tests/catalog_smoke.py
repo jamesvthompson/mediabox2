@@ -17,13 +17,15 @@ PATHS = {
     'plex': '/identity', 'jellyfin': '/System/Info/Public', 'emby': '/System/Info/Public',
     'seerr': '/api/v1/settings/public', 'sonarr': '/ping', 'radarr': '/ping',
     'prowlarr': '/ping', 'lidarr': '/ping', 'filebrowser': '/filebrowser/',
+    'syncthing': '/rest/noauth/health',
     'minio': '/minio/health/live',
     'portainer': '/api/status', 'tdarr-node': '/', 'byparr': '/docs',
     'gotify': '/health', 'scrutiny': '/api/health', 'filebrowser-quantum': '/health',
     'immich': '/api/server/ping', 'tracearr': '/health',
 }
 POSTGRES = {'paperless', 'tracearr', 'immich'}
-GUEST_APPS = POSTGRES | {'gotify', 'scrutiny', 'filebrowser-quantum', 'dispatcharr', 'unpackerr'}
+GUEST_APPS = POSTGRES | {'gotify', 'scrutiny', 'filebrowser-quantum', 'dispatcharr', 'unpackerr',
+                         'paperless-office', 'syncthing', 'mealie', 'calibre-web-automated'}
 DOCKER = ['docker']
 
 
@@ -40,9 +42,9 @@ def running():
     return dict(row.split() for row in out.splitlines())
 
 
-def postgres(app, sql):
+def postgres(db, sql):
     # Use the private service's own environment. Never put its password in the command.
-    return docker('exec', running()[app+'-db'], 'sh', '-ec',
+    return docker('exec', running()[db+'-db'], 'sh', '-ec',
                   'export PGPASSWORD="$POSTGRES_PASSWORD"; '
                   'exec psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 '
                   '-U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$1"', 'psql', sql)
@@ -52,7 +54,7 @@ def ready(app, model):
     ids = running()
     assert set(ids) == set(model), ids
     # The node shares the server network. Test its process as well as the UI.
-    ui = 'tdarr' if app == 'tdarr-node' else app
+    ui = {'tdarr-node': 'tdarr', 'paperless-office': 'paperless'}.get(app, app)
     ports = model[ui].get('ports', [])
     if not ports:
         assert app == 'watchtower'
@@ -84,6 +86,27 @@ def ready(app, model):
             time.sleep(2)
         else:
             raise TimeoutError(f'{app}: {number}{path} last response {last}')
+    if app == 'paperless-office':
+        # Test both internal endpoints from the consumer, without publishing them.
+        docker('exec', ids['paperless'], 'python3', '-c', """
+import json, os, time
+from urllib.request import urlopen
+assert os.environ['PAPERLESS_TIKA_ENABLED']=='1'
+for key, path in [('PAPERLESS_TIKA_ENDPOINT','/version'),('PAPERLESS_TIKA_GOTENBERG_ENDPOINT','/health')]:
+    for attempt in range(12):
+        try:
+            with urlopen(os.environ[key]+path,timeout=2) as response:
+                body=response.read()
+            if path == '/health':
+                assert json.loads(body)['status']=='up'
+            else:
+                assert b'Tika' in body
+            break
+        except OSError:
+            if attempt == 11:
+                raise
+            time.sleep(1)
+""")
     for service, cid in ids.items():
         data = json.loads(docker('inspect', cid))[0]
         print("STATE",service,data['State']['Status'],'restarts',data['RestartCount'])
@@ -166,14 +189,18 @@ def manager_test(app, guest=False):
     assert not any(v in public for v in [*credentials.values(), *generated])
     if private:
         update = api.request('plan',dict(config=state['config'],update=[app]))
-        assert set(update['change'])==set(selected) and update['updates']==[app]
+        owned = {app, *settings.children(app, apps)}
+        assert set(update['change']) == owned and update['updates']==[app]
         assert not api.request('plan',dict(config=state['config']))['id']
         api.job('action',dict(action='stop',app=app))
-        assert all(docker('inspect','--format','{{.State.Running}}',cid)=='false' for cid in running().values())
+        for name, cid in running().items():
+            active = docker('inspect','--format','{{.State.Running}}',cid)=='true'
+            assert active == (name not in owned), name
         api.job('action',dict(action='start',app=app))
         ready(app,model)
-    if app in POSTGRES:
-        postgres(app, "CREATE TABLE mb_restore_test (val text); INSERT INTO mb_restore_test VALUES ('before')")
+    db = 'paperless' if app=='paperless-office' else app
+    if db in POSTGRES:
+        postgres(db, "CREATE TABLE mb_restore_test (val text); INSERT INTO mb_restore_test VALUES ('before')")
     elif app in GUEST_APPS:
         marker = data / app / '.mb-restore-test'
         marker.write_text('before')
@@ -192,18 +219,28 @@ def manager_test(app, guest=False):
             ready(app,model)
         assert len(api.state()['backups'])==3
         print('Verified three consecutive backup and resume cycles')
-    if app in POSTGRES:
-        postgres(app, "UPDATE mb_restore_test SET val='after'")
-        assert postgres(app, 'SELECT val FROM mb_restore_test') == 'after'
+    if db in POSTGRES:
+        postgres(db, "UPDATE mb_restore_test SET val='after'")
+        assert postgres(db, 'SELECT val FROM mb_restore_test') == 'after'
     elif app in GUEST_APPS:
         marker.write_text('after')
     api.job('action',dict(action='restore',snapshot=snapshot['id']))
     assert settings.read_env(data/'.env')==env and not api.state()['issues']
     ready(app,model)
-    if app in POSTGRES:
-        assert postgres(app, 'SELECT val FROM mb_restore_test') == 'before'
+    if db in POSTGRES:
+        assert postgres(db, 'SELECT val FROM mb_restore_test') == 'before'
     elif app in GUEST_APPS:
         assert marker.read_text() == 'before'
+    if app == 'paperless-office':
+        cfg = api.state()['config']
+        cfg['services'] = ['paperless']
+        plan = api.request('plan',dict(config=cfg))
+        assert set(plan['remove']) == {'paperless-office', 'gotenberg'}
+        assert 'paperless' in plan['change']
+        api.job('apply',dict(id=plan['id']))
+        assert set(running()) == {'paperless','paperless-cache','paperless-db'}
+        assert 'PAPERLESS_TIKA_ENABLED=' not in docker('inspect','--format','{{json .Config.Env}}',running()['paperless'])
+        assert postgres(db, 'SELECT val FROM mb_restore_test') == 'before'
     print('PASS',app,'HTTPS install, readiness, diagnostics, restart, backup and restore')
 
 

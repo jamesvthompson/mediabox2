@@ -22,7 +22,8 @@ CONTROLS = (".env", ".mounts.json", ".images.json")
 FORMAT = 2
 # Version 2 records the directories owned by each catalog project. Every
 # service has its own directory except stateless apps and the shared Tdarr node.
-NO_DIRECTORY = frozenset({"byparr", "dozzle", "netdata", "tdarr-node", "watchtower", "scrutiny-collector"})
+NO_DIRECTORY = frozenset({"byparr", "dozzle", "netdata", "tdarr-node", "watchtower", "scrutiny-collector",
+                          "paperless-office", "gotenberg"})
 RESERVED = frozenset({"content", "backups", "projects"})
 RESERVE = 64 * 1024 * 1024
 AUTO_NAME = re.compile(r"auto-[0-9]{8}-[0-9]{6}-[a-z0-9_]{8}")

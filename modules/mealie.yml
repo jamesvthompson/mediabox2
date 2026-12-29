@@ -1,0 +1,23 @@
+# module: mealie
+# description: Mealie - Save recipes and plan meals and shopping lists.
+# category: Utilities
+# depends: (none)
+# config_requires:
+# port: 9925
+# display_name: Mealie
+# risk: admin
+
+services:
+  mealie:
+    image: ghcr.io/mealie-recipes/mealie:v3.33.0
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:9925:9000'
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - DB_ENGINE=sqlite
+      - ALLOW_SIGNUP=false
+    volumes:
+      - './mealie:/app/data'
