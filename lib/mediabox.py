@@ -456,6 +456,8 @@ def restore(args,apps,old):
     recovery.restore(ROOT,path)
     restored = current(apps)
     integrations.dashboards(ROOT,restored.ids,restored.env)
+    if 'MB_STORAGE' in restored.env:
+        engine.verify_mounts(restored)
     restored.up()
     print('Restore verified. Check playback and application databases.')
 

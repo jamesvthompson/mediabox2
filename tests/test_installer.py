@@ -125,7 +125,7 @@ class Core(unittest.TestCase):
             mediabox.edit(['jellyfin'],self.apps)
 
     def test_abort_on_snapshot_error(self):
-        s=Mock()
+        s=Mock(env={})
         s.call.side_effect=['jellyfin\n','','']
         with patch.object(engine.recovery,'backup',side_effect=ValueError('disk full')),self.assertRaises(ValueError):
             engine.snapshot(s)

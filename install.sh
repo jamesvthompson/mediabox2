@@ -5,11 +5,11 @@ umask 077
 die(){ echo "$*" >&2; exit 1; }
 usage(){
     echo 'Usage: bash install.sh [--dir PATH] [--ip LAN_IP] [--port 8443] [--storage PATH]...'
-    echo '       [--legacy OLD_PATH] [--revision SHA] [--accept-host-setup] [--repair-code]'
+    echo '       [--legacy OLD_PATH] [--detach-legacy] [--revision SHA] [--accept-host-setup] [--repair-code]'
     echo 'Run as a regular user. Use --storage for each media folder outside the default content directory.'
 }
 base="$HOME/mediabox-web"
-host= port=8443 legacy= revision= accept=no repair=no
+host= port=8443 legacy= revision= accept=no repair=no detach=no
 roots=()
 while (( $# )); do
     case "$1" in
@@ -20,6 +20,7 @@ while (( $# )); do
         --storage) roots+=("${2:?missing storage root}"); shift 2 ;;
         --revision) revision=${2:?missing revision}; shift 2 ;;
         --accept-host-setup) accept=yes; shift ;;
+        --detach-legacy) detach=yes; shift ;;
         --repair-code) repair=yes; shift ;;
         -h|--help) usage; exit 0 ;;
         *) usage; die "Unknown option $1" ;;
@@ -72,7 +73,7 @@ if [[ -n $revision || ! -f "$source_dir/manager/Dockerfile" ]]; then
     (umask 022; tar -xzf "$work/src.tgz" --strip-components=1 -C "$work")
     source_dir=$work
 fi
-version=${revision:-$(sha256sum "$source_dir"/lib/*.py "$source_dir"/web/* "$source_dir"/webserver/*.py "$source_dir"/manager/* "$source_dir"/modules/* | sha256sum | cut -c1-16)}
+version=${revision:-$(sha256sum "$source_dir"/lib/*.py "$source_dir"/web/* "$source_dir"/webserver/*.py "$source_dir"/manager/{init.py,Dockerfile} "$source_dir"/modules/*.yml "$source_dir"/ovpn/check.py "$source_dir"/compose.base.yml "$source_dir"/legacy-migration-prep.sh | sha256sum | cut -c1-16)}
 tag=${version:0:16}
 for component in worker web; do
     "${d[@]}" build --target "$component" -f "$source_dir/manager/Dockerfile" \
@@ -83,14 +84,26 @@ touch "$base/.manager-install"
 chmod 700 "$base"
 # Creation of TLS credentials and configuration runs inside the worker image.
 opts=(--base "$base" --host "$host" --port "$port" --version "$version" --gid "$(stat -c %g /var/run/docker.sock)" --machine "$(hostname)")
+[[ -z $legacy || $detach == no ]] || die 'Choose either --legacy or --detach-legacy.'
 [[ -n $legacy ]] && opts+=(--legacy "$legacy")
+[[ $detach == yes ]] && opts+=(--detach-legacy)
 [[ $repair == yes ]] && opts+=(--repair-code)
 for dir in "${roots[@]}"; do opts+=(--storage "$dir"); done
 for dir in /dev/disk/by-uuid /dev/dri /dev/net/tun /dev/nvidiactl /dev/nvidia[0-9]*; do
     [[ -e $dir ]] && opts+=(--device "$dir")
 done
-"${d[@]}" run --rm --network none --user "$(id -u):$(id -g)" --cap-drop ALL \
-    --mount "type=bind,source=$base,target=/install" "mediabox-worker:$tag" /opt/mediabox/manager/init.py "${opts[@]}"
+initialize_manager() {
+    "${d[@]}" run --rm --network none --user "$(id -u):$(id -g)" --cap-drop ALL \
+        --mount "type=bind,source=$base,target=/install" "mediabox-worker:$tag" \
+        /opt/mediabox/manager/init.py "${opts[@]}" "$@"
+}
+# Validate the complete set including approvals retained across upgrades.
+locations=$(initialize_manager --check-paths)
+while IFS= read -r dir; do
+    [[ -z $dir ]] && continue
+    [[ -d $dir && $dir != "$HOME" && $(realpath -- "$dir") == "$dir" ]] || die "Approved directory missing or linked: $dir"
+done <<< "$locations"
+initialize_manager
 "${d[@]}" compose --env-file /dev/null -p mediabox-management -f "$base/compose.yaml" up -d --force-recreate --wait --wait-timeout 120
 echo "Open https://$host:$port on your trusted network."
 echo "Check the certificate fingerprint in $base/fingerprint.txt against your browser."

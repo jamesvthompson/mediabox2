@@ -8,7 +8,7 @@ Choose a player, point it at your media and manage it from a phone or computer o
 
 ## Install on Ubuntu Server 24.04
 
-Sign in as a regular user with sudo access. Use a clean directory in your home folder and a stable private IPv4 address. Review [install.sh](install.sh), then run
+Sign in as a regular user with sudo access. Keep manager data on an always-mounted local disk. Use a clean directory in your home folder and a stable private IPv4 address. Review [install.sh](install.sh), then run
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jamesvthompson/mediabox2/web-manager/install.sh -o mediabox-install.sh && bash mediabox-install.sh
@@ -42,7 +42,7 @@ bash mediabox-install.sh --storage /media/content --storage /media/movies \
 
 Mount disks on Ubuntu first. Approve the member disks for a pool under **Storage → Advanced storage**. Keep exact capitalization such as `TVShows` and `MP3`. The media and manager directories must be separate. The worker checks host mounts, selected folders and device identities before starting the media stack. If a drive is missing, restore it before starting apps. See [storage layouts](STORAGE.md) for additional read-only libraries, existing download queues and optional hardlinks.
 
-**Import an original Mediabox project** by adding `--legacy /home/media/mediabox` to your storage command. Replace that example with the actual old directory. Stop the old project and make an independent backup before importing. In the wizard, select **Import an existing Mediabox server**. Review detected services, storage, credentials and any replacement of old request apps. The worker reads the old project through a read-only bind, copies supported app data into a new project and leaves the media in place. Do not run both projects against the same writable library. Legacy MinIO objects need a separate export. A previous rebuild checkout uses a different backup format from the original importer. See [recovery notes](RECOVERY.md) before migration.
+**Import an original Mediabox project** by adding `--legacy /home/media/mediabox` to your storage command. Replace that example with the actual old directory. Stop the old project and make an independent backup before importing. In the wizard, select **Import an existing Mediabox server**. Review detected services, storage, credentials and any replacement of old request apps. The worker reads the old project through a read-only bind, copies supported app data into a new project and leaves the media in place. After verifying the migration, rerun the installer with `--detach-legacy` to remove the worker’s access to the old project. Do not run both projects against the same writable library. Legacy MinIO objects need a separate export. A previous rebuild checkout uses a different backup format from the original importer. See [recovery notes](RECOVERY.md) before migration.
 
 ## Everyday use
 

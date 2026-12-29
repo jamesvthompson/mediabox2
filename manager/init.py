@@ -16,6 +16,8 @@ parser.add_argument('--storage', action='append', default=[])
 parser.add_argument('--device', action='append', default=[])
 parser.add_argument('--legacy', default='')
 parser.add_argument('--repair-code', action='store_true')
+parser.add_argument('--detach-legacy', action='store_true')
+parser.add_argument('--check-paths', action='store_true')
 args = parser.parse_args()
 root = Path('/install')
 base = Path(args.base)
@@ -37,15 +39,18 @@ for name in ('appdata','ipc','web','worker'):
     directory = root/name
     if directory.is_symlink():
         parser.error('Check linked management directories.')
-    directory.mkdir(mode=0o700,exist_ok=True)
+    if not args.check_paths:
+        directory.mkdir(mode=0o700,exist_ok=True)
 settings = root / 'installation.json'
+if settings.is_symlink():
+    parser.error('Check the saved installation settings.')
 prior = json.loads(settings.read_text()) if settings.is_file() else {}
 if prior and prior['base'] != str(base):
     parser.error('Do not move a live manager. Restore from backup.')
 roots = list(dict.fromkeys(prior.get('roots',[]) + args.storage))
-legacy = args.legacy or prior.get('legacy','')
+legacy = '' if args.detach_legacy else args.legacy or prior.get('legacy','')
 for path in [base,*map(Path,roots),*([Path(legacy)] if legacy else [])]:
-    if (not path.is_absolute() or len(path.parts) < 3 or
+    if (path.anchor != '/' or len(path.parts) < 3 or path.is_relative_to('/opt/mediabox') or
         any(part.startswith('.') for part in path.parts) or
         set(str(path)) & set('$:,\\') or not str(path).isprintable() or
         path.parts[1] not in {'mnt','media','home','srv','opt','tmp','data','storage'} or
@@ -56,6 +61,11 @@ for path in [base,*map(Path,roots),*([Path(legacy)] if legacy else [])]:
 if str(base) in roots or str(base)==legacy or (legacy and any(
         Path(r).is_relative_to(legacy) or Path(legacy).is_relative_to(r) for r in roots)):
     parser.error('Keep the old project separate from writable storage and the manager.')
+if args.check_paths:
+    for path in [*roots,legacy]:
+        if path:
+            print(path)
+    raise SystemExit
 web = root/'web'
 auth = web/'auth.json'
 if any((web/p).is_symlink() for p in ('auth.json','pairing','key.pem','cert.pem')):

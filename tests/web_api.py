@@ -31,7 +31,11 @@ def apply(p):
     assert not api.state()['issues']
 bad = dict(cfg, paths=dict(cfg['paths'], MOVIEDIR='/etc'))
 api.request('plan',{'config':bad},expected=(400,))
+extra = str(ROOT/'appdata/content/Movies 2')
+preview = api.request('plan',dict(config=dict(cfg,extra=dict(MOVIEDIR=[extra]))))
+assert extra in preview['paths'].values()
 p = plan()
+api.request('apply',dict(id=preview['id']),expected=(400,409))
 assert not (ROOT/'appdata/content').exists() and p['add']==['jellyfin']
 apply(p)
 assert set(os.listdir(ROOT/'appdata/content'))=={'movies'}

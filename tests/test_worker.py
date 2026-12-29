@@ -1,0 +1,81 @@
+"""Unit checks for the private API and storage failure boundaries."""
+from pathlib import Path
+from unittest import TestCase
+from unittest.mock import Mock, patch
+import json
+import sys
+import tempfile
+import time
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'lib'))
+import worker
+import engine
+import settings
+
+
+class Manager(TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.env = settings.defaults(self.root,'192.168.1.20','192.168.1.0/24')
+        self.env.update(MEDIABOX_SERVICES='jellyfin portainer',COMPOSE_PROJECT_NAME='mediabox-media',
+                        MB_STORAGE='{}',MB_SHARED='["jellyfin","portainer"]',PIAPASS='fixture-only')
+        self.old = Mock(env=self.env,ids=['jellyfin','portainer'])
+        for target in (patch.object(worker,'ROOT',self.root),
+                       patch.object(worker.mediabox,'current',return_value=self.old),
+                       patch.object(worker,'status',return_value={}),
+                       patch.object(worker,'addresses',return_value={'192.168.1.20':'192.168.1.0/24'}),
+                       patch.object(engine,'verify_mounts')):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def test_shared_response(self):
+        state = worker.dispatch('GET','/api/state','household',{})
+        self.assertEqual({'installed','apps'},set(state))
+        self.assertEqual(['jellyfin'],[s['id'] for s in state['apps']])
+        self.assertNotIn('fixture-only',json.dumps(state))
+        for path in ('/api/browse','/api/regions','/api/action','/api/apply'):
+            with self.assertRaises(ValueError):
+                worker.dispatch('GET',path,'household',{})
+
+    def test_closed_routes(self):
+        for method,role,path,obj in [('POST','admin','/api/action',dict(action='exec')),
+              ('GET',None,'/api/state',{}),('POST','admin','/api/apply',{'id':'x'}),
+              ('POST','admin','/api/plan',dict(config={},secrets={'PUID':'0'}))]:
+            with self.assertRaises(ValueError):
+                worker.dispatch(method,path,role,obj)
+
+    def test_stale_plan(self):
+        plan = dict(signature=worker.signature(),expires=time.monotonic()+120)
+        (self.root/'.env').write_text('changed')
+        with self.assertRaisesRegex(ValueError,'preview expired'):
+            worker.apply(plan)
+
+    def test_snapshot_mount_rechecked_even_on_error(self):
+        for failure in (None,ValueError('interrupted')):
+            self.old.call.reset_mock()
+            self.old.call.return_value='jellyfin\n'
+            engine.verify_mounts.side_effect=ValueError('disk missing')
+            with patch.object(engine.recovery,'backup',side_effect=failure),self.assertRaisesRegex(ValueError,'disk missing'):
+                engine.snapshot(self.old)
+            self.assertFalse(any(c.args[0]=='start' for c in self.old.call.call_args_list))
+
+    def test_recovery_path(self):
+        for item in ('../old', '/root', '', 'auto-20261012-120000-12345678'):
+            with self.assertRaises(ValueError):
+                worker.restore({'snapshot':item})
+
+    def test_sensitive_lines(self):
+        result = worker.public_output('key fixture-only\nAPI_KEY=123\nPassword abc\nreadable\n',['fixture-only'])
+        for value in ('fixture-only','123','abc'):
+            self.assertNotIn(value,result)
+        self.assertIn('readable',result)
+
+    def test_stop_only(self):
+        with patch.object(worker,'STOPPED',self.root/'stopped'),patch.object(engine,'check_project'):
+            worker.action(dict(action='stop',app='jellyfin'))
+            self.assertEqual(worker.stopped(),{'jellyfin'})
+            self.old.call.assert_called_once_with('stop','jellyfin')
+            engine.verify_mounts.assert_not_called()
+

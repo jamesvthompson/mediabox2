@@ -20,9 +20,21 @@ DEBUG = False
 def run(args, env=None, capture=False):
     if DEBUG:
         print('+', ' '.join(map(str,args)), file=sys.stderr)
+    managed = os.getenv('MB_WORKER')=='1'
     p = subprocess.run(args, cwd=ROOT, env=env, text=True,
+                       stderr=subprocess.PIPE if managed else None,
                        stdout=subprocess.PIPE if capture else None)
     if p.returncode:
+        if managed:
+            stage = next((s for s in ('pull','up','config','inspect','ps','create','logs','down',
+                          'stop','rm','restart','start','port','version') if s in args),'check')
+            detail = (p.stderr or '').strip().splitlines()
+            # Only identify the step in HTTP errors. Keep diagnostics in operator logs.
+            if detail and stage!='config':
+                print('Docker',stage,detail[-1][:600],file=sys.__stderr__,flush=True)
+            if stage=='pull':
+                raise RuntimeError('Unable to download the selected images. Check registry access and retry.')
+            raise RuntimeError(f'{Path(args[0]).name} {stage} failed. Check the worker log and application status.')
         raise RuntimeError(f'{args[0]} failed (exit {p.returncode}). Check errors above.')
     return p.stdout or ''
 
@@ -237,9 +249,13 @@ def snapshot(stack, restart=True, automatic=False):
         print('Verified backup:',path)
     except BaseException:
         if running:
+            if 'MB_STORAGE' in stack.env:
+                verify_mounts(stack)
             stack.call('start',*running)
         raise
     if running and restart:
+        if 'MB_STORAGE' in stack.env:
+            verify_mounts(stack)
         stack.call('start',*running)
         stack.wait_started(running)
     return path

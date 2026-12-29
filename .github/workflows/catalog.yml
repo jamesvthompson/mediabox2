@@ -38,7 +38,7 @@ jobs:
                   for app in apps:
                       if any(f'modules/{name}.yml' in changed for name in resolve([app],apps)):
                           selected.add(app)
-          priority = {'tdarr-node','delugevpn','qbittorrentvpn'}
+          priority = {'tdarr-node','delugevpn','qbittorrentvpn','couchpotato','headphones','emby','jackett'}
           print("names="+json.dumps(sorted(selected or apps, key=lambda app:(app not in priority,app))))
           PY
   test:
@@ -60,3 +60,8 @@ jobs:
           APP: ${{ matrix.app }}
           COMPOSE_PROGRESS: quiet
           MB_WEB_CATALOG: '1'
+      - name: Diagnose manager and app startup failures
+        if: failure()
+        run: |
+          docker ps -a --format '{{.Names}} {{.Status}}'
+          docker logs --tail 25 mediabox-management-worker-1 || true

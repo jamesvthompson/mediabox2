@@ -257,8 +257,14 @@ def review(body):
         plans.clear()
         plans[token] = dict(env=env,signature=signature(),expires=time.monotonic()+600,
                             origin=origin,refresh=refresh,mounts=mounts,metadata=metadata)
+    used = volumes.used(env,ids)
+    paths = {k:env[k] for k in PATHS if k in used}
+    for key,folders in cfg['extra'].items():
+        for index,folder in enumerate(folders,2):
+            if folder in mounts:
+                paths[f'{PATHS[key].title()} · {index}'] = folder
     return dict(id='' if same else token,add=added,remove=removed,change=changed,services=ids,
-                paths={k:env[k] for k in PATHS if k in volumes.used(env,ids)},ports=ports,
+                paths=paths,ports=ports,
                 unchanged=same,warnings=warnings,summary='No changes needed.' if same else
                 'Save settings without restarting applications.' if metadata else
                 'Start the new apps without stopping your existing services.' if incremental else
