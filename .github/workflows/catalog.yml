@@ -2,7 +2,7 @@ name: Individual app checks
 on:
   workflow_dispatch:
   push:
-    branches: [rebuild]
+    branches: [rebuild, web-manager]
     paths:
       - 'modules/*.yml'
       - 'tests/catalog_smoke.py'

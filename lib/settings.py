@@ -9,14 +9,15 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+SOURCE = Path(__file__).resolve().parent.parent
+ROOT = Path(os.environ.get("MB_ROOT", SOURCE))
 PATHS = dict(DLDIR='downloads', TVDIR='tv', MOVIEDIR='movies', MUSICDIR='music', MISCDIR='misc')
 CLIENTS = ('qbittorrentvpn', 'delugevpn', 'sabnzbd', 'nzbget')
 EXCLUSIVE = (('dashy','homer'), ('seerr','overseerr'))
 KEYS = set(PATHS) | set(('IP_ADDRESS CIDR_ADDRESS PUID PGID DOCKERGRP HOSTNAME TZ PMSTAG PLEX_GPU '
                         'PIAUNAME PIAPASS MEDIABOX_VERSION MEDIABOX_SERVICES COMPOSE_PROJECT_NAME '
                         'DUPLICATI_KEY DUPLICATI_PASS SQLITE_PASS SPEEDTEST_KEY MINIO_PASS '
-                        'TDARR_API_KEY TDARR_ADMIN_PASS JELLYFIN_GPU JELLYFIN_NEW BACKUP_KEEP').split())
+                        'TDARR_API_KEY TDARR_ADMIN_PASS JELLYFIN_GPU JELLYFIN_NEW BACKUP_KEEP MB_STORAGE MB_SHARED MB_REGION').split())
 
 
 def require(condition, message):
@@ -62,7 +63,7 @@ def read_env(path, legacy=False):
     return env
 
 
-def catalog(root=ROOT):
+def catalog(root=SOURCE):
     result = {}
     for path in sorted((root / 'modules').glob('*.yml')):
         meta = dict(re.findall(r'^# ([\w-]+):[ \t]*(.*)$', path.read_text(), re.M))
@@ -155,6 +156,9 @@ def validate(env, apps):
 
 def mount_ids(env, previous=None, root=ROOT):
     """Require stable backing devices. Do not create an unplugged disk's mount point."""
+    if 'MB_STORAGE' in env:
+        import volumes
+        return volumes.mount_ids(env,previous)
     result = {}
     for key in PATHS:
         path = Path(env[key])

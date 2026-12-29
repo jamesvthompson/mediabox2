@@ -1,0 +1,57 @@
+"""End-to-end application lifecycle via the two containers, no credentials in logs."""
+import json
+import os
+import secrets
+import subprocess
+from web_guest import Manager, ROOT
+
+assert os.getenv('GITHUB_ACTIONS')=='true' and os.getenv('RUNNER_ENVIRONMENT')=='github-hosted'
+api = Manager()
+password = secrets.token_urlsafe(24)
+api.request('pair',{'code':(ROOT/'web/pairing').read_text().strip(),'password':password})
+state = api.state()
+assert len(state['apps'])==51 and not state['installed'] and not state['issues'], state['issues']
+for component in ('worker','web'):
+    raw = subprocess.check_output(['docker','inspect','mediabox-management-'+component+'-1'])
+    container = json.loads(raw)[0]
+    assert container['HostConfig']['ReadonlyRootfs']
+    assert any(m['Source']=='/var/run/docker.sock' for m in container['Mounts']) == (component=='worker')
+    assert not container['Config']['User'].startswith('0:')
+print('51 entries, pairing, socket isolation and non-root services verified')
+cfg = state['config']
+cfg['services'] = ['jellyfin']
+cfg['enabledPaths'] = ['MOVIEDIR']
+def plan(refresh=()):
+    return api.request('plan',dict(config=cfg,update=list(refresh)))
+def apply(p):
+    api.job('apply',dict(id=p['id']))
+    api.request('apply',dict(id=p['id']),expected=(400,409))
+    assert not api.state()['issues']
+bad = dict(cfg, paths=dict(cfg['paths'], MOVIEDIR='/etc'))
+api.request('plan',{'config':bad},expected=(400,))
+p = plan()
+assert not (ROOT/'appdata/content').exists() and p['add']==['jellyfin']
+apply(p)
+assert set(os.listdir(ROOT/'appdata/content'))=={'movies'}
+assert plan()['unchanged']
+print('No arbitrary directories, no replay, no unused media folders')
+api.job('action',dict(action='doctor'))
+api.job('action',dict(action='backup'))
+snapshot = api.state()['backups'][0]['id']
+cfg['services'].append('prowlarr')
+apply(plan())
+rows = {a['id']:a for a in api.state()['apps']}
+assert all(rows[k]['status']=='running' for k in cfg['services'])
+apply(plan(['prowlarr']))
+api.job('action',dict(action='stop',app='prowlarr'))
+api.job('action',dict(action='start',app='prowlarr'))
+api.job('action',dict(action='restart',app='prowlarr'))
+print('Individual updates, stop, start and restart passed')
+cfg['services'].remove('prowlarr')
+apply(plan())
+assert (ROOT/'appdata/prowlarr').is_dir()
+api.job('action',dict(action='restore',snapshot=snapshot))
+assert api.state()['config']['services']==['jellyfin']
+assert password not in json.dumps(api.state())
+print('Removal retained application data. Verified backup restored successfully.')
+

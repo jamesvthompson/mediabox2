@@ -49,7 +49,7 @@ class Jellyfin:
                     raise
                 time.sleep(1)
 
-    def create(self,name,password,folders,local_only=False):
+    def create(self,name,password,folders,local_only=False,extra=None):
         require(name and name.isprintable() and password and password.strip() and password.isprintable(),
                 'Choose an account name and a nonempty password.')
         require(set(folders)<=LIBRARIES.keys(),'Unknown Jellyfin library.')
@@ -66,7 +66,8 @@ class Jellyfin:
         try:
             for key in dict.fromkeys(folders):
                 label,kind,path=LIBRARIES[key]
-                params=urlencode(dict(name=label,collectionType=kind,paths=path,refreshLibrary='true'))
+                paths=[path]+[path+'-'+str(i) for i in range(2,2+(extra or {}).get(key,0))]
+                params=urlencode(dict(name=label,collectionType=kind,paths=paths,refreshLibrary='true'),doseq=True)
                 options={'EnableRealtimeMonitor':True}
                 if local_only:
                     types={'movies':('Movie',),'tv':('Series','Season','Episode'),

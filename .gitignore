@@ -20,3 +20,9 @@ __pycache__/
 .env
 *.log
 !/bootstrap.sh
+
+!/manager/
+!/webserver/
+!/web/
+!/install.sh
+!/.dockerignore

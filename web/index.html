@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#112431">
+  <meta name="referrer" content="same-origin">
+  <title>Mediabox</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div id="app">
+    <main class="waiting" id="main">
+      <div class="wait-logo">Mediabox</div>
+      <p role="status">Connecting to your server…</p>
+      <noscript>Enable JavaScript to open the management interface.</noscript>
+    </main>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="notice" role="status" aria-live="polite"></div>
+
+  <template id="emblem">
+    <svg aria-hidden="true" viewBox="0 0 44 44" width="40" height="40">
+      <path fill="#86e7ca" d="M21 1.8a2 2 0 0 1 2 0l16 9.4a2 2 0 0 1 1 1.7v18.2a2 2 0 0 1-1 1.7L23 42.2a2 2 0 0 1-2 0L5 32.8a2 2 0 0 1-1-1.7V12.9a2 2 0 0 1 1-1.7z"/>
+      <path fill="#3bb998" d="M4.1 12.5 22 22.9v19.6a2 2 0 0 1-1-.3L5 32.8a2 2 0 0 1-1-1.7z"/>
+      <path fill="#5fd7af" d="M39.9 12.5 22 22.9v19.6a2 2 0 0 0 1-.3l16-9.4a2 2 0 0 0 1-1.7z"/>
+      <path fill="#102831" d="M17 15.7c0-1.4 1.4-2.2 2.6-1.5l11 6.2c1.2.7 1.2 2.5 0 3.2l-11 6.2c-1.2.7-2.6-.1-2.6-1.5z"/>
+    </svg>
+  </template>
+  <template id="art">
+    <svg aria-hidden="true" viewBox="0 0 440 385" class="art">
+      <defs>
+        <linearGradient id="top" x2="1" y2="1">
+          <stop stop-color="#53cdb5"/><stop offset="1" stop-color="#125566"/>
+        </linearGradient>
+        <linearGradient id="face" x2="1" y2="0">
+          <stop stop-color="#265366"/><stop offset="1" stop-color="#193446"/>
+        </linearGradient>
+        <pattern id="grid" width="76" height="38" patternUnits="userSpaceOnUse">
+          <path fill="none" stroke="#76c5ba" stroke-width=".55" d="M0 19 38 0l38 19-38 19z"/>
+        </pattern>
+        <g id="unit" stroke-linejoin="round">
+          <path d="M77 117v32q0 7 8 11l125 63q10 5 20 0l125-63q8-4 8-11v-32" fill="url(#face)" stroke="#53908e"/>
+          <path d="M220 186v39q5 0 10-2l125-63q8-4 8-11v-32" stroke="#518988" fill="#142938"/>
+          <path d="M85 108 210 45q10-5 20 0l125 63q16 8 0 16l-125 63q-10 5-20 0L85 124q-16-8 0-16z" stroke="#72bcae" fill="#235262"/>
+          <path d="m94 144 65 33m8 4 9 5" stroke="#112534" stroke-width="6" stroke-linecap="round"/>
+          <path d="m95 143 38 19" stroke="#68e6c3" stroke-width="2.5" stroke-linecap="round"/>
+          <g transform="matrix(1 -.5 0 1 244 196)">
+            <circle r="4" fill="#85fada"/><circle cx="14" r="4" fill="#489388"/>
+            <path stroke="#335462" stroke-width="3" d="M50-7V7m6-14V7m6-14V7m6-14V7m6-14V7m6-14V7m6-14V7m6-14V7m6-14V7"/>
+          </g>
+        </g>
+      </defs>
+      <rect width="440" height="385" opacity=".19" fill="url(#grid)"/>
+      <g stroke="#66d6bc" stroke-width="1.6" opacity=".65" fill="none">
+        <path d="m269 308 58 29 87-43M102 260l-76 38m86 1L47 332m273-73 60 30 52-26M114 144 46 110l27-14"/>
+        <g fill="#7de6c5">
+          <circle cx="414" cy="294" r="3"/><circle cx="26" cy="298" r="3"/><circle cx="47" cy="332" r="3"/><circle cx="73" cy="96" r="3"/>
+        </g>
+      </g>
+      <path d="m62 253 158 79 158-79-158-79z" fill="#0b1722" opacity=".65"/>
+      <use href="#unit" y="85"/>
+      <use href="#unit" y="40"/>
+      <use href="#unit" y="-5"/>
+      <path d="M85 103 210 40q10-5 20 0l125 63q16 8 0 16l-125 63q-10 5-20 0L85 119q-16-8 0-16z" stroke="#9cead4" stroke-width="1.6" fill="url(#top)"/>
+      <ellipse cx="220" cy="111" rx="67" ry="34" fill="#0f3945" opacity=".75" stroke="#73c5ae"/>
+      <path d="m194 107 14-16q3-3 9 0l42 22q6 4-1 6l-73 7q-8 .8-4-4z" fill="#a4f5d8"/>
+    </svg>
+  </template>
+</body>
+</html>

@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Run from a checked-out release or as a standalone download. No Git or host app runtime.
+set -Eeuo pipefail
+umask 077
+die(){ echo "$*" >&2; exit 1; }
+usage(){
+    echo 'Usage: bash install.sh [--dir PATH] [--ip LAN_IP] [--port 8443] [--storage PATH]...'
+    echo '       [--legacy OLD_PATH] [--revision SHA] [--accept-host-setup] [--repair-code]'
+    echo 'Run as a regular user. Use --storage for each media folder outside the default content directory.'
+}
+base="$HOME/mediabox-web"
+host= port=8443 legacy= revision= accept=no repair=no
+roots=()
+while (( $# )); do
+    case "$1" in
+        --dir) base=${2:?missing installation directory}; shift 2 ;;
+        --ip) host=${2:?missing IP}; shift 2 ;;
+        --port) port=${2:?missing port}; shift 2 ;;
+        --legacy) legacy=${2:?missing legacy directory}; shift 2 ;;
+        --storage) roots+=("${2:?missing storage root}"); shift 2 ;;
+        --revision) revision=${2:?missing revision}; shift 2 ;;
+        --accept-host-setup) accept=yes; shift ;;
+        --repair-code) repair=yes; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) usage; die "Unknown option $1" ;;
+    esac
+done
+(( EUID != 0 )) || die 'Use your regular Ubuntu account. The installer asks for sudo when needed.'
+[[ -z ${DOCKER_HOST:-} && -z ${DOCKER_CONTEXT:-} ]] || die 'Unset Docker overrides before setup.'
+[[ -z $revision || $revision =~ ^[a-f0-9]{40}$ ]] || die 'Choose a full Git commit ID.'
+[[ $base == /* && $base != / && $base != "$HOME" && $(realpath -m "$base") == "$base" && ! -L $base ]] || die 'Use an absolute, dedicated directory without symlinks.'
+if [[ -e $base ]]; then
+    [[ -d $base && -O $base && -f $base/.manager-install && ! -L $base/.manager-install ]] || die 'This directory already exists. Choose a new --dir. Existing servers use --legacy.'
+fi
+if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
+    source /etc/os-release
+    [[ $ID == ubuntu && $VERSION_ID == 24.04 ]] || die 'Install Docker Engine and the Compose plugin first.'
+    if command -v docker >/dev/null; then
+        dpkg-query -W -f='${Status}' docker.io 2>/dev/null | grep -q 'install ok installed' || die 'Add the Compose plugin from your Docker provider.'
+    fi
+    if [[ $accept != yes ]]; then
+        [[ -t 0 ]] || die 'Review --accept-host-setup for unattended Docker installation.'
+        read -r -p 'Install Ubuntu Docker Engine and Compose, and enable Docker on boot? [y/N] ' answer
+        [[ $answer =~ ^[Yy]([Ee][Ss])?$ ]] || die 'No host changes made.'
+    fi
+    sudo apt-get -o Acquire::Retries=3 update
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 --no-remove -y install docker.io docker-compose-v2
+    sudo systemctl enable --now docker
+fi
+[[ $(docker context inspect --format '{{.Endpoints.docker.Host}}') == unix:///var/run/docker.sock && -S /var/run/docker.sock ]] || die 'Select the local Docker Engine.'
+d=(docker)
+if ! docker info >/dev/null 2>&1; then d=(sudo docker); fi
+"${d[@]}" info >/dev/null || die 'Check the local Docker service.'
+current=$("${d[@]}" ps -a --filter label=com.docker.compose.project=mediabox-management --format '{{.Label "com.docker.compose.project.working_dir"}}')
+while IFS= read -r location; do
+    [[ -z $location || $location == "$base" ]] || die "A manager already exists at $location. Use the same --dir."
+done <<< "$current"
+if [[ -z $host ]]; then
+    host=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}')
+fi
+ip -o -4 addr show up | awk '{print $4}' | cut -d/ -f1 | grep -Fxq "$host" || die 'Select a LAN IPv4 address with --ip.'
+for dir in "$legacy" "${roots[@]}"; do
+    [[ -z $dir ]] && continue
+    [[ -d $dir && "$dir" = /* && "$dir" != / && $(realpath "$dir") == "$dir" && "$dir" != "$HOME" ]] || die "Expected existing absolute unlinked directory: $dir"
+done
+source_dir=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+if [[ -n $revision || ! -f "$source_dir/manager/Dockerfile" ]]; then
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    curl -fsSL --retry 4 "https://codeload.github.com/jamesvthompson/mediabox2/tar.gz/${revision:-refs/heads/web-manager}" -o "$work/src.tgz"
+    tar -xzf "$work/src.tgz" --strip-components=1 -C "$work"
+    source_dir=$work
+fi
+version=${revision:-$(sha256sum "$source_dir"/lib/*.py "$source_dir"/web/* "$source_dir"/webserver/*.py "$source_dir"/manager/* "$source_dir"/modules/* | sha256sum | cut -c1-16)}
+tag=${version:0:16}
+for component in worker web; do
+    "${d[@]}" build --target "$component" -f "$source_dir/manager/Dockerfile" \
+        --label "org.opencontainers.image.revision=$version" -t "mediabox-$component:$tag" "$source_dir"
+done
+mkdir -p "$base"
+touch "$base/.manager-install"
+chmod 700 "$base"
+# Creation of TLS credentials and configuration runs inside the worker image.
+opts=(--base "$base" --host "$host" --port "$port" --version "$version" --gid "$(stat -c %g /var/run/docker.sock)" --machine "$(hostname)")
+[[ -n $legacy ]] && opts+=(--legacy "$legacy")
+[[ $repair == yes ]] && opts+=(--repair-code)
+for dir in "${roots[@]}"; do opts+=(--storage "$dir"); done
+for dir in /dev/disk/by-uuid /dev/dri /dev/net/tun /dev/nvidiactl /dev/nvidia[0-9]*; do
+    [[ -e $dir ]] && opts+=(--device "$dir")
+done
+"${d[@]}" run --rm --network none --user "$(id -u):$(id -g)" --cap-drop ALL \
+    --mount "type=bind,source=$base,target=/install" "mediabox-worker:$tag" /opt/mediabox/manager/init.py "${opts[@]}"
+"${d[@]}" compose --env-file /dev/null -p mediabox-management -f "$base/compose.yaml" up -d --force-recreate --wait --wait-timeout 120
+echo "Open https://$host:$port on your trusted network."
+echo "Check the certificate fingerprint in $base/fingerprint.txt against your browser."
+cat "$base/fingerprint.txt"
+if [[ -s "$base/web/pairing" ]]; then
+    printf 'One-use pairing code (keep private)  '
+    cat "$base/web/pairing"
+fi
+echo "Management files: $base"

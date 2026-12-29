@@ -47,12 +47,16 @@ def dashboards(root, selected, env):
     groups = {"watch": "Watch and listen", "manage": "Library",
               "get": "Downloads and requests", "monitor": "Monitoring"}
     sections = {key: {"name": name, "items": []} for key, name in groups.items()}
-    assets = root / "homer_assets" / "icons"
+    source = root
+    if "MB_STORAGE" in env:
+        from settings import SOURCE
+        source = SOURCE
+    assets = source / "homer_assets" / "icons"
 
     for module in sorted(set(selected)):
         if not re.fullmatch(r"[a-z0-9_-]+", module):
             raise ValueError("Invalid module ID")
-        text = (root / "modules" / (module + ".yml")).read_text()
+        text = (source / "modules" / (module + ".yml")).read_text()
         meta = dict(re.findall(r"^# (\w+):[ \t]*(.*)$", text, re.M))
         group = meta.get("homer_group")
         url, name = meta.get("homer_url", ""), meta.get("homer_name", "")
@@ -65,7 +69,7 @@ def dashboards(root, selected, env):
         icon = Path(meta.get("homer_icon", "")).name
         src = assets / icon
         if (re.fullmatch(r"[\w-]+\.png", icon) and src.is_file()
-                and src.resolve() == root.resolve() / "homer_assets" / "icons" / icon):
+                and src.resolve() == source.resolve() / "homer_assets" / "icons" / icon):
             dst = folder / ("item-icons" if dashy else "icons") / icon
             _write_public(dst, src.read_bytes())
             item.pop("icon")
@@ -275,6 +279,9 @@ def connect(root, selected, env, *, apply=False):
     root = Path(root)
     result = []
     managers = {"sonarr": "/tv", "radarr": "/movies"}
+    if 'MB_STORAGE' in env:
+        import volumes
+        managers = {s:volumes.manager_path(env, k) for s,k in volumes.MANAGERS.items() if s in managers}
     clients = sorted(set(selected) & _CLIENTS.keys())
     password_clients = set(clients) - {"sabnzbd"}
     if set(selected) & managers.keys():

@@ -1,0 +1,46 @@
+name: Web manager
+on:
+  push:
+    branches: [web-manager]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build the private worker and HTTPS menu
+        run: |
+          export MB_HOST=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}')
+          echo "MB_HOST=$MB_HOST" >> "$GITHUB_ENV"
+          bash install.sh --ip "$MB_HOST" > /tmp/receipt
+      - name: Check the manager API and media lifecycle
+        run: |
+          python3 -u tests/web_api.py
+      - name: Inspect service health on failure
+        if: failure()
+        run: |
+          docker ps -a --format '{{.Names}} {{.Status}}'
+          docker compose -p mediabox-management -f "$HOME/mediabox-web/compose.yaml" logs --tail=30 worker web
+  storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Render every web storage model in Docker Compose
+        run: python3 tests/web_catalog.py
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install without Docker on a new Ubuntu machine and test playback and disk loss
+        run: bash tests/web_fresh.sh

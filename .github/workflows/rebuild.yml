@@ -1,7 +1,7 @@
 name: Mediabox rebuild checks
 on:
   push:
-    branches: [rebuild]
+    branches: [rebuild, web-manager]
   pull_request:
 permissions:
   contents: read

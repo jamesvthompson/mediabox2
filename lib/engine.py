@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from settings import ROOT, PATHS, atomic, encode, require, mount_ids, validate
+from settings import ROOT, SOURCE, PATHS, atomic, encode, require, mount_ids, validate
 import hardware
 import recovery
 from integrations import dashboards
@@ -52,11 +52,12 @@ class Stack:
         self.env = env
         self.ids = validate(env, apps)
         self.lock = lock
-        self.files = [ROOT/'compose.base.yml']
+        source = SOURCE if 'MB_STORAGE' in env else ROOT
+        self.files = [source/'compose.base.yml']
         self.gpu = hardware.variables(env, self.ids)
         for name in self.ids:
             for file in hardware.fragments(env, name):
-                self.files.append(ROOT/'modules'/f'{file}.yml')
+                self.files.append(source/'modules'/f'{file}.yml')
         for path in self.files:
             require(path.is_file() and not path.is_symlink(), f'Missing or invalid module {path.name}')
         if lock:
@@ -77,6 +78,14 @@ class Stack:
         child = {k:v for k,v in os.environ.items() if not k.startswith('COMPOSE_')}
         child.update(self.env)
         child.update(self.gpu)
+        if 'MB_STORAGE' in self.env:
+            import volumes
+            overlay = volumes.override(self.env, self.ids)
+            if overlay:
+                with tempfile.NamedTemporaryFile('w', suffix='.yaml') as f:
+                    f.write(overlay)
+                    f.flush()
+                    return run(cmd+['-f', f.name]+list(args), child, capture)
         return run(cmd+list(args), child, capture)
 
     def model(self):
@@ -111,12 +120,12 @@ class Stack:
                         'Still waiting for '+', '.join(sorted(remaining))+'. Check status and logs.')
                 time.sleep(2)
 
-    def lock_images(self, model, output, previous=None):
+    def lock_images(self, model, output, previous=None, refresh=()):
         # Preserve the deployed digests for unchanged services unless Update was requested.
         kept = {}
         if previous:
             old = json.loads(previous.lock.read_text())['services']
-            kept = {s:v for s,v in old.items() if s in self.ids and
+            kept = {s:v for s,v in old.items() if s in self.ids and s not in refresh and
                     not (s == 'plex' and previous.env['PMSTAG'] != self.env['PMSTAG'])}
         new = [s for s in self.ids if s not in kept]
         if new:
@@ -146,7 +155,12 @@ def check_hardware(env, ids, setup=False, profile_root=ROOT):
         folder = profile_root/name/('config/openvpn' if name=='delugevpn' else 'openvpn')
         require(folder.resolve()==folder, 'VPN settings folder must not be linked.')
         options = ['--setup'] if setup and not any(folder.glob('*.ovpn')) else []
-        run([sys.executable,str(ROOT/'ovpn/check.py'),str(folder),*options])
+        if options and ('MB_REGION' in env or 'MB_STORAGE' in env or os.getenv('MB_WORKER') == '1'):
+            region = env.get('MB_REGION', '')
+            require(isinstance(region,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_. -]{0,126}', region),
+                    'Choose a PIA region to set up a new VPN profile.')
+            options.extend(['--region',region])
+        run([sys.executable,str(SOURCE/'ovpn/check.py'),str(folder),*options])
 
 
 def check_ports(model, previous=None):
@@ -176,9 +190,13 @@ def check_ports(model, previous=None):
 
 def prepare_paths(model, env):
     media = [Path(env[k]) for k in PATHS]
-    for p in media + [media[0]/'completed',media[0]/'incomplete']:
-        if not p.exists():
-            p.mkdir(parents=True,exist_ok=True)
+    if 'MB_STORAGE' in env:
+        import volumes
+        volumes.prepare(model, env)
+    else:
+        for p in media + [media[0]/'completed',media[0]/'incomplete']:
+            if not p.exists():
+                p.mkdir(parents=True,exist_ok=True)
     # Docker and some entrypoints otherwise create root-owned directories inside
     # the private bind mounts, preventing verified backups by the installer.
     parents = {
@@ -200,7 +218,7 @@ def prepare_paths(model, env):
             if path.is_relative_to(ROOT):
                 require(path.resolve()==path and path != ROOT, f'Unsafe bind for {name}')
                 path.mkdir(parents=True,exist_ok=True)
-            elif any(path.is_relative_to(m) for m in media):
+            elif 'MB_STORAGE' not in env and any(path.is_relative_to(m) for m in media):
                 if not path.exists():
                     path.mkdir(parents=True)
             else:
@@ -232,7 +250,7 @@ def verify_mounts(stack):
     require(mount_ids(stack.env,saved)==saved, 'Paths changed. Review settings before starting.')
 
 
-def deploy(env, apps, old=None, update=False, origin=None, planned=None):
+def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh=()):
     candidate = Stack(env,apps)
     model = candidate.model()
     check_project(env,new=old is None)
@@ -250,7 +268,10 @@ def deploy(env, apps, old=None, update=False, origin=None, planned=None):
             print('Existing app data will be reused:',', '.join(existing))
     with tempfile.TemporaryDirectory(dir=ROOT, prefix='.candidate-') as tmp:
         lock = Path(tmp)/'images.json'
-        candidate.lock_images(model,lock,None if update else old)
+        candidate.lock_images(model,lock,None if update else old,refresh)
+        if old and refresh and env == old.env and json.loads(lock.read_text()) == json.loads(old.lock.read_text()):
+            print('Selected images already match their saved digests. Nothing restarted.')
+            return
         stack = Stack(env,apps,lock)
         stack.model()
         if origin:
@@ -278,6 +299,7 @@ def deploy(env, apps, old=None, update=False, origin=None, planned=None):
                 if backup:
                     recovery.restore(ROOT,backup)
                     dashboards(ROOT,old.ids,old.env)
+                    verify_mounts(old)
                     old.up()
                     print('Previous stack restored.', file=sys.stderr)
             except BaseException as err:

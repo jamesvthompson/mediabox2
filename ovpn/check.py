@@ -2,6 +2,7 @@
 
 import argparse
 import io
+import json
 import os
 import re
 import shutil
@@ -99,19 +100,42 @@ def validate(folder):
     return files
 
 
-def download(folder):
+def provider_archive():
     with urllib.request.urlopen(URL, timeout=25) as r:
         require(r.geturl().startswith("https://"), "Provider URL must remain HTTPS.")
         blob = r.read(ARCHIVE_LIMIT + 1)
     require(len(blob) <= ARCHIVE_LIMIT, "Unexpected provider archive size.")
-    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
-        choices = sorted(n for n in archive.namelist() if n.endswith(".ovpn") and "/" not in n)
-        require(choices and len(choices) < 1000, "No supported PIA profiles found.")
-        for index, name in enumerate(choices, 1):
-            print(f"{index:3}  {safe_name(name)[:-5]}")
-        selection = input("Select a PIA region by number or press Enter to cancel: ").strip()
-        require(selection.isdigit() and 1 <= int(selection) <= len(choices), "No region selected.")
-        files = [choices[int(selection) - 1]] + [
+    return zipfile.ZipFile(io.BytesIO(blob))
+
+
+def profile_names(archive):
+    names = sorted(safe_name(n) for n in archive.namelist() if n.endswith(".ovpn") and "/" not in n)
+    require(names and len(names) < 1000, "No supported PIA profiles found.")
+    require(len({n.casefold() for n in names}) == len(names), "Ambiguous PIA profile names.")
+    return names
+
+
+def regions():
+    """List selectable names from the provider without extracting any files."""
+    with provider_archive() as archive:
+        return [name[:-5] for name in profile_names(archive)]
+
+
+def download(folder, region=None):
+    if region is not None:
+        requested = safe_name(region).casefold().removesuffix(".ovpn") + ".ovpn"
+    with provider_archive() as archive:
+        choices = profile_names(archive)
+        if region is None:
+            for index, name in enumerate(choices, 1):
+                print(f"{index:3}  {name[:-5]}")
+            selection = input("Select a PIA region by number or press Enter to cancel: ").strip()
+            require(selection.isdigit() and 1 <= int(selection) <= len(choices), "No region selected.")
+            selected = choices[int(selection) - 1]
+        else:
+            selected = next((name for name in choices if name.casefold() == requested), None)
+            require(selected, "Unknown PIA region. Choose an exact profile name from the current list.")
+        files = [selected] + [
             n for n in archive.namelist() if n.endswith((".crt", ".pem")) and "/" not in n
         ]
         require(len(files) <= 16, "Too many certificate files.")
@@ -124,8 +148,12 @@ def download(folder):
                 f.write(payload)
 
 
-def setup(target, source=None):
+def setup(target, source=None, region=None):
     require(target.absolute() == target.resolve(), "Refusing a linked VPN path.")
+    require(source is None or region is None, "Choose a local profile or a PIA region.")
+    if region is not None and any(target.glob("*.ovpn")):
+        validate(target)
+        return
     require(not target.exists() or (target.is_dir() and not any(target.iterdir())),
             "VPN directory is not empty. Existing files preserved.")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -136,7 +164,7 @@ def setup(target, source=None):
             for file in validate(source):
                 shutil.copyfile(file, stage / file.name, follow_symlinks=False)
         else:
-            download(stage)
+            download(stage, region)
         validate(stage)
         for file in stage.iterdir():
             file.chmod(0o600)
@@ -146,15 +174,25 @@ def setup(target, source=None):
 
 def main():
     args = argparse.ArgumentParser(description=__doc__)
-    args.add_argument("directory", type=Path)
+    args.add_argument("directory", type=Path, nargs="?")
     args.add_argument("--setup", action="store_true", help="Populate an empty target with a fresh profile")
-    args.add_argument("--source", type=Path, help="Use this local profile directory instead of downloading")
+    args.add_argument("--regions", action="store_true", help="List available PIA regions as JSON")
+    choice = args.add_mutually_exclusive_group()
+    choice.add_argument("--source", type=Path, help="Use this local profile directory instead of downloading")
+    choice.add_argument("--region", help="Select one PIA region by exact profile name")
     opts = args.parse_args()
-    if opts.source and not opts.setup:
-        args.error("--source requires --setup")
+    if (opts.source or opts.region is not None) and not opts.setup:
+        args.error("--source and --region require --setup")
+    if opts.regions and (opts.directory or opts.setup):
+        args.error("Use --regions alone")
+    if not opts.regions and not opts.directory:
+        args.error("Provide a directory or use --regions")
     try:
+        if opts.regions:
+            print(json.dumps(regions()))
+            return 0
         if opts.setup:
-            setup(opts.directory, opts.source)
+            setup(opts.directory, opts.source, opts.region)
         validate(opts.directory)
         print("Profile and certificate files checked. Tunnel connectivity still needs verification.")
         return 0
