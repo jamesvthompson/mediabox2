@@ -356,7 +356,8 @@ def setup_choices(page):
     players.click()
     assert family_features | {'subtitles'} <= choices('feature')
     assert option('tool', 'watchstate').is_visible()
-    assert not choices('tool')
+    # NZBGet was chosen on the downloader screen and is also a classic.
+    assert choices('tool') == {'nzbget'}
     option('tool', 'watchstate').check()
     features.click()
     assert choices('client') == {'nzbget'}
