@@ -5,11 +5,7 @@
 !/README.md
 !/LICENSE
 !/*.md
-!/.env.example
 !/compose.base.yml
-!/mediabox.sh
-!/mediabox2.sh
-!/legacy-migration-prep.sh
 !/lib/
 !/modules/
 !/tests/
@@ -19,7 +15,6 @@ __pycache__/
 *.pyc
 .env
 *.log
-!/bootstrap.sh
 
 !/manager/
 !/webserver/

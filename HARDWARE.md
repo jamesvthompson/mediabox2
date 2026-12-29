@@ -1,6 +1,8 @@
-# Video acceleration on Ubuntu
+# Optional video acceleration on Ubuntu
 
-Start with **Software only**. Direct play usually needs no encoder. If a client often needs a different codec or resolution, Mediabox can pass a GPU to Jellyfin and Plex. One selection applies to both installed players. Emby uses its own settings.
+Open **Stacks** and select the catalog stack that runs your player. The encoder controls appear for Jellyfin and Plex. Projects registered through **Use Docker Compose** keep device mappings in their own Compose files.
+
+Start with **Software only**. Direct play usually needs no encoder. If a client often needs a different codec or resolution, Mediabox can pass a GPU to Jellyfin and Plex. One selection applies to both players within that catalog stack. Emby uses its own settings.
 
 ## Choose a device
 

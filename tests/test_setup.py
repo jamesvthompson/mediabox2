@@ -1,7 +1,4 @@
-"""Installation and guidance checks without a Docker daemon."""
-from argparse import Namespace
-from contextlib import redirect_stdout
-from io import StringIO
+"""Test catalog guidance, retained credentials and port checks without a Docker daemon."""
 from pathlib import Path
 import socket
 import sys
@@ -9,10 +6,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'lib'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'lib'))
 import engine
-import mediabox
+import project
 import settings
+import worker
 
 
 class Setup(unittest.TestCase):
@@ -21,76 +19,45 @@ class Setup(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.apps = settings.catalog()
-        self.lan = {'192.0.2.33':'192.0.2.0/24'}
-        self.env = settings.defaults(self.root, *next(iter(self.lan.items())))
-        self.args = Namespace(action='plan', yes=False, ip=None, gpu=None, media_root=None)
+        self.env = settings.defaults(self.root, '192.0.2.33', '192.0.2.0/24')
+        self.env['MB_STORAGE'] = '{}'
+        root = patch.object(worker, 'ROOT', self.root)
+        root.start()
+        self.addCleanup(root.stop)
 
-    def configure(self,*ids):
-        with patch.object(mediabox,'ROOT',self.root), patch.object(mediabox,'addresses',return_value=self.lan):
-            mediabox.configure(self.env,list(ids),self.apps,self.args,review=True)
-
-    def test_plan_all_apps_does_not_ask(self):
-        with patch('mediabox.pick',side_effect=AssertionError), patch('getpass.getpass',side_effect=AssertionError):
-            for name in self.apps:
-                with self.subTest(app=name):
-                    self.configure(*settings.resolve([name],self.apps))
-        self.assertFalse(list(self.root.iterdir()))
-
-    def test_library_detection(self):
-        for folder in ('TVShows','Movies','MP3'):
-            (self.root/folder).mkdir()
-        self.args.media_root = self.root
-        self.configure('plex')
-        for key, folder in [('TVDIR','TVShows'),('MOVIEDIR','Movies'),('MUSICDIR','MP3'),('DLDIR','downloads')]:
-            self.assertEqual(Path(self.env[key]), self.root/folder)
-        self.assertFalse((self.root/'downloads').exists())
-        (self.root/'tv').mkdir()
-        with self.assertRaisesRegex(ValueError,'Multiple tv'):
-            self.configure('plex')
-        for bad in ('/','relative','/home/../subfolder'):
-            with self.assertRaises(ValueError):
-                mediabox.library_paths(bad)
-
-    def test_multi_interface(self):
-        self.lan['192.0.2.34']='192.0.2.0/24'
-        self.args.action='install'
-        self.args.yes=True
-        with self.assertRaisesRegex(ValueError,'--ip'):
-            self.configure('plex')
-        self.args.ip='192.0.2.34'
-        self.configure('plex')
-        self.assertEqual(self.env['IP_ADDRESS'],self.args.ip)
+    def configure(self, *ids):
+        self.env['MEDIABOX_SERVICES'] = ' '.join(ids)
+        project.finish_config(self.env, ids, self.apps, self.root, 'install')
 
     def test_reuse_speedtest(self):
-        self.args.action='install'
-        self.args.yes=True
         self.configure('speedtest')
-        key=self.env.pop('SPEEDTEST_KEY')
-        data=self.root/'speedtest/current'
+        key = self.env.pop('SPEEDTEST_KEY')
+        data = self.root/'speedtest/current'
         data.mkdir(parents=True)
         (data/'db').write_bytes(b'fixture')
-        with patch('sys.stdin.isatty',return_value=False), self.assertRaisesRegex(ValueError,'Retained'):
+        row = worker.application('speedtest', self.env, {})
+        self.assertIn('SPEEDTEST_KEY', row['requires'])
+        with self.assertRaisesRegex(ValueError, 'Retained'):
             self.configure('speedtest')
-        with patch('sys.stdin.isatty',return_value=True), patch('getpass.getpass',return_value=key):
-            self.configure('speedtest')
-        self.assertEqual(self.env['SPEEDTEST_KEY'],key)
+        self.env['SPEEDTEST_KEY'] = key
+        self.configure('speedtest')
+        self.assertEqual(self.env['SPEEDTEST_KEY'], key)
+        self.assertNotIn('SPEEDTEST_KEY', worker.application('speedtest', self.env, {})['requires'])
 
-    def test_all_services_have_a_destination(self):
-        output=StringIO()
-        with redirect_stdout(output):
-            mediabox.show_links(self.env,list(self.apps),self.apps)
-        rows = {line.split()[0]:line for line in output.getvalue().splitlines()}
-        self.assertEqual(set(rows),set(self.apps))
-        for name,meta in self.apps.items():
-            raw=(settings.ROOT/'modules'/f'{name}.yml').read_text()
-            if '127.0.0.1:' in raw:
-                self.assertIn('127.0.0.1:'+meta['port'],rows[name])
-                self.assertIn('server only',rows[name])
-            elif meta['port']:
-                self.assertIn(self.env['IP_ADDRESS'],rows[name])
-        self.assertIn('https://127.0.0.1:9443',rows['portainer'])
-        self.assertIn('https://127.0.0.1:3000',rows['sqlitebrowser'])
-        self.assertIn('/filebrowser/',rows['filebrowser'])
+    def test_application_destinations(self):
+        for name, meta in self.apps.items():
+            row = worker.application(name, self.env, {})
+            with self.subTest(name=name):
+                if '127.0.0.1:' in (settings.SOURCE/'modules'/f'{name}.yml').read_text():
+                    self.assertIn('127.0.0.1:'+meta['port'], row['url'])
+                    self.assertTrue(row['local'])
+                    self.assertFalse(row['shareable'])
+                elif meta['port']:
+                    self.assertIn(self.env['IP_ADDRESS'], row['url'])
+        for name, url in (('portainer', 'https://127.0.0.1:9443'),
+                          ('sqlitebrowser', 'https://127.0.0.1:3000'),
+                          ('filebrowser', '/filebrowser/')):
+            self.assertIn(url, worker.application(name, self.env, {})['url'])
 
     def test_busy_ports(self):
         for protocol, kind in [('tcp',socket.SOCK_STREAM),('udp',socket.SOCK_DGRAM)]:
@@ -103,29 +70,15 @@ class Setup(unittest.TestCase):
                 engine.check_ports(model,model)
             engine.check_ports(model)
 
-    def test_preinstall_check(self):
-        with patch('mediabox.shutil.which',return_value=None), self.assertRaisesRegex(ValueError,'docker, ip, findmnt'):
-            mediabox.check_new_host(self.apps)
-        out = StringIO()
-        with patch('mediabox.shutil.which',return_value='/bin/fixture'),patch.object(engine,'local_docker') as docker, \
-                patch.object(mediabox,'addresses',return_value=self.lan),redirect_stdout(out):
-            mediabox.check_new_host(self.apps)
-        docker.assert_called_once_with()
-        self.assertIn('192.0.2.33',out.getvalue())
-        self.assertIn('GiB free',out.getvalue())
-
     def test_tdarr_worker_setup(self):
-        self.args.action='install'
-        self.args.yes=True
-        with patch('sys.stdin.isatty',return_value=True),patch('getpass.getpass',return_value='fixture') as ask:
-            self.configure('tdarr-node','tdarr')
-            secret=self.env['TDARR_API_KEY']
-            self.assertRegex(secret,r'^tapi_[a-f0-9]{48}$')
-            self.assertNotEqual(secret,self.env['TDARR_ADMIN_PASS'])
-            self.configure('tdarr-node','tdarr')
-            self.assertEqual(secret,self.env['TDARR_API_KEY'])
-            ask.assert_called_once()
-            self.configure('tdarr')
-            self.assertNotIn('TDARR_API_KEY',self.env)
-            self.assertNotIn('TDARR_ADMIN_PASS',self.env)
-
+        self.assertIn('TDARR_ADMIN_PASS', worker.application('tdarr-node', self.env, {})['requires'])
+        self.env['TDARR_ADMIN_PASS'] = 'fixture-only'
+        self.configure('tdarr-node', 'tdarr')
+        secret = self.env['TDARR_API_KEY']
+        self.assertRegex(secret, r'^tapi_[a-f0-9]{48}$')
+        self.assertNotEqual(secret, self.env['TDARR_ADMIN_PASS'])
+        self.configure('tdarr-node', 'tdarr')
+        self.assertEqual(secret, self.env['TDARR_API_KEY'])
+        self.configure('tdarr')
+        self.assertNotIn('TDARR_API_KEY', self.env)
+        self.assertNotIn('TDARR_ADMIN_PASS', self.env)

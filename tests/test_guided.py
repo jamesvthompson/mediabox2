@@ -12,43 +12,26 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'lib'))
 import benchmark
 import engine
 import first_run
-import mediabox
 import settings
-import storage
 
 
 class Guided(unittest.TestCase):
     def setUp(self):
         d=tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
-        self.root=Path(d.name)
+        self.root=Path(d.name).resolve()
         self.env=settings.defaults(self.root,'192.0.2.40','192.0.2.0/24')
-        self.env['MEDIABOX_SERVICES']='jellyfin'
+        self.env.update(MEDIABOX_SERVICES='jellyfin', MB_STORAGE='{}')
 
     def test_first_steps_cover_catalog(self):
         self.assertEqual(set(first_run.TIPS),set(settings.catalog()))
 
     def test_already_configured(self):
-        with patch.object(first_run.Jellyfin,'ready',return_value=True), \
-             patch.object(first_run.getpass,'getpass',side_effect=AssertionError), redirect_stdout(StringIO()):
-            first_run.guide('127.0.0.1',Mock(side_effect=AssertionError),Mock(side_effect=AssertionError))
         api=first_run.Jellyfin('127.0.0.1')
         api.request=Mock(return_value={'StartupWizardCompleted':True})
         with self.assertRaisesRegex(ValueError,'already configured'):
             api.create('admin','unrecorded',['movies'])
         api.request.assert_called_once_with('/System/Info/Public')
-
-    def test_cancel_before_creating(self):
-        for passwords,consent in [(['one','two'],'y'),(['one','one'],'n')]:
-            with patch.object(first_run.Jellyfin,'ready',return_value=False), \
-                 patch.object(first_run.Jellyfin,'create',side_effect=AssertionError), \
-                 patch.object(first_run.getpass,'getpass',side_effect=passwords),redirect_stdout(StringIO()):
-                args=('127.0.0.1',Mock(side_effect=['create','all','auto']),Mock(side_effect=['user',consent]))
-                if passwords[0]!=passwords[1]:
-                    with self.assertRaisesRegex(ValueError,'match'):
-                        first_run.guide(*args)
-                else:
-                    first_run.guide(*args)
 
     def test_token_discarded_if_adding_library_fails(self):
         api=first_run.Jellyfin('127.0.0.1')
@@ -60,34 +43,13 @@ class Guided(unittest.TestCase):
         self.assertEqual(api.auth,original)
         api.request.assert_called_with('/Sessions/Logout',{})
 
-    def test_custom_multiple_drives(self):
-        first,second=self.root/'a',self.root/'b'
-        for path in (first/'TV',first/'TVShows',first/'Movies',second/'MP3'):
-            path.mkdir(parents=True)
-        def drives(identities):
-            identities.update({str(first):'disk-1',str(second):'disk-2'})
-            return dict(identities)
-        picks=Mock(side_effect=['custom','keep',str(first),str(first),str(second),'keep'])
-        def ask(label,default):
-            if 'TV' in label:
-                self.assertFalse(default)
-                return str(first/'TVShows')
-            return default
-        with patch.object(storage,'drives',side_effect=drives),redirect_stdout(StringIO()):
-            selected=storage.choose(self.env,True,picks,ask,mediabox.library_paths)
-        self.assertEqual(self.env['MOVIEDIR'],str(first/'Movies'))
-        self.assertEqual(self.env['TVDIR'],str(first/'TVShows'))
-        self.assertEqual(self.env['MUSICDIR'],str(second/'MP3'))
-        self.assertEqual(selected['MUSICDIR'],[str(second),'disk-2'])
-        self.assertNotIn('DLDIR',selected)
-
     def test_backup_waits_for_health(self):
         stack=engine.Stack(self.env,settings.catalog())
         starting={'Service':'jellyfin','State':'running','Health':'starting'}
         healthy={**starting,'Health':'healthy'}
         with patch.object(stack,'call',side_effect=['jellyfin','', '',
              json.dumps([starting]),json.dumps(healthy)]) as cmd, \
-             patch.object(engine.recovery,'backup',return_value='snapshot'), \
+             patch.object(engine.recovery,'backup',return_value='snapshot'), patch.object(engine,'verify_mounts'), \
              patch.object(engine.time,'sleep') as sleep, redirect_stdout(StringIO()):
             engine.snapshot(stack)
         sleep.assert_called_once()

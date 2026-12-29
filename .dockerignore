@@ -8,13 +8,10 @@
 !webserver/**
 !lib/
 !lib/*.py
-lib/mediabox.py
-lib/storage.py
 !modules/
 !modules/*.yml
 !ovpn/
 !ovpn/check.py
-!legacy-migration-prep.sh
 !homer_assets/
 !homer_assets/icons/
 !homer_assets/icons/**

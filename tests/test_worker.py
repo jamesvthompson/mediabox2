@@ -17,12 +17,15 @@ class Manager(TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
+        self.root = Path(folder.name).resolve()
         self.env = settings.defaults(self.root,'192.168.1.20','192.168.1.0/24')
         self.env.update(MEDIABOX_SERVICES='jellyfin portainer',COMPOSE_PROJECT_NAME='mediabox-media',
                         MB_STORAGE='{}',MB_SHARED='["jellyfin","portainer"]',PIAPASS='fixture-only')
         self.old = Mock(env=self.env,ids=['jellyfin','portainer'])
         for target in (patch.object(worker,'ROOT',self.root),
+                       patch.object(worker.stacks,'ROOT',self.root),
+                       patch.object(worker.compose,'STORE',self.root/'state'),
+                       patch.dict(worker.last_view,{},clear=True), patch.dict(worker.plans,{},clear=True),
                        patch.object(worker.project,'current',return_value=self.old),
                        patch.object(worker,'status',return_value={}),
                        patch.object(worker,'addresses',return_value={'192.168.1.20':'192.168.1.0/24'}),
@@ -35,9 +38,41 @@ class Manager(TestCase):
         self.assertEqual({'installed','apps'},set(state))
         self.assertEqual(['jellyfin'],[s['id'] for s in state['apps']])
         self.assertNotIn('fixture-only',json.dumps(state))
-        for path in ('/api/browse','/api/regions','/api/action','/api/apply'):
+        for path in ('/api/browse','/api/regions','/api/action','/api/apply','/api/stacks','/api/state?stack=private'):
             with self.assertRaises(ValueError):
                 worker.dispatch('GET',path,'household',{})
+
+    def test_preview_replacement_and_consumption_are_per_stack(self):
+        expires = time.monotonic()+600
+        first = dict(stack='first', expires=expires)
+        second = dict(stack='second', expires=expires)
+        worker.remember('expired', dict(stack='old', expires=0))
+        worker.remember('first-plan', first)
+        worker.remember('second-plan', second)
+        worker.remember('new-plan', first)
+        self.assertEqual(set(worker.plans), {'second-plan','new-plan'})
+        with patch.object(worker,'submit') as submit:
+            worker.dispatch('POST','/api/apply','admin',dict(id='new-plan',stack='second'))
+            submit.assert_called_once_with('apply',first)
+            with self.assertRaises(ValueError):
+                worker.dispatch('POST','/api/apply','admin',dict(id='new-plan'))
+            self.assertEqual(worker.plans, {'second-plan':second})
+            worker.dispatch('POST','/api/action','admin',dict(stack='second',action='stop'))
+            self.assertFalse(worker.plans)
+
+    def test_busy_view_never_reuses_a_different_projects_cache(self):
+        def fixture(household):
+            return dict(installed=True,project=worker.stacks.selected())
+        with patch.object(worker,'state',side_effect=fixture) as state, patch.object(worker,'busy') as busy:
+            busy.is_set.return_value=False
+            for name in ('one','two'):
+                result=worker.dispatch('GET','/api/state?stack='+name,'admin',{})
+                self.assertEqual(result['project'],name)
+            busy.is_set.return_value=True
+            cached=worker.dispatch('GET','/api/state?stack=one','admin',{})
+            self.assertEqual(cached['project'],'one')
+            self.assertEqual(state.call_count,2)
+            self.assertEqual(worker.stacks.selected(),worker.stacks.DEFAULT)
 
     def test_poll_during_restore_uses_last_coherent_view(self):
         with patch.dict(worker.last_view,{'admin':{'apps':[], 'installed':True}}), \

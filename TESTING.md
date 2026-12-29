@@ -1,39 +1,38 @@
-# Verification for the Docker web manager
+# Verify the Docker manager
 
-[Web manager runs](https://github.com/jamesvthompson/mediabox2/actions/workflows/web.yml?query=branch%3Aweb-manager) build both local images. Each job uses a fresh GitHub-hosted Ubuntu runner.
+Three workflows check `web-manager` and `main`. The individual app workflow runs automatically for changes affecting the catalog. Use **Actions → Run workflow** to repeat a suite for a particular branch. Check results for the exact commit you plan to install.
 
-- **Storage** renders the 51 selections and multi-app combinations through Compose and checks binds, access modes and directory creation.
-- **API** checks the two containers, pairing, stale drafts and plans, folder restrictions, installation, independent addition without restarting the player, scoped updates, retained data, backups and restore.
-- **Browser** uses Chrome with the installer certificate pinned. It exercises a phone-sized touch viewport and a desktop viewport, first sign-in, folder permissions, Jellyfin setup, storage refresh during editing, controls, household restrictions and restore.
-- **Migration** imports a synthetic stopped legacy server with both a nested `content` folder and an external library. It checks the live worker mounts before and after detaching the old server and verifies the original files, saved approvals, pairing and paused state after reinstalling.
-- **Guest** boots an independent Ubuntu 24.04 image without Docker. It downloads this commit’s installer, mounts a test disk, runs Jellyfin through HTTPS setup, plays a video, reboots with and without storage and verifies playback after recovery.
+## What runs
 
-[Individual app checks](https://github.com/jamesvthompson/mediabox2/actions/workflows/catalog.yml?query=branch%3Aweb-manager) run each selection on a separate host through the Docker manager. The VPN cases validate refusal without credentials, isolation and client startup without using a real subscription. The full catalog runs on manual dispatch and changes to the main catalog test, worker, engine or storage implementation. Module-only pushes can target a subset.
+| Workflow | Coverage |
+| --- | --- |
+| [Project checks](.github/workflows/checks.yml) | Shell syntax, Python unit tests, registry manifests, native Compose rendering and three real catalog deployments over HTTPS. The five-service test checks download paths and repeated connection setup. The six-service test exercises Plex and Seerr. |
+| [Individual app checks](.github/workflows/catalog.yml) | One Ubuntu runner per catalog selection. The 49 non-VPN cases exercise installation, startup, diagnostics, restart, backup and restore. Two isolated VPN cases check missing credentials and client startup without using a subscription. Template-only changes can run a subset. Manual dispatch runs the full catalog. |
+| [Web manager](.github/workflows/web.yml) | The HTTPS API, phone and desktop browser flows, original Mediabox import, independent stacks, catalog storage layouts and a clean Ubuntu 24.04 virtual machine. |
 
-Allow for registry throttling, network failures and startup timeouts. Review the job logs for each failed test before treating a build as verified. Check actual hardware encoding, VPN egress, commercial accounts, mergerfs hardware and existing databases on a separate test host before cutover.
+The web workflow tests several boundaries that matter for existing installations.
 
-## Reproduce the checks
+- **Stacks** registers an Nginx and PostgreSQL project using an override file, environment file, profile, file bind and named volume. It runs alongside Uptime Kuma and a separate imported Jellyfin stack. The test checks stale-plan rejection, per-service controls, updates, configuration recovery, preservation of source files, and that other stacks keep running.
+- **Migration** selects a subset of a stopped installation with nested and external media. It checks original file contents, withheld credentials, a stale review, manual export notices, folder permissions and removal of the old settings mount.
+- **Browser and API** cover pairing, access restrictions, a player-free selection, optional media collections, registration, folder discovery, setup, updates and recovery.
+- **Guest** boots without Docker, downloads the exact commit's installer, attaches a test disk and provisions Jellyfin. It checks a synthetic video byte for byte and decodes it from another machine. It repeats playback after reboot and after recovering from a deliberately missing disk.
 
-The [web workflow](.github/workflows/web.yml) runs on the `web-manager` branch. The guest test downloads the exact commit from the current run, installs Docker with consent in a disposable Ubuntu VM and attaches a separate disk. The guest checks the stream byte for byte. An external client reads part of the file and decodes all 50 frames. The test repeats playback after reboot, verifies safe startup refusal when the disk is absent and plays the sample again after recovery.
+## Run local checks
 
-The [app workflow](.github/workflows/catalog.yml) uses separate disposable hosts. The 49 non-VPN jobs exercise the HTTPS manager, including real installs, readiness, diagnostics, restart, backup and restore. A web response or a healthy process does not establish that every feature behind a login works. The two VPN jobs run offline. Never add personal keys or provider credentials to test fixtures.
-
-The [core workflow](.github/workflows/rebuild.yml) also runs unit tests, registry checks, Compose validation and terminal regression tests for shared code. The Standard and Family jobs exercise multi-app setup, download paths, app connections and software encoding. The terminal test tools stay outside the installed web manager.
-
-On an Ubuntu 24.04 development machine with a clean checkout, you can run the unit tests without starting the media stack.
+From a clean checkout on Ubuntu 24.04 with Python 3, OpenSSL and loopback networking, run the following commands. They use temporary fixtures and do not start application containers.
 
 ```bash
-for f in *.sh; do bash -n "$f" || exit 1; done
+bash -n install.sh
+bash -n tests/web_fresh.sh
 python3 -m unittest discover -s tests -v
 python3 -m unittest ovpn.test_check -v
 ```
 
-Use hosted runners for Docker lifecycle tests. They create and remove test containers and data. No workflow needs access to your media server.
+Use disposable hosted runners for the installation suites. They create containers, start services and change test data. Keep personal credentials and real databases out of test fixtures.
 
-## Before rolling out to an existing library
+## Before moving live data
 
-1. Keep a separate verified backup and test the restore against a copy of the actual database. Confirm Plex identity, request history, watched state, ownership, media paths and storage UUIDs. Verify the previous stack still starts alone after rollback.
-2. Check LAN access on intended devices. Confirm authentication and firewall policy for each exposed application. Inspect dashboard assets for private values. Test a missing drive at boot and after reconnect.
-3. Test the selected player from a real client, including subtitles, seeking, direct play and one transcode. Check that hardware acceleration actually engages on the selected GPU. Test a software fallback separately.
-4. Complete account sign-in and provider configuration. Verify the VPN egress and fail-closed behavior with no active transfers. Use an authorized sample to verify the chosen downloader, importer, library scan and request workflow.
-5. Compare equivalent libraries on the same machine. Let startup scans settle, record 10 minutes of CPU, resident memory and disk I/O, then repeat at equivalent playback load. Include app caches and full snapshot space. Retain rollback data until the results are accepted.
+1. Restore an independent backup to a test location. Verify ownership, databases, service identities and the original project's ability to start alone.
+2. For an existing Compose stack, check the actual file order, profiles, build contexts, network exposure and storage. Verify a database restore independently of [configuration snapshots](RECOVERY.md).
+3. For imported media, verify library names, watch history, playback, requests, queues and permissions. Check your actual disks, pool members and any GPU on the destination host.
+4. Test commercial accounts and VPN egress separately with transfers paused. A healthy process or HTTP response cannot confirm a working subscription, a live tunnel or all features behind sign-in.

@@ -1,9 +1,7 @@
 """Fault injection without a Docker host or user credentials."""
-import argparse
-import contextlib
-import io
+from contextlib import redirect_stderr
+from io import StringIO
 import json
-import os
 from pathlib import Path
 import sys
 import tempfile
@@ -13,7 +11,8 @@ from unittest.mock import patch, Mock
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'lib'))
 import engine
 import settings
-import mediabox
+import project
+import stacks
 
 
 class Core(unittest.TestCase):
@@ -21,9 +20,10 @@ class Core(unittest.TestCase):
         self.apps=settings.catalog()
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root=Path(tmp.name)
+        self.root=Path(tmp.name).resolve()
+        self.addCleanup(settings.PROJECT.reset,settings.PROJECT.set(self.root))
         self.env=settings.defaults(self.root,'192.0.2.180','192.0.2.128/25')
-        self.env['MEDIABOX_SERVICES']='jellyfin'
+        self.env.update(MEDIABOX_SERVICES='jellyfin', MB_STORAGE='{}')
 
     def test_single_source(self):
         data=self.env.copy()
@@ -50,36 +50,10 @@ class Core(unittest.TestCase):
         with self.assertRaises(ValueError):
             settings.resolve(['seerr','overseerr'],self.apps)
 
-    def test_presets(self):
-        for tier,size in [('essential',1),('standard',5),('family',6)]:
-            for player in ['jellyfin','plex','emby']:
-                for client in settings.CLIENTS:
-                    ids=settings.preset(tier,player,client)
-                    self.assertEqual(size,len(ids))
-                    self.assertEqual(ids,settings.resolve(ids,self.apps))
-                    self.assertTrue(all('risk' not in self.apps[s] for s in ids))
-
     def test_interface_mask(self):
         with patch.object(settings.subprocess,'run',return_value=Mock(returncode=0,stdout=json.dumps(
                 [{'ifname':'eth0','addr_info':[{'scope':'global','local':'192.0.2.180','prefixlen':25}]}]))):
             self.assertEqual(settings.addresses(),{'192.0.2.180':'192.0.2.128/25'})
-
-    def test_missing_external_disk(self):
-        with patch.object(settings.subprocess,'check_output',return_value=json.dumps(
-                {'filesystems':[{'target':'/','source':'root'}]})), self.assertRaisesRegex(ValueError,'Mount'):
-            settings.mount_ids({**self.env,'DLDIR':'/media/not-mounted-here/test'})
-
-    def test_swapped_device(self):
-        for path in settings.PATHS:
-            Path(self.env[path]).mkdir(parents=True)
-        state=settings.mount_ids(self.env,root=self.root)
-        state['TVDIR'][3]='other'
-        with self.assertRaisesRegex(ValueError,'Storage changed'):
-            settings.mount_ids(self.env,state,root=self.root)
-
-    def test_missing_fragment(self):
-        with patch.object(engine,'ROOT',self.root), self.assertRaisesRegex(ValueError,'Missing'):
-            engine.Stack(self.env,self.apps)
 
     def test_rendered_empty_fails(self):
         stack=engine.Stack(self.env,self.apps)
@@ -105,29 +79,76 @@ class Core(unittest.TestCase):
             snap.assert_not_called()
             save.assert_not_called()
 
-    def test_failed_down_preserves_files(self):
-        for f in engine.recovery.CONTROLS:
-            (self.root/f).write_text('sentinel')
-        old=Mock()
-        old.ids=['jellyfin']
-        old.call.side_effect=RuntimeError('down failed')
-        with patch.object(mediabox,'ROOT',self.root),patch.object(mediabox,'current',return_value=old), \
-             patch.object(engine,'local_docker'),patch.object(engine,'check_project'), \
-             patch.object(engine.recovery,'check_space'), \
-             patch.object(engine,'snapshot'),patch.object(os,'geteuid',return_value=1000):
-            with self.assertRaisesRegex(RuntimeError,'down failed'):
-                mediabox.operate(argparse.Namespace(action='reset',yes=True,items=[]),self.apps)
-        for f in engine.recovery.CONTROLS:
-            self.assertEqual((self.root/f).read_text(),'sentinel')
+    def test_scope_uses_own_controls_and_own_lock(self):
+        (self.root/'.env').write_text('incomplete')
+        with patch.object(stacks, 'ROOT', self.root), project.locked():
+            sibling = stacks.catalog_root('another')
+            with stacks.scope('another'), project.locked():
+                self.assertIsNone(project.current(self.apps))
+                self.assertTrue((sibling/'.mediabox.lock').is_file())
+                with patch.object(engine,'run',return_value='') as run:
+                    with self.assertRaisesRegex(ValueError,'approved'):
+                        engine.Stack(self.env,self.apps).call('ps')
+                    run.assert_not_called()
+                    env=settings.defaults(sibling,'192.0.2.180','192.0.2.128/25')
+                    env.update(MEDIABOX_SERVICES='jellyfin', MB_STORAGE='{}', COMPOSE_PROJECT_NAME='another')
+                    engine.Stack(env,self.apps).call('ps')
+                    argv=run.call_args.args[0]
+                    self.assertEqual(argv[argv.index('--project-directory')+1],str(sibling))
+                    self.assertEqual(argv[argv.index('-p')+1],'another')
+            self.assertTrue((self.root/'.mediabox.lock').is_file())
+            with self.assertRaises(ValueError):
+                project.current(self.apps)
 
-    def test_cancel(self):
-        with patch.object(mediabox,'pick',return_value='cancel'),self.assertRaises(mediabox.Cancel):
-            mediabox.edit(['jellyfin'],self.apps)
+    def test_failed_addition_leaves_previous_project_running(self):
+        controls={key:'{}' for key in engine.recovery.CONTROLS}
+        for key,content in controls.items():
+            (self.root/key).write_text(content)
+        previous=Mock(ids=['jellyfin'], env=self.env)
+        previous.model.return_value={'jellyfin':{}}
+        candidate=Mock(ids=['jellyfin','prowlarr'],env=self.env)
+        candidate.model.return_value={'jellyfin':{},'prowlarr':{}}
+        locked=Mock(ids=candidate.ids)
+        locked.call.side_effect=[RuntimeError('start failed'), '']
+        with patch.object(engine,'check_project'), patch.object(engine,'mount_ids',return_value={}), \
+             patch.object(engine,'Stack',side_effect=[candidate,previous,locked]), \
+             patch.object(engine,'prepare_paths'), patch.object(engine,'verify_mounts'), \
+             patch.object(engine,'snapshot') as snapshot, redirect_stderr(StringIO()), \
+             self.assertRaisesRegex(RuntimeError,'start failed'):
+            engine.deploy(self.env,self.apps,old=previous)
+        snapshot.assert_not_called()
+        previous.call.assert_not_called()
+        locked.call.assert_called_with('rm','-s','-f','prowlarr')
+        self.assertEqual(controls,{key:(self.root/key).read_text() for key in controls})
+
+    def test_failed_replacement_recovers_previous_project(self):
+        (self.root/'.mounts.json').write_text('{}')
+        previous=Mock(ids=['jellyfin'], env=self.env)
+        previous.model.return_value={'jellyfin':{}}
+        candidate=Mock(ids=['jellyfin'],env=self.env)
+        candidate.model.return_value={'jellyfin':{}}
+        locked=Mock(ids=candidate.ids)
+        locked.up.side_effect=RuntimeError('start failed')
+        checkpoint=self.root/'backups'/'before'
+        with patch.object(engine,'check_project'), patch.object(engine,'mount_ids',return_value={}), \
+             patch.object(engine,'Stack',side_effect=[candidate,locked]), \
+             patch.object(engine,'prepare_paths'), patch.object(engine,'verify_mounts') as verify, \
+             patch.object(engine,'dashboards'), patch.object(engine.recovery,'check_space'), \
+             patch.object(engine.recovery,'restore') as restore, redirect_stderr(StringIO()), \
+             patch.object(engine,'snapshot',return_value=checkpoint) as snapshot, \
+             self.assertRaisesRegex(RuntimeError,'start failed'):
+            engine.deploy(self.env,self.apps,old=previous)
+        snapshot.assert_called_once_with(previous,restart=False,automatic=True)
+        locked.call.assert_called_once_with('down')
+        restore.assert_called_once_with(self.root,checkpoint)
+        verify.assert_called_once_with(previous)
+        previous.up.assert_called_once_with()
 
     def test_abort_on_snapshot_error(self):
-        s=Mock(env={})
+        s=Mock(env=self.env)
         s.call.side_effect=['jellyfin\n','','']
-        with patch.object(engine.recovery,'backup',side_effect=ValueError('disk full')),self.assertRaises(ValueError):
+        with patch.object(engine.recovery,'backup',side_effect=ValueError('disk full')), \
+             patch.object(engine,'verify_mounts'),self.assertRaisesRegex(ValueError,'disk full'):
             engine.snapshot(s)
         s.call.assert_called_with('start','jellyfin')
 

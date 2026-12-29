@@ -2,10 +2,13 @@ name: Individual app checks
 on:
   workflow_dispatch:
   push:
-    branches: [rebuild, web-manager]
+    branches: [web-manager, main]
     paths:
       - 'modules/*.yml'
       - 'lib/worker.py'
+      - 'lib/settings.py'
+      - 'lib/project.py'
+      - 'manager/Dockerfile'
       - 'lib/volumes.py'
       - 'lib/engine.py'
       - 'tests/catalog_smoke.py'
@@ -35,7 +38,9 @@ jobs:
           before = os.getenv('BEFORE')
           if before and not subprocess.call(['git','cat-file','-e',before],stderr=subprocess.DEVNULL):
               changed = subprocess.check_output(['git','diff','--name-only',before,'HEAD'],text=True).splitlines()
-              if not set(changed) & {'tests/catalog_smoke.py','lib/worker.py','lib/volumes.py','lib/engine.py'}:
+              full_suite = {'tests/catalog_smoke.py','lib/worker.py','lib/volumes.py','lib/engine.py',
+                            'lib/settings.py','lib/project.py','manager/Dockerfile','.github/workflows/catalog.yml'}
+              if not set(changed) & full_suite:
                   if 'tests/vpn_smoke.py' in changed:
                       selected.update({'delugevpn','qbittorrentvpn'})
                   for app in apps:
@@ -62,7 +67,6 @@ jobs:
         env:
           APP: ${{ matrix.app }}
           COMPOSE_PROGRESS: quiet
-          MB_WEB_CATALOG: '1'
       - name: Diagnose manager and app startup failures
         if: failure()
         run: |

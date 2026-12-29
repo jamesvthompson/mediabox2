@@ -44,12 +44,12 @@ def offline_client(app, image, port, docker):
 
 def vpn(app, apps, root, docker, running):
     # No credentials, public VPN endpoint or real tunnel. Keep the client isolated.
-    p = subprocess.run([str(root/'mediabox.sh'),'install',app,'--yes'],stdin=subprocess.DEVNULL,
-                       capture_output=True,text=True,timeout=60)
-    assert p.returncode and 'PIA' in p.stderr and not running() and not (root/'.env').exists()
+    # Missing credentials have already been rejected by the real HTTPS planner.
+    assert not running() and not (root/'.env').exists()
     ip, network = next(iter(settings.addresses().items()))
     env = settings.defaults(root, ip, network)
-    env.update(MEDIABOX_SERVICES=app, PIAUNAME='fixture', PIAPASS=secrets.token_hex(18))
+    env.update(MEDIABOX_SERVICES=app, MB_STORAGE='{}', COMPOSE_PROJECT_NAME='mediabox',
+               PIAUNAME='fixture', PIAPASS=secrets.token_hex(18))
     stack = engine.Stack(env,apps)
     model = stack.model()
     assert model[app]['environment']['VPN_ENABLED'] == 'yes'
@@ -58,12 +58,14 @@ def vpn(app, apps, root, docker, running):
     offline = root/'.offline.json'
     offline.write_text(json.dumps({'networks':{'default':{'internal':True}}}))
     stack.files.append(offline)
-    stack.call('up','-d')
-    time.sleep(8)
-    data = json.loads(docker('inspect',running()[app]))[0]
-    assert data['State']['StartedAt'].startswith('20')
-    assert data['RestartCount'] or not data['State']['Running'], 'Expected rejection without profile'
-    print('VPN guard',app,'did not remain up without a provider profile',data['State']['Status'])
-    stack.call('down')
+    try:
+        stack.call('up','-d')
+        time.sleep(8)
+        data = json.loads(docker('inspect',running()[app]))[0]
+        assert data['State']['StartedAt'].startswith('20')
+        assert data['RestartCount'] or not data['State']['Running'], 'Expected rejection without profile'
+        print('VPN guard',app,'did not remain up without a provider profile',data['State']['Status'])
+    finally:
+        stack.call('down')
     offline_client(app, data['Image'], apps[app]['port'], docker)
     print('LIMITED',app,'credential refusal and client-only startup/restart. No live tunnel.')

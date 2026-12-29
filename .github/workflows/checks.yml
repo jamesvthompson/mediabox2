@@ -1,27 +1,24 @@
-name: Mediabox rebuild checks
+name: Project checks
 on:
   push:
-    branches: [rebuild, web-manager]
+    branches: [web-manager, main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   ubuntu:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Shell and Python tests
         run: |
-          for f in *.sh lib/*.sh; do if test -f "$f"; then bash -n "$f"; fi; done
+          for f in install.sh tests/*.sh; do bash -n "$f"; done
           python3 -m unittest discover -s tests -v
           python3 -m unittest ovpn.test_check -v
-      - name: Docker Compose and disposable smoke test
-        run: |
-          docker compose version
-          python3 tests/compose_smoke.py
   registry:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -30,17 +27,24 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tests/images.py
-  automation:
+  catalog:
     strategy:
       fail-fast: false
       matrix:
-        tier: [standard, family, migration]
+        tier: [essential, standard, family]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: python3 tests/compose_smoke.py
+      - name: Deploy applications through the HTTPS manager
+        run: python3 -u tests/compose_smoke.py
         env:
           MEDIA_TIER: ${{ matrix.tier }}
+          COMPOSE_PROGRESS: quiet
+      - name: Inspect service health on failure
+        if: failure()
+        run: |
+          docker ps -a --format '{{.Names}} {{.Status}}'
+          docker logs --tail 25 mediabox-management-worker-1 || true

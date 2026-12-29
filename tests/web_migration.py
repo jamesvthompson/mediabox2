@@ -19,9 +19,16 @@ for p in paths.values():
 (paths['MOVIEDIR']/'untouched.txt').write_text('media')
 (old/'jellyfin').mkdir()
 (old/'jellyfin/marker').write_text('legacy')
-(old/'.mediabox_state').write_text('legacy')
-(old/'.env').write_text(''.join(f'{k}="{v}"\n' for k,v in paths.items()))
-(old/'docker-compose.yml').write_text("services:\n  jellyfin:\n    image: unused\n")
+# tom472/mediabox writes .env directly and does not create a .mediabox_state.
+# One user-customised path is outside the old tree and two use relative paths.
+(paths['TVDIR']/'untouched.txt').write_text('show')
+(old/'sonarr').mkdir()
+(old/'sonarr/marker').write_text('unselected')
+source = dict(paths, TVDIR=os.path.relpath(paths['TVDIR'], old), MOVIEDIR='content/Movies')
+(old/'.env').write_text('PMSTAG=public\nCIDR_ADDRESS=192.168.1.0/24\nPIAPASS=fixture-only\n' +
+                        ''.join(f'{k}={v}\n' for k,v in source.items()))
+(old/'docker-compose.yml').write_text(
+    "services:\n  jellyfin:\n    image: unused\n  sonarr:\n    image: unused\n  minio:\n    image: unused\n")
 def original():
     return {p:p.read_bytes() for root in (old,external) for p in root.rglob('*') if p.is_file()}
 
@@ -46,15 +53,28 @@ check_worker(True)
 api = Manager()
 api.request('pair',dict(code=(ROOT/'web/pairing').read_text().strip(),password=password))
 api.request('browse?path='+str(old/'jellyfin'),expected=(400,))
-cfg = api.state()['config']
+state = api.state()
+info = state['legacyInfo']
+assert info['targets'] == ['jellyfin', 'sonarr'] and info['manual'] == ['minio'] and not info['issue']
+cfg = state['config']
 api.request('plan',dict(config=cfg,legacy=str(content)),expected=(400,))
-p = api.request('plan',dict(config=cfg,legacy=str(old)))
+api.request('plan',dict(config=cfg,legacy=str(old),legacyServices=['plex']),expected=(400,))
+selection = dict(config=cfg,legacy=str(old),legacyServices=['jellyfin'])
+stale = api.request('plan',selection)
+(old/'.env').write_bytes(before[old/'.env'] + b'# changed after preview\n')
+assert 'changed' in api.job('apply', dict(id=stale['id']), failure=True).lower()
+assert not (ROOT/'appdata/jellyfin').exists()
+(old/'.env').write_bytes(before[old/'.env'])
+p = api.request('plan',selection)
+assert 'fixture-only' not in json.dumps([api.state(),p])
 assert p['add']==['jellyfin'] and p['paths']['TVDIR']==str(paths['TVDIR'])
 assert not (ROOT/'appdata/jellyfin').exists()
 api.job('apply',dict(id=p['id']))
 state = api.state()
 assert not state['jellyfinNew'] and state['config']['paths']=={k:str(v) for k,v in paths.items()}
 assert (ROOT/'appdata/jellyfin/marker').read_text()=='legacy'
+assert not (ROOT/'appdata/sonarr').exists() and not (ROOT/'appdata/minio').exists()
+assert 'fixture-only' not in (ROOT/'appdata/.env').read_text()
 assert original()==before
 assert not (content/'completed').exists()
 print('Imported legacy app data, kept case-sensitive real library names and original files')

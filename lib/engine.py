@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from settings import ROOT, SOURCE, PATHS, atomic, encode, require, mount_ids, validate
+from settings import ROOT, project_root, SOURCE, atomic, encode, require, mount_ids, validate
 import hardware
 import recovery
 from integrations import dashboards
@@ -21,7 +21,7 @@ def run(args, env=None, capture=False):
     if DEBUG:
         print('+', ' '.join(map(str,args)), file=sys.stderr)
     managed = os.getenv('MB_WORKER')=='1'
-    p = subprocess.run(args, cwd=ROOT, env=env, text=True,
+    p = subprocess.run(args, cwd=project_root(ROOT), env=env, text=True,
                        stderr=subprocess.PIPE if managed else None,
                        stdout=subprocess.PIPE if capture else None)
     if p.returncode:
@@ -55,7 +55,7 @@ def check_project(env, new=False):
     if ids:
         dirs = run(['docker','inspect','--format',
                     '{{index .Config.Labels "com.docker.compose.project.working_dir"}}',*ids],capture=True)
-        require(all(Path(x).resolve() == ROOT for x in dirs.splitlines()),
+        require(all(Path(x).resolve() == project_root(ROOT) for x in dirs.splitlines()),
                 'A different working directory owns this Docker project. Nothing changed.')
 
 
@@ -64,7 +64,7 @@ class Stack:
         self.env = env
         self.ids = validate(env, apps)
         self.lock = lock
-        source = SOURCE if 'MB_STORAGE' in env else ROOT
+        source = SOURCE
         self.files = [source/'compose.base.yml']
         self.gpu = hardware.variables(env, self.ids)
         for name in self.ids:
@@ -83,7 +83,7 @@ class Stack:
             self.files.append(lock)
 
     def call(self,*args,capture=False):
-        cmd = ['docker','compose','--project-directory',str(ROOT),'-p',self.env['COMPOSE_PROJECT_NAME'],
+        cmd = ['docker','compose','--project-directory',str(project_root(ROOT)),'-p',self.env['COMPOSE_PROJECT_NAME'],
                '--env-file','/dev/null']
         for f in self.files:
             cmd.extend(['-f',str(f)])
@@ -172,7 +172,8 @@ class Stack:
         atomic(output, json.dumps({'services':kept}, indent=2)+'\n')
 
 
-def check_hardware(env, ids, setup=False, profile_root=ROOT):
+def check_hardware(env, ids, setup=False, profile_root=None):
+    profile_root = profile_root or project_root(ROOT)
     hardware.preflight(env, ids, lambda: json.loads(
         run(['docker','info','--format','{{json .Runtimes}}'], capture=True)))
     for name in set(ids) & {'qbittorrentvpn','delugevpn'}:
@@ -180,7 +181,7 @@ def check_hardware(env, ids, setup=False, profile_root=ROOT):
         folder = profile_root/name/('config/openvpn' if name=='delugevpn' else 'openvpn')
         require(folder.resolve()==folder, 'VPN settings folder must not be linked.')
         options = ['--setup'] if setup and not any(folder.glob('*.ovpn')) else []
-        if options and ('MB_REGION' in env or 'MB_STORAGE' in env or os.getenv('MB_WORKER') == '1'):
+        if options:
             region = env.get('MB_REGION', '')
             require(isinstance(region,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_. -]{0,126}', region),
                     'Choose a PIA region to set up a new VPN profile.')
@@ -214,14 +215,8 @@ def check_ports(model, previous=None):
 
 
 def prepare_paths(model, env):
-    media = [Path(env[k]) for k in PATHS]
-    if 'MB_STORAGE' in env:
-        import volumes
-        volumes.prepare(model, env)
-    else:
-        for p in media + [media[0]/'completed',media[0]/'incomplete']:
-            if not p.exists():
-                p.mkdir(parents=True,exist_ok=True)
+    import volumes
+    volumes.prepare(model, env)
     # Docker and some entrypoints otherwise create root-owned directories inside
     # the private bind mounts, preventing verified backups by the installer.
     parents = {
@@ -232,7 +227,7 @@ def prepare_paths(model, env):
     }
     for name in model.keys() & parents.keys():
         for folder in parents[name]:
-            path = ROOT/name/folder
+            path = project_root(ROOT)/name/folder
             require(path.resolve()==path, f'Check linked {name} config directories.')
             path.mkdir(parents=True,exist_ok=True)
     for name,svc in model.items():
@@ -240,12 +235,9 @@ def prepare_paths(model, env):
             if vol.get('type') != 'bind':
                 continue
             path = Path(vol['source'])
-            if path.is_relative_to(ROOT):
-                require(path.resolve()==path and path != ROOT, f'Unsafe bind for {name}')
+            if path.is_relative_to(project_root(ROOT)):
+                require(path.resolve()==path and path != project_root(ROOT), f'Unsafe bind for {name}')
                 path.mkdir(parents=True,exist_ok=True)
-            elif 'MB_STORAGE' not in env and any(path.is_relative_to(m) for m in media):
-                if not path.exists():
-                    path.mkdir(parents=True)
             else:
                 require(path.exists(), f'Missing bind for {name}: {path}')
                 continue
@@ -258,7 +250,7 @@ def snapshot(stack, restart=True, automatic=False):
     try:
         if running:
             stack.call('stop',*running)
-        path = recovery.backup(ROOT, stack.ids, automatic=automatic)
+        path = recovery.backup(project_root(ROOT), stack.ids, automatic=automatic)
         print('Verified backup:',path)
     except BaseException:
         if running:
@@ -275,7 +267,7 @@ def snapshot(stack, restart=True, automatic=False):
 
 
 def verify_mounts(stack):
-    saved = json.loads((ROOT/'.mounts.json').read_text())
+    saved = json.loads((project_root(ROOT)/'.mounts.json').read_text())
     require(mount_ids(stack.env,saved)==saved, 'Paths changed. Review settings before starting.')
 
 
@@ -297,19 +289,19 @@ def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh
     model = candidate.model()
     check_project(env,new=old is None)
     check_ports(model,old.model() if old else None)
-    recorded = json.loads((ROOT/'.mounts.json').read_text()) if old else None
+    recorded = json.loads((project_root(ROOT)/'.mounts.json').read_text()) if old else None
     mounts = mount_ids(env,recorded)
     require(planned is None or mounts==planned, 'Storage changed since the preview. Check the drives and retry.')
     independent = independent_additions(old,candidate,apps,model,refresh) if not update else []
     if old and not independent:
-        recovery.check_space(ROOT,old.ids)
+        recovery.check_space(project_root(ROOT),old.ids)
     if not origin:
         check_hardware(env,candidate.ids,setup=True)
     if not old and not origin:
-        existing = [name for name in candidate.ids if (ROOT/name).is_dir() and any((ROOT/name).iterdir())]
+        existing = [name for name in candidate.ids if (project_root(ROOT)/name).is_dir() and any((project_root(ROOT)/name).iterdir())]
         if existing:
             print('Existing app data will be reused:',', '.join(existing))
-    with tempfile.TemporaryDirectory(dir=ROOT, prefix='.candidate-') as tmp:
+    with tempfile.TemporaryDirectory(dir=project_root(ROOT), prefix='.candidate-') as tmp:
         lock = Path(tmp)/'images.json'
         candidate.lock_images(model,lock,None if update else old,refresh)
         if old and refresh and env == old.env and json.loads(lock.read_text()) == json.loads(old.lock.read_text()):
@@ -318,14 +310,14 @@ def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh
         stack = Stack(env,apps,lock)
         stack.model()
         if origin:
-            copied = recovery.import_legacy(ROOT,origin,stack.ids)
+            copied = recovery.import_legacy(project_root(ROOT),origin,stack.ids)
             print('Copied:',', '.join(copied))
             check_hardware(env,stack.ids,setup=True)
         require(mounts == mount_ids(env), 'Storage changed while pulling images. Check the drives and retry.')
         prepare_paths(model,env)
         require(mounts == mount_ids(env), 'Mount changed during preparation.')
         if independent:
-            previous = {key:(ROOT/key).read_text() for key in recovery.CONTROLS}
+            previous = {key:(project_root(ROOT)/key).read_text() for key in recovery.CONTROLS}
             verify_mounts(old)
         backup = snapshot(old,restart=False,automatic=True) if old and not independent else None
         try:
@@ -333,26 +325,26 @@ def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh
             if independent:
                 stack.call('up','-d','--wait','--wait-timeout','180','--no-deps',*independent)
             else:
-                dashboards(ROOT,stack.ids,env)
+                dashboards(project_root(ROOT),stack.ids,env)
                 stack.up()
             removed = sorted(set(old.ids)-set(stack.ids)) if old else []
             if removed:
                 old.call('rm','-s','-f',*removed)
-            atomic(ROOT/'.mounts.json',json.dumps(mounts)+'\n')
-            atomic(ROOT/'.images.json',lock.read_text())
-            atomic(ROOT/'.env',encode(env))
+            atomic(project_root(ROOT)/'.mounts.json',json.dumps(mounts)+'\n')
+            atomic(project_root(ROOT)/'.images.json',lock.read_text())
+            atomic(project_root(ROOT)/'.env',encode(env))
         except BaseException:
             print('Deployment failed. Attempting recovery.',file=sys.stderr)
             try:
                 if independent:
                     for key,content in previous.items():
-                        atomic(ROOT/key,content)
+                        atomic(project_root(ROOT)/key,content)
                     stack.call('rm','-s','-f',*independent)
                 else:
                     stack.call('down')
                 if backup:
-                    recovery.restore(ROOT,backup)
-                    dashboards(ROOT,old.ids,old.env)
+                    recovery.restore(project_root(ROOT),backup)
+                    dashboards(project_root(ROOT),old.ids,old.env)
                     verify_mounts(old)
                     old.up()
                     print('Previous stack restored.', file=sys.stderr)
@@ -360,7 +352,7 @@ def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh
                 print('Recovery needs attention:',err,'Backup:',backup,file=sys.stderr)
             raise
     if backup:
-        recovery.maintain(ROOT,backup)
+        recovery.maintain(project_root(ROOT),backup)
     print('Started:',', '.join(independent or stack.ids))
     print('Use connect to review application setup. A running container may still need first sign-in.')
 

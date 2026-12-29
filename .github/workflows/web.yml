@@ -1,7 +1,7 @@
 name: Web manager
 on:
   push:
-    branches: [web-manager]
+    branches: [web-manager, main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [api, browser, migration]
+        test: [api, browser, migration, stacks]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -22,9 +22,14 @@ jobs:
           export MB_HOST=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}')
           echo "MB_HOST=$MB_HOST" >> "$GITHUB_ENV"
           opts=()
-          if [[ "${{ matrix.test }}" == migration ]]; then
+          if [[ "${{ matrix.test }}" == migration || "${{ matrix.test }}" == stacks ]]; then
             mkdir -p "$HOME/old-media" "$HOME/content"
             opts+=(--legacy "$HOME/old-media" --storage "$HOME/content")
+          fi
+          if [[ "${{ matrix.test }}" == browser || "${{ matrix.test }}" == stacks ]]; then
+            mkdir -p "$HOME/sample"
+            printf 'services:\n  web:\n    image: nginx:alpine\n' > "$HOME/sample/compose.yaml"
+            opts+=(--project "$HOME/sample")
           fi
           bash install.sh --ip "$MB_HOST" "${opts[@]}" > /tmp/receipt
       - name: Prepare Chrome

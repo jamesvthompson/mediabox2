@@ -123,6 +123,7 @@ class Web(unittest.TestCase):
         self.assertEqual(self.req('/icons/movie.png'),b'fixture')
         self.req('/icons/../auth.json',expected=404)
         self.req('/api/state',expected=401)
+        self.req('/api/stacks',expected=401)
         self.req('/api/action',{},401)
         self.assertEqual(self.backend.calls,[])
 
@@ -167,6 +168,7 @@ class Web(unittest.TestCase):
         self.assertEqual(result['role'],'household')
         self.req('/api/action',{},403)
         self.req('/api/browse?path=/tmp',expected=403)
+        self.req('/api/stacks',expected=403)
         self.req('/api/password',{'current':self.admin,'password':self.other},403)
         self.assertEqual(len(self.backend.calls),1)
         self.cookie,self.csrf=administrator
@@ -198,6 +200,9 @@ class Web(unittest.TestCase):
             path='/api/browse?path=%2Fmnt%2FMy%20Media'
             self.req(path)
             self.req('/api/apply',{'plan':'preview'})
+            self.req('/api/stacks')
+            self.req('/api/state?stack=own-project')
+            self.assertEqual([row[1] for row in self.backend.calls[2:]], ['/api/stacks','/api/state?stack=own-project'])
             self.assertEqual(self.backend.calls[0][1],path)
             for method, url, headers, body in self.backend.calls:
                 self.assertEqual(headers['X-Mediabox-Role'],'admin')

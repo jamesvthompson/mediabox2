@@ -13,6 +13,8 @@ parser = argparse.ArgumentParser()
 for key in ('base','host','version','machine','gid','port'):
     parser.add_argument('--'+key, required=True)
 parser.add_argument('--storage', action='append', default=[])
+parser.add_argument('--project', action='append', default=[])
+parser.add_argument('--remove-project', action='append', default=[])
 parser.add_argument('--device', action='append', default=[])
 parser.add_argument('--legacy', default='')
 parser.add_argument('--repair-code', action='store_true')
@@ -49,7 +51,15 @@ if prior and prior['base'] != str(base):
     parser.error('Do not move a live manager. Restore from backup.')
 roots = list(dict.fromkeys(prior.get('roots',[]) + args.storage))
 legacy = '' if args.detach_legacy else args.legacy or prior.get('legacy','')
-for path in [base,*map(Path,roots),*([Path(legacy)] if legacy else [])]:
+projects = [p for p in dict.fromkeys(prior.get('projects',[]) + args.project)
+            if p not in args.remove_project]
+for project in projects:
+    for other in [*roots,legacy,prior.get('legacy',''),*(p for p in projects if p != project)]:
+        if other and (Path(project).is_relative_to(other) or Path(other).is_relative_to(project)):
+            parser.error('Keep Compose projects separate from storage, other projects and legacy installs.')
+if str(base) in projects:
+    parser.error('Keep projects outside the management directory.')
+for path in [base,*map(Path,roots+projects),*([Path(legacy)] if legacy else [])]:
     if (path.anchor != '/' or len(path.parts) < 3 or path.is_relative_to('/opt/mediabox') or
         any(part.startswith('.') for part in path.parts) or
         set(str(path)) & set('$:,\\') or not str(path).isprintable() or
@@ -70,7 +80,7 @@ for project in {legacy, prior.get('legacy','')} - {''}:
                                           not folder.is_relative_to(old/'content')):
             parser.error('Inside a legacy project, approve only its content folder or a folder within it.')
 if args.check_paths:
-    for path in [*roots,legacy]:
+    for path in [*roots,legacy,*projects]:
         if path:
             print(path)
     raise SystemExit
@@ -113,15 +123,17 @@ websvc['ports'] = [f'{host}:{int(args.port)}:8443']
 worker = service('worker',"import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect('/run/mediabox/worker.sock')")
 worker.update(group_add=[args.gid],network_mode='host',stop_grace_period='3m')
 worker['environment'].update(MB_ROOT=str(base/'appdata'), MB_ROOTS=json.dumps(roots),
-    MB_LEGACY=legacy, MB_WORKER='1', MB_MACHINE=args.machine, MB_GID=args.gid, MB_VERSION=args.version)
+    MB_PROJECTS=json.dumps(projects), MB_LEGACY=legacy, MB_WORKER='1', MB_MACHINE=args.machine, MB_GID=args.gid, MB_VERSION=args.version)
 worker['volumes'] += [bind(base/'appdata'), bind('/var/run/docker.sock'), bind('/etc/localtime',readonly=True),
                       bind('/proc/1/mountinfo','/host/mountinfo',True)]
 if legacy:
     worker['volumes'].append(bind(legacy,readonly=True))
+for path in projects:
+    worker['volumes'].append(bind(path,readonly=True))
 for path in roots:
     worker['volumes'].append(bind(path))
 for path in args.device:
     worker['volumes'].append(bind(path,'/host/uuid' if path=='/dev/disk/by-uuid' else path,True))
-write(settings,json.dumps(dict(host=str(host),base=str(base),roots=roots,legacy=legacy))+'\n')
+write(settings,json.dumps(dict(host=str(host),base=str(base),roots=roots,legacy=legacy,projects=projects))+'\n')
 write(root/'compose.yaml',json.dumps(dict(services=dict(worker=worker,web=websvc)),indent=2)+'\n')
 

@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'lib'))
 import settings
 import engine
-import volumes
 
 PATHS = {
     'plex': '/identity', 'jellyfin': '/System/Info/Public', 'emby': '/System/Info/Public',
@@ -27,26 +26,7 @@ def docker(*args):
     return subprocess.check_output(['docker', *args], text=True, timeout=45).strip()
 
 
-def cli(*args):
-    print("STEP", *args)
-    # Real interactive secret entry is simulated locally, never passed in arguments.
-    code = """import runpy, sys, getpass, secrets
-sys.path.insert(0,"lib")
-sys.stdin.isatty=lambda: True
-getpass.getpass=lambda prompt: secrets.token_hex(18)
-runpy.run_path('lib/mediabox.py',run_name='__main__')
-"""
-    cmd = ([sys.executable, '-c', code] if args[0] == 'install' and
-           args[1] in ('minio','duplicati','sqlitebrowser','tdarr-node') else [str(ROOT/'mediabox.sh')])
-    p = subprocess.run(cmd+list(args), stdin=subprocess.DEVNULL, timeout=420, cwd=ROOT,
-                       text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if p.returncode:
-        print(p.stdout[-2000:])
-        raise RuntimeError(f'{args[0]} exited {p.returncode}')
-    return p.stdout
-
-
-PROJECT = 'mediabox'
+PROJECT = 'mediabox'  # Only the offline VPN fixture runs standalone.
 
 
 def running():
@@ -111,44 +91,6 @@ def ready(app, model):
                     raise TimeoutError('Tdarr worker did not register')
 
 
-def main(app):
-    apps = settings.catalog()
-    assert app in apps and not running() and not (ROOT/'.env').exists()
-    cli('plan',app)
-    if app in ('delugevpn','qbittorrentvpn'):
-        from vpn_smoke import vpn
-        return vpn(app,apps,ROOT,docker,running)
-    assert not (ROOT/'.env').exists() and not running()
-    cli('install',app,'--yes','--allow-risk')
-    env = settings.read_env(ROOT/'.env')
-    assert env['MEDIABOX_SERVICES'].split() == settings.resolve([app],apps)
-    assert env['BACKUP_KEEP']=='3'
-    model = engine.Stack(env,apps,ROOT/'.images.json').model()
-    ready(app,model)
-    from first_run import TIPS
-    guidance=cli('setup','--yes')
-    assert TIPS[app] in guidance
-    report=ROOT/'.benchmark.json'
-    assert report.stat().st_mode & 0o777 == 0o600
-    baseline=json.loads(report.read_text())
-    assert baseline['stage']=='startup' and set(baseline['apps'])==set(model)
-    assert 'Backup preview only' in cli('backups')
-    cli('status')
-    cli('doctor')
-    cli('restart')
-    ready(app,model)
-    cli('backup','--yes')
-    for cid in running().values():
-        state=json.loads(docker('inspect',cid))[0]['State']
-        assert state['Running'] and state.get('Health',{}).get('Status','healthy')=='healthy'
-    ready(app,model)
-    checkpoint, = (ROOT/'backups').glob('*/manifest.json')
-    cli('restore',str(checkpoint.parent),'--yes')
-    assert settings.read_env(ROOT/'.env')==env
-    ready(app,model)
-    print('PASS',app,'install, guidance, benchmark, readiness, restart, backup and restore')
-
-
 def manager_test(app):
     """Exercise the real Docker management boundary, one completely new host per selection."""
     global PROJECT
@@ -166,12 +108,13 @@ def manager_test(app):
     fields = next(a['requires'] for a in state['apps'] if a['id']==app)
     if app in ('delugevpn','qbittorrentvpn'):
         assert {'PIAUNAME','PIAPASS','MB_REGION'}<=set(fields)
-        api.request('plan',dict(config=cfg),expected=(400,))
+        error = api.request('plan',dict(config=cfg),expected=(400,))['error']
+        assert 'PIA' in error, error
         assert not api.state()['installed']
         from vpn_smoke import vpn
         return vpn(app,apps,ROOT,docker,running)
     PROJECT = state['project']
-    assert PROJECT=='mediabox-media' and not running()
+    assert PROJECT and not running()
     credentials = {k:secrets.token_hex(18) for k in fields}
     plan = api.request('plan',dict(config=cfg,secrets=credentials))
     assert plan['services']==settings.resolve([app],apps) and not api.state()['installed']
@@ -183,8 +126,11 @@ def manager_test(app):
     assert env['BACKUP_KEEP']=='3'
     # The test process starts in the source checkout. Its independent Compose
     # render must use the manager's appdata directory, including folder checks.
-    engine.ROOT = settings.ROOT = volumes.ROOT = data
-    model = engine.Stack(env,apps,data/'.images.json').model()
+    context = settings.PROJECT.set(data)
+    try:
+        model = engine.Stack(env,apps,data/'.images.json').model()
+    finally:
+        settings.PROJECT.reset(context)
     ready(app,model)
     state = api.state()
     assert not state['issues'] and next(a['tip'] for a in state['apps'] if a['id']==app)
@@ -194,6 +140,9 @@ def manager_test(app):
         api.job('action',dict(action=op))
         if op in ('backup','restart'):
             ready(app,model)
+    report = data/'.benchmark.json'
+    assert report.stat().st_mode & 0o777 == 0o600
+    assert set(json.loads(report.read_text())['apps']) == set(model)
     snapshot, = api.state()['backups']
     if app=='minio':
         for _ in range(2):
@@ -212,14 +161,4 @@ if __name__ == '__main__':
             or os.getenv('DOCKER_HOST') or docker('context','show') != 'default'):
         raise SystemExit('Disposable hosted runner with local Docker required.')
     os.umask(0o077)
-    try:
-        if os.getenv('MB_WEB_CATALOG')=='1':
-            manager_test(sys.argv[1])
-        else:
-            main(sys.argv[1])
-    finally:
-        for name, cid in running().items():
-            state = json.loads(docker('inspect',cid))[0]
-            if state['Config']['Labels'].get('com.docker.compose.project.working_dir') == str(ROOT):
-                print('FINAL', name, state['State']['Status'], state['State']['ExitCode'])
-                docker('rm','-f',cid)
+    manager_test(sys.argv[1])

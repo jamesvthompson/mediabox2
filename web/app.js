@@ -6,9 +6,15 @@ const $$ = (selector, root=document) => [...root.querySelectorAll(selector)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({"'":'&#39;', '"':'&quot;', '&':'&amp;', '<':'&lt;', '>':'&gt;'})[c]);
 const lines = values => values.map(item => `<li>${esc(item)}</li>`).join('');
 const copy = data => JSON.parse(JSON.stringify(data));
-const pageNames = {home:'Home', apps:'Applications', storage:'Storage', maintenance:'Maintenance', settings:'Settings'};
+const pageNames = {stacks:'Stacks', home:'Overview', apps:'Applications', storage:'Storage', maintenance:'Maintenance', settings:'Settings'};
+const validName = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+const href = (id, name=stack) => `#${id}${name&&id!=='stacks'?'/'+encodeURIComponent(name):''}`;
+const catalogScope = () => !!(stack && state.config);
+const scoped = (path,query='') => `${path}?stack=${encodeURIComponent(stack)}${query?'&'+query:''}`;
+let stack='', navigation=0;
 const folders = {MOVIEDIR:'Movies', TVDIR:'TV shows', MUSICDIR:'Music', MISCDIR:'Other media', DLDIR:'Downloads'};
 const glyphs = {
+  stacks:'m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5',
   home:'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z',
   apps:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   storage:'M3 13 6 4h12l3 9v7H3zM3 13h18M7 16.5h.2m3 0h.2',
@@ -52,9 +58,9 @@ const bytes = n => {
   return `${Number((n/1024**i).toFixed(1))} ${['B','KiB','MiB','GiB','TiB','PiB'][i]}`;
 };
 const when = t => Number.isFinite(new Date(t).getTime())?new Date(t).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
-const idOf = id => state.apps.find(a=>a.id===id);
+const idOf = id => state.apps?.find(a=>a.id===id);
 const nameOf = id => idOf(id)?.name || id;
-const selected = () => state.apps.filter(a=>a.selected);
+const selected = () => (state.apps||[]).filter(a=>a.selected);
 const healthy = a => a.status==='running' && !['starting','unhealthy'].includes(a.health);
 const pending = j => ['running','queued'].includes(j?.status);
 const app = $('#app'), dialog = $('#dialog');
@@ -117,6 +123,8 @@ function reset() {
   clearTimeout(timer);
   dismiss();
   session=state=draft=activeJob=undefined;
+  stack='';
+  navigation++;
   app.replaceChildren();
   filter='installed';
   $('#notice').textContent='';
@@ -141,7 +149,7 @@ function auth() {
   const paired=session.paired;
   const role=session.household?`<label class="field">Access<select name="role">${options({admin:'Administrator',household:'Household'},'admin')}</select></label>`:'';
   app.innerHTML=`<main class="auth" id="main" tabindex="-1">
-    <div class="cover">${brand()}${$('#art').innerHTML}<div class="cover-label">${icon('server')} Personal media server</div></div>
+    <div class="cover">${brand()}${$('#art').innerHTML}<div class="cover-label">${icon('server')} Docker Compose manager</div></div>
     <div class="auth-body"><form id="${paired?'login':'pair'}">
       <div class="eyebrow">${paired?'Account access':'First connection'}</div>
       <h1>${paired?'Sign in':'Set up Mediabox'}</h1>
@@ -160,28 +168,63 @@ async function boot() {
   loading();
   session=await api('session');
   if (!session.role) return auth();
-  await refresh(true);
+  await navigate();
 }
-function route(resetDraft=true) {
+async function navigate() {
   dismiss();
-  page=session.role==='household'?'household':location.hash.slice(1);
-  if (session.role==='admin' && !Object.hasOwn(pageNames,page)) page='home';
-  if (!state.installed && page!=='household' && !['maintenance','settings'].includes(page)) page='setup';
-  if (resetDraft) draft=null;
+  const [id, name='']=location.hash.slice(1).split('/');
+  page='stacks';
+  stack='';
+  if (session.role==='household') page='household';
+  else if (id==='settings' && !name) page='settings';
+  else if ((Object.hasOwn(pageNames,id) || ['compose','setup','import'].includes(id)) &&
+           id!=='stacks' && validName.test(name)) {
+    page=id;
+    stack=name;
+  }
+  if (page!=='apps') filter='installed';
+  draft=null;
+  state=null;
+  loading();
+  try {await refresh(true);}
+  catch (e) {
+    if (session?.role && stack) {
+      history.replaceState(null,'','#stacks');
+      await navigate();
+    }
+    throw e;
+  }
+}
+function route() {
+  dismiss();
+  if (catalogScope()) {
+    if (!state.installed && !['maintenance','settings','import'].includes(page)) page='setup';
+    if (state.installed && ['setup','import'].includes(page)) {
+      page='home';
+      history.replaceState(null,'',href(page));
+    }
+  }
+  draft=null;
   render();
   focusMain();
 }
 function shell(title,subtitle,body,actions='',top='') {
   document.title=title+' · Mediabox';
   const admin=session.role==='admin';
-  const nav=Object.entries(pageNames).filter(([key])=>state.installed||['home','maintenance','settings'].includes(key))
-    .map(([key,name])=>`<a href="#${key}" ${key===page||page==='setup'&&key==='home'?'aria-current="page"':''}>${icon(key)}${key==='home'&&!state.installed?'Setup':name}</a>`).join('');
+  const nav=Object.entries(pageNames)
+    .filter(([key])=>key==='stacks'||key==='settings'||catalogScope()&&(state.installed||key==='maintenance'))
+    .map(([key,name])=>{
+      const active=['compose','setup','import'].includes(page)?'stacks':page;
+      return `<a href="${href(key,catalogScope()?stack:'')}" ${key===active?'aria-current="page"':''}>${icon(key)}${name}</a>`;
+    }).join('');
+  const breadcrumb=admin&&stack?`<a class="crumb" href="#stacks">Stacks</a>${icon('chevron')}<b>${esc(stack)}</b>`:
+    `${icon('server')}${esc(state.host||'Server')}`;
   app.innerHTML=`<div class="shell ${admin?'':'household'}">
     <aside>${brand()}${admin?`<nav aria-label="Main">${nav}</nav>`:''}
       <div class="account"><span>${icon(admin?'shield':'household')}${admin?'Administrator':'Household'}</span><button type="button" id="logout" data-do="logout" class="tool" aria-label="Sign out" title="Sign out">${icon('logout')}</button></div>
     </aside>
     <main id="main" tabindex="-1">
-      <div class="bar"><span>${icon('server')}${esc(state.host||'Media server')}</span>
+      <div class="bar"><span>${breadcrumb}</span>
         <div>${top}${tool('refresh','Refresh status','refresh')}</div>
       </div>
       <div class="page-title"><div><h1>${esc(title)}</h1>${subtitle?`<p>${esc(subtitle)}</p>`:''}</div>${actions}</div>
@@ -199,9 +242,9 @@ const actionNames = {
   benchmark:'Measure performance',backup:'Create backup',backups:'Check backup space',restore:'Restore backup',
   'gpu-test':'Test encoder','vpn-check':'Check VPN',connect:'Connect apps',probe:'Check connections',
   'storage-check':'Check storage',jellyfin:'Set up Jellyfin',apply:'Apply changes',install:'Install apps',
-  update:'Update apps',import:'Import server'
+  update:'Update apps',import:'Import server',forget:'Forget stack',deploy:'Deploy stack',register:'Register stack'
 };
-const jobTitle = j => actionNames[j.action]||j.action;
+const jobTitle = j => [actionNames[j.action]||j.action,j.stack&&j.stack!==stack?j.stack:''].filter(Boolean).join(' · ');
 const latest = () => state.jobs?.find(pending)||state.jobs?.find(j=>j.id===activeJob)||state.jobs?.[0];
 const jobLabel = j => ({success:'Complete',failed:'Failed',queued:'Queued',running:'In progress'})[j.status]||j.status;
 function live() {
@@ -212,15 +255,17 @@ function schedule() {
   clearTimeout(timer);
   if (!session?.role || !state || document.hidden || dialog.open) return;
   const working=pending(latest());
-  if (!working && !(page==='home'&&live())) return;
+  if (!working && !(['home','stacks','compose'].includes(page)&&live())) return;
   timer=setTimeout(()=>perform(()=>refresh(false,true)),working?2400:30000);
 }
 async function refresh(initial=false,silent=false) {
   const previous=state, oldJob=state?latest():null;
-  const next=await api('state');
+  const request=++navigation;
+  const endpoint=page==='household'?'state':stack&&page!=='compose'?scoped('state'):'stacks';
+  const next=await api(endpoint);
+  if (request!==navigation) return;
   state=next;
   if (initial || !previous || previous.installed!==next.installed) {
-    if (activeJob && next.installed && !previous?.installed) history.replaceState(null,'','#home');
     return route();
   }
   const latestJob=latest();
@@ -228,7 +273,7 @@ async function refresh(initial=false,silent=false) {
   if (page==='setup' && pending(oldJob) && !pending(latestJob)) return route();
   if (!silent && !pending(oldJob)) notice('Server status refreshed.');
   // Keep draft fields and their original revision while updating server observations.
-  if (['storage','setup','settings'].includes(page) || document.activeElement?.matches('input,select')) {
+  if (['storage','setup','settings','import'].includes(page) || document.activeElement?.matches('input,select')) {
     for (const [selector,view] of [['#job',jobBanner],['#issues',issueBanner],['#drives',driveList]]) {
       const slot=$(selector);
       if (slot) slot.outerHTML=view();
@@ -260,14 +305,15 @@ function showJob(id) {
     <div class="actions">${btn('close','Close')}${pending(j)?btn('refresh-job','Refresh','refresh','primary',id):''}</div>`);
 }
 async function enqueue(path, data) {
-  const job=await api(path,data);
+  const job=await api(path,path==='action'?{...data,stack,...(page==='compose'?{kind:'compose'}:{})}:data);
+  const returnToStacks=page==='stacks'||data.action==='forget';
   activeJob=job.id;
   dismiss();
   draft=null;
-  if (!state.installed || path==='apply') history.replaceState(null,'','#home');
-  loading();
-  await refresh(true);
-  if (pending(latest())) notice('Task started. You can close this window.');
+  if (returnToStacks) history.replaceState(null,'','#stacks');
+  else if (catalogScope() && path==='apply') history.replaceState(null,'',href('home'));
+  await navigate();
+  if (state && pending(latest())) notice('Task started. You can close this window.');
 }
 function mark(a) {
   const hue=[...a.id].reduce((v,ch)=>v+ch.charCodeAt(0),0)%7;
@@ -306,7 +352,125 @@ function summaryStats(apps) {
     ['storage',bytes(state.space?.free),'Project disk free','storage'],
     ['time',state.backups?.length??0,'Local backups','maintenance']
   ];
-  return `<div class="stats">${cards.map(([glyph,value,title,id])=>`<a href="#${id}"><span class="stat-symbol">${icon(glyph)}</span><div><strong>${esc(value)}</strong><small>${title}</small></div>${icon('chevron')}</a>`).join('')}</div>`;
+  return `<div class="stats">${cards.map(([glyph,value,title,id])=>`<a href="${href(id)}"><span class="stat-symbol">${icon(glyph)}</span><div><strong>${esc(value)}</strong><small>${title}</small></div>${icon('chevron')}</a>`).join('')}</div>`;
+}
+
+// Only a named catalog route loads a template configuration.
+const nameInput = (name='') => field('Stack name','stack',
+  `value="${esc(name)}" required maxlength="48" pattern="[a-z0-9][a-z0-9_\\-]{0,47}" title="Use lowercase letters, numbers, underscores or hyphens. Start with a letter or number." spellcheck="false" autocapitalize="none" autocomplete="off"`);
+const stackLink = item => href(item.kind==='catalog'?'home':'compose',item.name);
+function stacks() {
+  const items=state.stacks||[];
+  const services=items.flatMap(s=>s.services);
+  const running=services.filter(s=>s.state==='running').length;
+  const stats=items.length?`<div class="stats overview">
+    ${[['layers',items.length,'Managed stacks'],['activity',running+' / '+services.length,'Services running'],['storage',bytes(state.space?.free),'Manager disk free']]
+        .map(([glyph,value,label])=>`<div><span class="stat-symbol">${icon(glyph)}</span><div><strong>${esc(value)}</strong><small>${label}</small></div></div>`).join('')}
+  </div>`:'';
+  const cards=items.map(item=>{
+    const services=item.services||[], up=services.filter(s=>s.state==='running').length;
+    const label=item.kind==='catalog'?'App catalog':'Docker Compose';
+    return `<a class="project" href="${stackLink(item)}">
+      <span class="project-title"><span class="stat-symbol">${icon(item.kind==='catalog'?'apps':'layers')}</span>
+        <span><b>${esc(item.name)}</b><small>${label}</small></span>${icon('chevron')}</span>
+      <span class="status ${item.issue?'caution':up&&up===services.length?'up':''}">
+      ${item.issue?'Needs attention':services.length?`${up} of ${services.length} running`:'No containers yet'}</span>
+      <small>${esc(services.slice(0,5).map(s=>s.name).join(' · '))}${services.length>5?` · +${services.length-5}`:''}</small>
+      ${item.issue?warn(item.issue):''}</a>`;
+  }).join('');
+  const add=[
+    ['new-stack','apps','Choose applications','Build a stack from individual apps or start with a collection.'],
+    ['new-compose','layers','Use Docker Compose','Register a project folder and keep your existing Compose files.'],
+    ['new-import','folder','Import Mediabox','Copy settings and app data from an original Mediabox installation.']
+  ].map(([id,glyph,title,desc])=>`<button type="button" class="project" data-do="${id}">
+      <span class="project-title"><span class="stat-symbol">${icon(glyph)}</span><b>${title}</b>${icon('right')}</span>
+      <small>${desc}</small></button>`).join('');
+  const discovered=state.unmanaged?.length?`<section class="panel">
+    ${section('Other projects','These containers are visible to Docker and remain outside your managed stacks.')}
+    ${state.unmanaged.map(item=>`<div class="row"><div><b>${esc(item.name)}</b><small>${esc(item.path)}</small></div>
+      ${item.path?btn('new-compose','Register','plus','',item.path):'<small>Check the project directory</small>'}</div>`).join('')}</section>`:'';
+  const intro=items.length?'':'Start with an application collection or connect a project you already run.';
+  shell('Stacks',intro,stats+(items.length?section('Your stacks')+`<div class="projects">${cards}</div>`+section('Add a stack'):'')
+      +`<div class="projects">${add}</div>`+discovered,'',live()?'<small class="status up">Live</small>':'');
+}
+function nameStack(importing) {
+  if (importing&&!state.legacy?.length) {
+    modal('Import Mediabox',`<p>Approve the original installation folder and its media locations on the server first. If your library lives in the original content folder, rerun the installer with these options.</p>
+      <pre>bash mediabox-install.sh --legacy "$HOME/mediabox" --storage "$HOME/mediabox/content"</pre>
+      <p>Make an independent backup, stop the old stack and return here to review the import.</p>
+      <div class="actions">${btn('close','Close')}</div>`);
+    return;
+  }
+  const name=state.stacks.some(s=>s.name==='mediabox-media')?'':'mediabox-media';
+  modal(importing?'Import Mediabox':'Create a stack',`<form id="name-stack" data-route="${importing?'import':'setup'}">
+    <p>Use lowercase letters, numbers, hyphens or underscores. Each stack gets its own project and application data.</p>
+    ${nameInput(name)}<div class="actions">${btn('close','Cancel')}${submit(importing?'Review services':'Choose applications')}</div></form>`);
+  $('[name=stack]',dialog).select();
+}
+function checkName(name) {
+  if (!validName.test(name)) throw new Error('Enter a valid stack name.');
+  if (state.stacks.some(s=>s.name===name)) throw new Error('That stack already exists. Open it from Stacks or choose a new name.');
+}
+function register(folder='') {
+  const choices=state.available||[];
+  const project=folder?choices.find(p=>p.path===folder):choices[0];
+  if (!project) {
+    modal('Use Docker Compose',`<p>Approve a trusted project folder on the server. Rerun the installer with the folder containing your Compose file.</p>
+      <pre>bash mediabox-install.sh --project /srv/apps/example</pre>
+      ${folder?`<p>Detected folder</p><code>${esc(folder)}</code>`:''}
+      <p>The worker reads your files in place. Return here after the installer finishes.</p>
+      <div class="actions">${btn('close','Close')}</div>`);
+    return;
+  }
+  modal('Use Docker Compose',`<form id="register">
+    <label class="field">Approved folder<select name="path" id="project-path">${choices.map(item=>`<option ${item===project?'selected':''} value="${esc(item.path)}">${esc(item.path)}</option>`).join('')}</select></label>
+    ${nameInput(project.name)}
+    <small>For an existing stack, match its Docker Compose project name.</small>
+    <details ${project.files.length?'':'open'}><summary>Files, profiles and environment</summary>
+      <label class="field">Compose files in order, one per line<textarea name="files" required spellcheck="false">${esc(project.files.join('\n'))}</textarea></label>
+      <small>Use filenames relative to the approved folder. Include override files in the order you normally use them.</small>
+      ${field('Profiles','profiles','placeholder="Separate names with commas" spellcheck="false" autocomplete="off"')}
+      ${field('Environment file','envFile','placeholder="Default .env" spellcheck="false" autocomplete="off"')}</details>
+    <p>Register to manage containers without starting them. Deploy to create or recreate services now.</p>
+    ${warn('Only use files you trust. Check the Compose files, overrides and builds before granting them access to the server.')}
+    <div class="actions"><button type="submit" value="register" class="primary">Review registration</button><button type="submit" value="deploy">Review deployment</button></div>
+  </form>`);
+}
+async function reviewCompose(operation,params={}) {
+  const name=params.stack||stack;
+  const plan=await api('plan',{kind:'compose',stack:name,operation,...params});
+  currentPlan=plan;
+  expiry=Date.now()+600000;
+  const label={register:'Register',deploy:'Deploy',update:'Update',restore:'Restore configuration'}[operation];
+  const access=(plan.access||[]).map(bind=>`<div class="diff"><b>${esc(bind.app)} · ${bind.readonly?'Read only':'Read and write'}</b>
+    <span><code>${esc(bind.source)}</code> → <code>${esc(bind.target)}</code></span></div>`).join('');
+  const paths=Object.entries(plan.paths||{}).map(([k,v])=>`<div class="diff"><b>${esc(k)}</b><code>${esc(v)}</code></div>`).join('');
+  modal(label+' · '+name,`<p>${esc(plan.summary)}</p>
+    ${['add','change','remove'].map(k=>plan[k]?.length?`<div class="diff"><b>${({add:'Add',change:'Change',remove:'Remove'})[k]}</b><span>${esc(plan[k].join(', '))}</span></div>`:'').join('')}
+    ${(plan.warnings||[]).map(warn).join('')}
+    ${paths}
+    ${plan.services?.length?details('Services',listText(plan.services)):''}
+    ${plan.ports?.length?details('Network ports',listText(plan.ports)):''}
+    ${access?details('Storage access',access):''}
+    <div class="actions">${btn('close','Cancel')}<button class="primary" id="apply" type="button" data-do="apply">${label} ${icon('check')}</button></div>`);
+}
+function compose() {
+  const item=state.stacks.find(s=>s.kind==='compose'&&s.name===stack);
+  if (!item) return shell('Stack unavailable','',`<a href="#stacks" class="button">${icon('left')}View stacks</a>`);
+  const controls=name=>`<div class="buttons">${btn('start','Start','play','',name)}${btn('restart','Restart','refresh','',name)}${btn('stop','Stop','minus','danger',name)}${btn('logs','Logs','activity','',name)}</div>`;
+  const rows=item.services.map(s=>`<div class="row service"><div><b>${esc(s.name)}</b> ${appStatus({status:s.state})}
+    <small>${esc((s.ports||[]).join(' · '))}</small></div>${controls(s.name)}</div>`).join('');
+  const backups=(item.backups||[]).map(b=>`<div class="row"><b>${esc(b)}</b>${btn('restore-config','Restore','','',b)}</div>`).join('');
+  shell(stack,'Docker Compose',`${item.issue?warn(item.issue):''}
+    <div class="panel">${section('Project folder')}<code>${esc(item.path)}</code>
+      <p>Deploy reads the current files and starts services. Update also pulls newer images. Start only starts existing containers.</p>
+      ${controls('')}</div>
+    <div class="panel">${section('Services')}${rows||'<p>Deploy this stack to create its containers.</p>'}</div>
+    <div class="panel">${section('Configuration backups','Restore redeploys a saved configuration. The next deployment reads the original files again. Back up databases, application data and volumes separately.',btn('action','Back up configuration','layers','','backup'))}
+      ${backups||'<p>No backups yet.</p>'}</div>
+    <div class="panel">${section('Stop managing','Leave the project files and containers on the server.',btn('action','Forget stack','','danger','forget'))}</div>`,
+    `<div class="inline">${btn('update-compose','Update','refresh')}${btn('deploy','Deploy','play','primary')}</div>`,
+    live()?'<small class="status up">Live</small>':'');
 }
 function home() {
   const admin=session.role==='admin';
@@ -319,12 +483,13 @@ function home() {
     if (apps.some(a=>['sonarr','radarr'].includes(a.id)))
       tasks+=`<div class="row"><div><b>Library connections</b><p>Check your download client and media managers after signing in.</p></div>${btn('action','Check connections','activity','', 'probe')}</div>`;
   }
+  const manage=`<a class="button" href="${href('apps')}">${icon('apps')}Manage apps</a>`;
   const body=`${admin?summaryStats(apps):''}${tasks}
-    ${admin?section('Your apps','Open an app or select its menu for setup and controls.','<a class="button" href="#apps">'+icon('apps')+'Manage apps</a>'):''}
+    ${admin?section('Your apps','Open an app or select its menu for setup and controls.',manage):''}
     ${apps.length?`<div class="launchers">${apps.map(launcher).join('')}</div>`:
       `<div class="empty">${admin?'No applications installed.':'No apps are shared yet. Ask your administrator to choose apps in Settings.'}</div>`}`;
-  shell(admin?'Home':'Household apps',admin?'':"Select an app to open it in a new tab.",body,
-    admin?`<a class="button primary" href="#apps" data-do="catalog">${icon('plus')}Add applications</a>`:'',admin&&live()?'<small class="status up">Live</small>':'');
+  shell(admin?stack:'Household apps',admin?'':"Select an app to open it in a new tab.",body,
+    admin?`<a class="button primary" href="${href('apps')}" data-do="catalog">${icon('plus')}Add applications</a>`:'',admin&&live()?'<small class="status up">Live</small>':'');
 }
 function appDialog(id) {
   const a=idOf(id), url=launchUrl(a);
@@ -338,10 +503,12 @@ function appDialog(id) {
     ${btn('logs','Logs','activity','',id)}${btn('update','Check for update','refresh','',id)}</div>
     <div class="actions">${btn('remove','Remove application','minus','danger',id)}${btn('close','Close')}</div>`);
 }
+const catalogApps=()=>state.apps.filter(a=>a.risk!=='legacy'||a.selected);
 function catalogCards(setup=false) {
   const ids=setup?draft.config.services:state.config.services;
-  const groups=[...new Set(state.apps.map(a=>a.category))].sort();
-  const rows=state.apps.map(a=>{
+  const choices=catalogApps();
+  const groups=[...new Set(choices.map(a=>a.category))].sort();
+  const rows=choices.map(a=>{
     const id=esc(a.id), included=ids.includes(a.id);
     const risk=a.risk==='legacy'?'Legacy':a.risk==='admin'?'Administrative':'';
     const desc=a.description?.replace(a.name+' - ','');
@@ -368,7 +535,7 @@ function filterApps() {
   $('#no-results').hidden=found!==0;
 }
 function applications() {
-  const tabs=`<div class="tabs">${[['installed','Installed',selected().length],['all','All apps',state.apps.length]].map(([id,label,n])=>
+  const tabs=`<div class="tabs">${[['installed','Installed',selected().length],['all','All apps',catalogApps().length]].map(([id,label,n])=>
    `<button type="button" aria-pressed="${id===filter}" data-do="filter" data-key="${id}">${label} · ${n}</button>`).join('')}</div>`;
   shell('Applications','Manage existing services or add more when you need them.',tabs+catalogCards());
   filterApps();
@@ -399,26 +566,36 @@ function readPools(form,c) {
     else delete c.members[input.dataset.pool];
   }
 }
+const pathKeys=ids=>new Set(ids.flatMap(id=>idOf(id)?.folderKeys||[]));
+const playerApps=['plex','jellyfin','emby'];
+const encoderApps=['plex','jellyfin'];
+const optionalFolders=[...playerApps,'tdarr','tdarr-node','bazarr'];
 function storageInputs(c) {
-  const paths=Object.entries(folders).map(([key,title])=>{
-    const enabled=key==='DLDIR'||c.enabledPaths.includes(key);
+  const keys=pathKeys(c.services);
+  if (!keys.size) return '';
+  const required=pathKeys(c.services.filter(id=>!optionalFolders.includes(id)));
+  const libraries=pathKeys(c.services.filter(id=>playerApps.includes(id)));
+  const optimize=c.services.some(id=>['sonarr','radarr','lidarr'].includes(id));
+  const paths=Object.entries(folders).filter(([key])=>keys.has(key)).map(([key,title])=>{
+    const fixed=key==='DLDIR'||required.has(key);
+    const enabled=fixed||c.enabledPaths.includes(key);
     return `<div class="path" data-path="${key}">
-      ${key==='DLDIR'?'<span class="check">Downloads</span>':check('enabled',title,enabled,key)}
+      ${fixed?`<span class="check">${title}</span>`:check('enabled',title,enabled,key)}
       <div class="path-input"><input name="${key}" aria-label="${title} path" spellcheck="false" pattern="/.*" title="Enter an absolute server path" required value="${esc(c.paths[key])}" ${enabled?'':'disabled'}>
         ${tool('browse','Browse '+title,'folder',key)}</div>
-      ${key==='DLDIR'?'':details('Additional folders',`<label class="field">One path per line<textarea name="extra-${key}" spellcheck="false" ${enabled?'':'disabled'}>${esc((c.extra[key]||[]).join('\n'))}</textarea></label>`)}
+      ${!libraries.has(key)?'':details('Additional folders',`<label class="field">One path per line<textarea name="extra-${key}" spellcheck="false" ${enabled?'':'disabled'}>${esc((c.extra[key]||[]).join('\n'))}</textarea></label>`)}
     </div>`;
   }).join('');
   return `<div class="panel">
-      ${section('Media folders','Choose existing folders or enter full server paths. Uncheck unused libraries. Apps that need download queues still create them.')}
+      ${section('Application folders','Choose existing folders or enter full paths on the server.')}
       ${btn('find-folders','Find existing folders','search')}
-      <p>Additional folders are read-only. For a second movie folder, use <code>/media/movies-2</code> in Jellyfin or <code>/data/movies-2</code> in Plex and Emby.</p>
+      ${libraries.size?'<p>Additional library folders are mounted read-only. Review the paths inside each container before applying.</p>':''}
       ${paths}
-      ${details('Advanced storage',`<div class="stack">
-        ${check('optimized','Use a shared parent folder for hardlinks',c.optimized)}
-        <p>Choose sibling folders under one parent with the download folder named <code>downloads</code>. This exposes the common parent to participating apps. Use <code>/data/downloads/completed</code> instead of <code>/data/completed</code> in those apps.</p>
+      ${optimize||poolFields(c)?details('Advanced storage',`<div class="stack">
+        ${optimize?check('optimized','Use a shared parent folder for hardlinks',c.optimized)+
+        '<p>Place libraries and downloads together under one parent. Name the download folder <code>downloads</code>. This shares the common parent with participating apps. Use <code>/data/downloads/completed</code> there.</p>':''}
         ${poolFields(c)}
-      </div>`)}
+      </div>`):''}
     </div>`;
 }
 function driveList() {
@@ -430,18 +607,21 @@ function driveList() {
 }
 function storage() {
   if (!draft) draft=edit();
-  shell('Storage','Map your existing media to the applications that use it.',
-    `${driveList()}<form id="storage">${storageInputs(draft.config)}<div class="actions">${submit('Review changes','review')}</div></form>`,
+  const fields=storageInputs(draft.config);
+  shell('Storage','Check mounted disks and application folders.',
+    driveList()+(fields?`<form id="storage">${fields}<div class="actions">${submit('Review changes','review')}</div></form>`:
+      '<p class="empty">This stack needs no additional folders.</p>'),
     btn('action','Check storage','storage','','storage-check'));
 }
 function readStorage(form,c) {
   const data=new FormData(form);
   const split=s=>(s||'').split('\n').map(line=>line.trim()).filter(Boolean);
-  c.enabledPaths=data.getAll('enabled');
-  if (state.config.enabledPaths.includes('DLDIR')) c.enabledPaths.push('DLDIR');
-  c.optimized=data.has('optimized');
+  const toggles=$$('[name=enabled]',form).map(node=>node.value);
+  c.enabledPaths=Object.keys(folders).filter(k=>toggles.includes(k)?data.getAll('enabled').includes(k):c.enabledPaths.includes(k));
+  if (form.elements.namedItem('optimized')) c.optimized=data.has('optimized');
   for (const key in folders) {
     if (data.has(key)) c.paths[key]=data.get(key).trim();
+    if (!form.elements.namedItem('extra-'+key)) continue;
     const extra=split(data.get('extra-'+key));
     if (extra.length) c.extra[key]=extra;
     else delete c.extra[key];
@@ -461,6 +641,7 @@ function folderSuggestions(result) {
       if (queue.length && queue.every(d=>d.name===d.name.toLowerCase())) candidates.push(result.path);
     }
     const input=$('#storage').elements.namedItem(key);
+    if (!input) return '';
     const reason=input.disabled?'Unchecked':candidates.length>1?'Multiple matches':!candidates.length?'No match':'';
     if (reason) return `<div class="diff"><b>${esc(folders[key])}</b><span>${reason} · unchanged</span></div>`;
     picker.matches[key]=candidates[0];
@@ -472,7 +653,7 @@ async function browse(path) {
   const title=picker.find?'Find existing folders':'Choose a folder';
   modal(title,'<p>Finding folders…</p>');
   let result;
-  try {result=await api('browse?path='+encodeURIComponent(path));}
+  try {result=await api(scoped('browse','path='+encodeURIComponent(path)));}
   catch(e) {
     if (picker) modal(title,`<p>You can enter the full server path in the storage form.</p>
       <div class="actions">${btn('close','Enter path manually')}</div>`);
@@ -490,11 +671,51 @@ async function browse(path) {
     ${picker.find?'':`<div class="actions">${btn('close','Enter path manually')}${accept}</div>`}`);
 }
 const presets={
-  essential:['Essential','One player for your existing library.',[]],
-  standard:['Standard','Add Sonarr, Radarr, Prowlarr and a download client.',['sonarr','radarr','prowlarr']],
-  family:['Family','Everything in Standard plus Seerr for household requests.',['sonarr','radarr','prowlarr','seerr']],
-  custom:['Custom','Build your own selection.',[]]
+  custom:['Custom','Choose individual applications.',[]],
+  monitoring:['Monitoring','Track availability and inspect container logs.',['uptimekuma','dozzle']],
+  essential:['Player','One player for your existing library.',[]],
+  standard:['Automation','Add Sonarr, Radarr, Prowlarr and a download client.',['sonarr','radarr','prowlarr']],
+  family:['Family','Add Seerr for household requests.',['sonarr','radarr','prowlarr','seerr']]
 };
+const mediaPreset=id=>['essential','standard','family'].includes(id);
+
+function legacyImport() {
+  const info=state.legacyInfo||{};
+  const ids=info.targets||[];
+  const pools=poolFields(state.config);
+  const issue=info.issue||(!state.legacy?.length?'Approve the legacy project with the installer first.':'');
+  const manual=info.manual?.length?warn('Handle these services separately. Their data stays in the old project. '+info.manual.join(', ')):'';
+  const form=`<form id="import" class="panel">
+    ${field('Approved project folder','legacy',`readonly value="${esc(state.legacy?.[0])}"`)}
+    ${section('Choose services','Keep an independent backup and stop your old stack. The original files stay in place. Dependencies are included at review.')}
+    <div class="inline">${btn('select-legacy','Select all','','','all')}${btn('select-legacy','Clear selection')}</div>
+    <div class="choices">${ids.map(id=>check('legacyApp',nameOf(id),true,id)).join('')}</div>
+    ${pools?details('MergerFS member disks',pools):''}
+    <details id="legacy-credentials"><summary>Missing credentials</summary>
+      <p>Only fill in values missing from the old configuration. Keep existing encryption keys to access old data.</p>
+      ${Object.keys(secretLabels).map(key=>`<div data-legacy-key="${key}">${credentialFields([key])}</div>`).join('')}
+    </details>
+    <div class="actions">${submit('Review import','review-import')}</div></form>`;
+  shell('Import Mediabox','Review the applications and paths from your original installation.',
+    manual+warn(issue)+(ids.length&&state.legacy?.length?form:''));
+  if ($('#import')) legacyCredentials();
+}
+function legacyCredentials() {
+  const ids=withDependencies($$('[name=legacyApp]:checked').map(el=>el.value));
+  const keys=new Set(ids.flatMap(id=>idOf(id)?.requires||[]));
+  const extra={duplicati:['DUPLICATI_KEY','DUPLICATI_PASS'],speedtest:['SPEEDTEST_KEY'],tdarr:['TDARR_API_KEY','TDARR_ADMIN_PASS'],
+               sqlitebrowser:['SQLITE_PASS'],delugevpn:['PIAUNAME','PIAPASS','MB_REGION'],qbittorrentvpn:['PIAUNAME','PIAPASS','MB_REGION']};
+  const missing=ids.flatMap(id=>state.legacyInfo.requires?.[id]||[]);
+  for (const key of missing) keys.add(key);
+  for (const id of ids) for (const k of extra[id]||[]) keys.add(k);
+  for (const row of $$('[data-legacy-key]')) {
+    row.hidden=!keys.has(row.dataset.legacyKey);
+    for (const input of $$('input,select',row)) input.disabled=row.hidden;
+  }
+  $('#legacy-credentials').hidden=!$('[data-legacy-key]:not([hidden])');
+  $('#legacy-credentials').open=missing.length>0;
+  $('#review-import').disabled=!ids.length;
+}
 function setup() {
   if (pending(latest())) {
     shell('Setting up your server','Select the task below for progress and logs.',
@@ -504,39 +725,32 @@ function setup() {
   if (!draft) {
     draft=edit();
     draft.step=1;
-    draft.preset='essential';
+    draft.preset='custom';
     draft.player='jellyfin';
     draft.client='sabnzbd';
-    draft.config.services=['jellyfin'];
+    draft.config.services=[];
   }
   const first=draft.step===1;
-  const presetsHtml=Object.entries(presets).map(([id,[title,copy]])=>
+  const presetsHtml=media=>Object.entries(presets).filter(([id])=>mediaPreset(id)===media).map(([id,[title,copy]])=>
     `<label class="preset"><input type="radio" name="preset" value="${id}" ${id===draft.preset?'checked':''}>
     <span><b>${title}</b><small>${copy}</small></span></label>`).join('');
-  const poolInputs=poolFields(state.config);
-  const importPanel=state.legacy?.length?details('Import an existing Mediabox server',
-    `<form id="import"><p>Review the services and paths found in the old installation before applying changes.</p>
-      ${field('Approved project folder','legacy',`readonly value="${esc(state.legacy[0])}"`)}
-      ${poolInputs?details('MergerFS member disks',poolInputs):''}
-      ${details('Missing credentials (optional)',`<p>Only fill in values missing from the old configuration. Keep existing encryption keys to access old data.</p>${credentialFields(Object.keys(secretLabels))}`)}
-      ${submit('Review import')}</form>`):'';
   const recovery=state.backups?.length?`<div class="panel">${section('Recover an existing server','Choose a backup to restore your settings and app data.')}${snapshotRows()}</div>`:'';
-  const body=recovery+`<div class="steps"><span class="${first?'current':'complete'}">1 &nbsp; Applications</span><span class="${first?'':'current'}">2 &nbsp; Storage</span><span>3 &nbsp; Review</span></div>`+
-    (first?`${section('Choose a starting point','You can add or remove applications at any time.')}
-      <div class="presets">${presetsHtml}</div>
-      <div class="actions" id="preset-options" ${draft.preset==='custom'?'hidden':''}>
-        <label class="field">Player<select id="player">${options({jellyfin:'Jellyfin',plex:'Plex',emby:'Emby'},draft.player)}</select></label>
-        <label class="field" id="client-choice" ${draft.preset==='essential'?'hidden':''}>Download client<select id="client">${options({sabnzbd:'SABnzbd',nzbget:'NZBGet',qbittorrentvpn:'qBittorrent · PIA VPN',delugevpn:'Deluge · PIA VPN'},draft.client)}</select></label>
+  const body=recovery+(first?`<div class="presets">${presetsHtml(false)}</div>
+      <details id="media-choices" ${mediaPreset(draft.preset)?'open':''}><summary>Media collections</summary>
+        <div class="presets">${presetsHtml(true)}</div>
+        <div class="actions" id="preset-options" ${mediaPreset(draft.preset)?'':'hidden'}>
+          <label class="field">Player<select id="player">${options({jellyfin:'Jellyfin',plex:'Plex',emby:'Emby'},draft.player)}</select></label>
+          <label class="field" id="client-choice" ${draft.preset==='essential'?'hidden':''}>Download client<select id="client">${options({sabnzbd:'SABnzbd',nzbget:'NZBGet',qbittorrentvpn:'qBittorrent · PIA VPN',delugevpn:'Deluge · PIA VPN'},draft.client)}</select></label>
+        </div>
+      </details>
+      <div class="panel selection">
+        <div><b id="selection-count" aria-live="polite"></b><p id="selection-names"></p></div>
+        <button class="primary" type="button" id="choose-storage" data-do="next">Continue ${icon('right')}</button>
       </div>
-      <div class="panel">
-        <b id="selection-count" aria-live="polite"></b><p id="selection-names"></p>
-        <details id="customize" ${draft.preset==='custom'?'open':''}><summary>Customize applications</summary>${catalogCards(true)}</details>
-        <div class="actions"><button class="primary" type="button" id="choose-storage" data-do="next">Choose storage ${icon('right')}</button></div>
-      </div>
-      ${importPanel?`<div class="panel">${importPanel}</div>`:''}`:
+      <details id="customize" ${draft.preset==='custom'?'open':''}><summary>Customize applications</summary>${catalogCards(true)}</details>`:
     `<form id="storage">${storageInputs(draft.config)}${performanceOptions(draft.config)}
       <div class="actions">${btn('back','Applications','left')}${submit('Review setup','review')}</div></form>${driveList()}`);
-  shell('Set up your server','',body);
+  shell(first?'Choose applications':'Configure applications','',body);
   if (first) countSelected();
 }
 function countSelected() {
@@ -545,6 +759,7 @@ function countSelected() {
   $('#selection-names').textContent=count?resolved.map(nameOf).join(', '):'Choose at least one application below.';
   $('#selection-count').textContent=`${count} app${count===1?'':'s'} selected`;
   $('#choose-storage').disabled=!count;
+  $('#choose-storage').innerHTML=(pathKeys(resolved).size?'Choose storage':'Review setup')+' '+icon('right');
 }
 const secretLabels={
   PIAUNAME:'Private Internet Access username',PIAPASS:'Private Internet Access password',
@@ -575,7 +790,7 @@ async function review(change,ask=true) {
   await requestPlan({});
 }
 async function requestPlan(secrets) {
-  const plan=await api('plan',{config:proposed.config,legacy:proposed.legacy,update:proposed.update,secrets});
+  const plan=await api('plan',{stack,legacyServices:proposed.legacyServices,config:proposed.config,legacy:proposed.legacy,update:proposed.update,secrets});
   currentPlan=plan;
   expiry=Date.now()+600000;
   const diff=[['Add',plan.add],['Remove',plan.remove],['Change',plan.change]].map(([title,ids])=>
@@ -609,6 +824,7 @@ async function requestPlan(secrets) {
 
 
 function performanceOptions(c) {
+  if (!c.services.some(id=>encoderApps.includes(id))) return '';
   const gpuLabels={none:'Software only',intel:'Intel Quick Sync',amd:'AMD',nvidia:'NVIDIA'};
   const choices=[...new Set(['none',...(state.gpus||[]),c.gpu])];
   return `<div class="panel">${section('Playback','Software playback works without a GPU. Set up hardware encoding in your media app after installation.')}
@@ -621,15 +837,15 @@ function readPerformance(data,c) {
   if (data.has('keep')) c.keep=Number(data.get('keep'));
 }
 function settings() {
-  draft=edit();
-  const c=draft.config;
+  draft=catalogScope()?edit():null;
+  const c=draft?.config;
   const eligible=selected().filter(a=>a.shareable&&launchUrl(a));
   const sharing=state.installed?`<form id="sharing">
     ${section('Shared applications','Household members can open these links. Each app keeps its own sign-in and permissions.')}
     ${eligible.length?`<div class="choices">${eligible.map(a=>check('shared',a.name,c.shared.includes(a.id),a.id)).join('')}</div>
       <div class="actions">${submit('Review sharing')}</div>`:'<p>No eligible applications are installed yet.</p>'}</form>`:'';
   shell('Settings','Manage access and server preferences.',`
-    <div class="panel">${section('Status refresh','On demand checks when you open or refresh the manager. Live also checks Home every 30 seconds while visible. Tasks always report progress.')}
+    <div class="panel">${section('Status refresh','On demand checks when you open or refresh the manager. Live refreshes visible stack overviews every 30 seconds. Tasks always report progress.')}
       <label class="field">This browser<select id="refresh-mode">${options({manual:'On demand',live:'Live'},live()?'live':'manual')}</select></label></div>
     <div class="panel">${section('Household access',session.household?'Enabled. Use the household password to open the shared menu.':'Off. Create a separate password for the household menu.')}
       ${sharing}
@@ -644,7 +860,7 @@ function settings() {
       <div class="panel">${section('Automatic backups','Keep 1 to 100 automatic backups or use 0 to keep all. Manual backups are unaffected.')}
       ${field('Backups to keep','keep',`type="number" required min="0" max="100" value="${esc(c.keep)}"`)}</div>
       <div class="actions">${submit('Review changes')}</div></form>`:''}
-    <div class="panel">${section('System information')}<p>Mediabox ${esc(state.version)}</p><code>${esc(state.project)}</code></div>`);
+    <div class="panel">${section('System information')}<p>Mediabox ${esc(state.version)}</p><code>${esc(state.project||state.host)}</code></div>`);
 }
 const actions={
   doctor:'Check Docker, installed applications and server configuration.',
@@ -652,7 +868,7 @@ const actions={
   backup:'Pause applications to copy settings and app data. Back up media files separately.',
   backups:'Check disk space and automatic backup retention.',
   restore:'Replace the current settings and app data with the selected backup. This will interrupt running applications.',
-  'storage-check':'Check library paths and disk access.',
+  'storage-check':'Check application paths and disk access.',
   'gpu-test':'Run a short test encode using the configured CPU or GPU.',
   'vpn-check':'Compare public IP addresses through api.ipify.org. This sends a request from the host and the VPN container.',
   probe:'Inspect connections between supported services without changing them.',
@@ -685,7 +901,7 @@ function maintenance() {
    `${installed?`<div class="panel">${section('Diagnostics')}${tests.map(actionRow).join('')}</div>`:''}
     ${installed||snapshots?`<div class="panel">${section('Backups')}
       ${installed?actionRow('backup')+actionRow('backups'):''}${snapshots||'<p>No backups yet.</p>'}</div>`:''}
-    ${installed?`<div class="panel">${section('All media applications','The manager stays available. Stopping or restarting apps interrupts playback and transfers.')}
+    ${installed?`<div class="panel">${section('All applications in this stack','The manager stays available. Stopping or restarting apps interrupts active sessions.')}
       <div class="buttons">${btn('start','Start all','play')}${btn('restart','Restart all','refresh')}${btn('stop','Stop all','minus','danger')}</div></div>`:''}
     <div class="panel">${section('Task history','Open a task to view its output.')}${jobs||'<p>No tasks recorded yet.</p>'}</div>`,
     installed?btn('update-all','Update applications','refresh'):'');
@@ -695,7 +911,15 @@ function confirmAction(action,appId='',snapshot='') {
   if (appId) task.app=appId;
   if (snapshot) task.snapshot=snapshot;
   const wholeStack=!appId && ['start','stop','restart'].includes(action);
-  const title=actionNames[action]+(appId?' '+nameOf(appId):wholeStack?' all media applications':'');
+  const title=actionNames[action]+(appId?' '+nameOf(appId):wholeStack?' all services in '+stack:'');
+  if (page==='compose') {
+    const note={forget:'Remove this stack from the manager. Its containers and source files stay on the server.',
+      backup:'Save the current Compose configuration. Back up application data and volumes separately.',
+      start:'Start existing containers. Deploy to create containers or apply changes.'};
+    modal(title,`<p>${esc(note[action]||actions[action])}</p><div class="actions">${btn('close','Cancel')}
+      <button type="button" id="confirm-action" data-do="confirm" class="${action==='forget'?'danger':'primary'}">${esc(actionNames[action])}</button></div>`);
+    return;
+  }
   if (action==='connect') {
     const clients=selected().filter(a=>['qbittorrentvpn','delugevpn','nzbget'].includes(a.id));
     const choices={'':'Skip password-based clients',...Object.fromEntries(clients.map(a=>[a.id,a.name]))};
@@ -706,7 +930,7 @@ function confirmAction(action,appId='',snapshot='') {
       <div class="actions">${btn('close','Cancel')}${submit('Connect apps','confirm-action')}</div></form>`);
     return;
   }
-  modal(title,`<p>${esc(wholeStack?(action==='start'?'This will start all installed apps, including any you stopped individually.':'This interrupts playback and transfers. The management page stays online.'):actions[action])}</p>${snapshot?warn(snapshot):''}
+  modal(title,`<p>${esc(wholeStack?(action==='start'?'This will start all installed apps, including any you stopped individually.':'This interrupts active sessions. The management page stays online.'):actions[action])}</p>${snapshot?warn(snapshot):''}
     <div class="actions">${btn('close','Cancel')}<button type="button" id="confirm-action" data-do="confirm" class="${action==='restore'?'danger':'primary'}">${esc(actionNames[action])}</button></div>`);
 }
 function jellyfin() {
@@ -721,19 +945,35 @@ function jellyfin() {
     <div class="actions">${btn('close','Cancel')}${submit('Set up Jellyfin')}</div></form>`);
 }
 function render() {
-  const handlers={setup,home,apps:applications,maintenance,settings,storage,household:home};
+  const handlers={stacks,compose,import:legacyImport,setup,home,apps:applications,maintenance,settings,storage,household:home};
   handlers[page]();
 }
-async function handleForm(form) {
+async function handleForm(form,submitter) {
   const data=new FormData(form);
   const password=data.get('password'), current=data.get('current');
   if (data.has('confirm') && password!==data.get('confirm')) throw new Error('Passwords do not match. Enter the same password in both fields.');
   switch(form.id) {
+    case 'name-stack': {
+      const name=data.get('stack'), destination=href(form.dataset.route,name);
+      checkName(name);
+      dismiss();
+      location.hash=destination;
+      return;
+    }
+    case 'register': {
+      const name=data.get('stack');
+      checkName(name);
+      return reviewCompose(submitter?.value==='deploy'?'deploy':'register',{
+        stack:name,path:data.get('path'),envFile:data.get('envFile').trim(),
+        files:data.get('files').split('\n').map(s=>s.trim()).filter(Boolean),
+        profiles:data.get('profiles').split(/[\s,]+/).filter(Boolean)
+      });
+    }
     case 'login': case 'pair':
       session=await api(form.id,form.id==='login'?{role:data.get('role')||'admin',password}:{code:data.get('code').trim(),password});
       form.reset();
       loading();
-      return refresh(true);
+      return navigate();
     case 'household': case 'password': case 'disable':
       session=await api(form.id==='disable'?'household':form.id,{current,password:password||''});
       form.reset();
@@ -746,13 +986,11 @@ async function handleForm(form) {
       readPerformance(data,draft.config);
       return review(draft);
     case 'import': {
-      proposed={...edit(),legacy:data.get('legacy').trim()};
+      proposed={...edit(),legacy:data.get('legacy').trim(),legacyServices:data.getAll('legacyApp')};
       readPools(form,proposed.config);
-      data.delete('legacy');
-      const secrets=Object.fromEntries([...data].filter(([,value])=>value));
-      const result=await requestPlan(secrets);
-      for (const el of $$('input[type=password]',form)) el.value='';
-      return result;
+      const secrets=Object.fromEntries([...data].filter(([k,value])=>Object.hasOwn(secretLabels,k)&&value));
+      try {return await requestPlan(secrets);}
+      finally {for (const el of $$('input[type=password]',form)) el.value='';}
     }
     case 'connect': {
       const request={action:'connect'};
@@ -779,6 +1017,15 @@ async function handleClick(control) {
   const {do:op,key}=control.dataset;
   switch(op) {
     case 'retry': return boot();
+    case 'select-legacy':
+      for (const input of $$('[name=legacyApp]')) input.checked=key==='all';
+      return legacyCredentials();
+    case 'new-stack': return nameStack(false);
+    case 'new-import': return nameStack(true);
+    case 'new-compose': return register(key);
+    case 'deploy': return reviewCompose('deploy');
+    case 'update-compose': return reviewCompose('update');
+    case 'restore-config': return reviewCompose('restore',{backup:key});
     case 'refresh': return refresh();
     case 'close': return dismiss();
     case 'logout':
@@ -789,7 +1036,7 @@ async function handleClick(control) {
     case 'refresh-job':
       await refresh(false,true);
       if (dialog.open) {
-        if (!pending(latest()) && ['home','maintenance'].includes(page)) render();
+        if (!pending(latest()) && ['home','maintenance','compose','stacks'].includes(page)) render();
         showJob(key);
       }
       return;
@@ -820,8 +1067,9 @@ async function handleClick(control) {
       if (Date.now()>expiry) throw new Error('This review has expired. Go back to check the plan again.');
       return enqueue('apply',{id:currentPlan.id});
     case 'next':
-      draft.step=2;
       draft.config.services=withDependencies(draft.config.services);
+      if (!pathKeys(draft.config.services).size) return review(draft);
+      draft.step=2;
       setup();
       return focusMain();
     case 'back':
@@ -857,7 +1105,7 @@ async function handleClick(control) {
 }
 document.addEventListener('submit',event=>{
   event.preventDefault();
-  perform(()=>handleForm(event.target));
+  perform(()=>handleForm(event.target,event.submitter));
 });
 document.addEventListener('click',event=>{
   if (event.target.closest('.skip')) {
@@ -870,7 +1118,9 @@ document.addEventListener('click',event=>{
 document.addEventListener('input',event=>{if (event.target.id==='search') filterApps();});
 document.addEventListener('change',event=>{
   const el=event.target;
+  if (el.id==='project-path') register(el.value);
   if (el.id==='category') filterApps();
+  if (el.name==='legacyApp') legacyCredentials();
   if (el.id==='refresh-mode') {
     try {localStorage.setItem('mb-refresh',el.value);}
     catch {
@@ -889,10 +1139,10 @@ document.addEventListener('change',event=>{
     draft.client=$('#client').value;
     const managed=['standard','family'].includes(draft.preset);
     $('#client-choice').hidden=!managed;
-    $('#preset-options').hidden=draft.preset==='custom';
+    $('#preset-options').hidden=!mediaPreset(draft.preset);
     $('#customize').open=draft.preset==='custom';
-    draft.config.services=draft.preset==='custom'?[]:
-      [draft.player,...presets[draft.preset][2],...(managed?[draft.client]:[])];
+    draft.config.services=mediaPreset(draft.preset)?
+      [draft.player,...presets[draft.preset][2],...(managed?[draft.client]:[])]:[...presets[draft.preset][2]];
     for (const input of $$('[name=app]')) input.checked=draft.config.services.includes(input.value);
     countSelected();
   }
@@ -910,10 +1160,9 @@ dialog.addEventListener('cancel',event=>{
   schedule();
 });
 window.addEventListener('hashchange',()=>{
-  if (state && session?.role) {
-    route();
-    schedule();
-  }
+  if (!session?.role) return;
+  if (busy) navigate().catch(err=>error(err.message)).finally(schedule);
+  else perform(navigate);
 });
 document.addEventListener('visibilitychange',schedule);
 perform(boot);

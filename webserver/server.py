@@ -299,7 +299,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 file = server.icons / path.path[7:]
                 check(file.is_file() and not file.is_symlink(), 404, 'Missing icon.')
                 return self.send(200, file.read_bytes(), 'image/png')
-        check(self.path.isascii() and (path.path == '/api/browse' or not path.query),
+        check(self.path.isascii() and (path.path in ('/api/browse','/api/state') or not path.query),
               400, 'Unexpected query.')
         access = server.access
         token = self.token()
@@ -311,7 +311,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             new = access.change(path.path[5:], data, self.client_address[0], token, csrf)
             return self.json(200, access.session(new), new)
 
-        allowed = ('/api/plan','/api/apply','/api/action') if post else ('/api/state','/api/browse','/api/regions')
+        allowed = ('/api/plan','/api/apply','/api/action') if post else ('/api/state','/api/browse','/api/regions','/api/stacks')
         check(path.path in allowed, 404, 'Unknown path.')
         check(session['role'], 401, 'Sign in again.')
         check(session['role'] == 'admin' or path.path == '/api/state', 403,

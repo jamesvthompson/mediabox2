@@ -3,7 +3,7 @@ import ipaddress
 import json
 import os
 import re
-import shutil
+from contextvars import ContextVar
 import socket
 import subprocess
 import tempfile
@@ -11,6 +11,15 @@ from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parent.parent
 ROOT = Path(os.environ.get("MB_ROOT", SOURCE))
+# Keep each request and background job in its own catalog directory.
+# The default root is also used by offline validation and recovery utilities.
+PROJECT = ContextVar("project", default=None)
+
+
+def project_root(default):
+    return PROJECT.get() or default
+
+
 PATHS = dict(DLDIR='downloads', TVDIR='tv', MOVIEDIR='movies', MUSICDIR='music', MISCDIR='misc')
 CLIENTS = ('qbittorrentvpn', 'delugevpn', 'sabnzbd', 'nzbget')
 EXCLUSIVE = (('dashy','homer'), ('seerr','overseerr'))
@@ -90,15 +99,6 @@ def resolve(selected, apps):
     return out
 
 
-def preset(kind, server, client):
-    require(server in ('plex','jellyfin','emby'), 'Unsupported player')
-    require(kind in ('essential','standard','family'), 'Unknown preset')
-    if kind == 'essential':
-        return [server]
-    require(client in CLIENTS, 'Choose one download client')
-    return [server, 'sonarr', 'radarr', 'prowlarr', client] + (['seerr'] if kind == 'family' else [])
-
-
 def addresses():
     cmd = subprocess.run(['ip','-j','-4','address','show','up'], capture_output=True, text=True)
     require(cmd.returncode == 0, 'Cannot inspect network interfaces. Check iproute2 access.')
@@ -154,35 +154,6 @@ def validate(env, apps):
     return selected
 
 
-def mount_ids(env, previous=None, root=ROOT):
-    """Require stable backing devices. Do not create an unplugged disk's mount point."""
-    if 'MB_STORAGE' in env:
-        import volumes
-        return volumes.mount_ids(env,previous)
-    result = {}
-    for key in PATHS:
-        path = Path(env[key])
-        existing = path
-        while not existing.exists():
-            require(not existing.is_symlink() and existing != existing.parent, f'Check {path}')
-            existing = existing.parent
-        existing = existing.resolve()
-        require(existing.is_dir() and os.access(existing,os.R_OK | os.X_OK), f'Cannot read {path}')
-        cmd = ['findmnt','-J','-o','SOURCE,UUID,TARGET,FSTYPE','--target',str(existing)]
-        info = json.loads(subprocess.check_output(cmd, text=True))['filesystems'][0]
-        target = Path(info['target'])
-        if path.parts[1] in ('media','mnt'):
-            require(len(target.parts) >= 3, f'Mount the disk for {path} before continuing.')
-        real = path.resolve()
-        require(real != Path('/') and not root.is_relative_to(real)
-                and (not real.is_relative_to(root) or real.is_relative_to(root/'content')),
-                f'Keep media outside the application and settings directories: {path}')
-        identity = [str(path), str(real), str(target), info['uuid'] or info['source']]
-        old = (previous or {}).get(key)
-        if previous is not None:
-            require(old, f'No mount record for {key}')
-            if old[0] == str(path):
-                require(old == identity and path.is_dir(), f'Storage changed or missing at {path}')
-        require(shutil.disk_usage(existing).free > 0, f'Disk full at {path}')
-        result[key] = identity
-    return result
+def mount_ids(env, previous=None):
+    import volumes
+    return volumes.mount_ids(env,previous)

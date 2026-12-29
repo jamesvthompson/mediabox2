@@ -1,92 +1,92 @@
-# Mediabox2 · Docker web manager
+# Mediabox
 
 [![Web manager](https://github.com/jamesvthompson/mediabox2/actions/workflows/web.yml/badge.svg?branch=web-manager)](https://github.com/jamesvthompson/mediabox2/actions/workflows/web.yml)
 
-Choose a player, point it at your media and manage it from a phone or computer on your home network. Start with Jellyfin alone or pick from 51 applications. Only your selections and their dependencies run alongside the two management containers.
+Manage Docker Compose stacks on a home server from your phone or computer. Create a stack from the application catalog, register a trusted Compose directory, or bring over an [original Mediabox installation](#import-an-original-mediabox-server). Each project has its own name, settings and controls. Media apps are optional.
 
-Use a trusted home network. Keep management and application ports off the public internet. If you are bringing an original Mediabox server across, read [Import an original Mediabox server](#import-an-original-mediabox-server) before installing.
+Only two management containers run alongside your projects. The HTTPS interface talks to a private worker over a local socket. Only the worker needs Docker access. The installer builds both images locally. No host application runtime or extra dashboard is required.
 
 ## Install on Ubuntu Server 24.04
 
-Sign in as a regular user with sudo access. Use a stable private IPv4 address and an always-mounted local disk for `~/mediabox-web`. Review [install.sh](install.sh), then run the command below for a new server. If your media is on another disk, [add your storage paths](#keep-your-existing-folders) before you choose the apps.
+Use a regular account with sudo access, a stable private LAN address and an always-mounted local disk for `~/mediabox-web`. Keep management and application ports off the public internet. Download and review [install.sh](install.sh) before running it.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/jamesvthompson/mediabox2/web-manager/install.sh -o mediabox-install.sh && bash mediabox-install.sh
+curl -fsSL https://raw.githubusercontent.com/jamesvthompson/mediabox2/web-manager/install.sh -o mediabox-install.sh
+bash mediabox-install.sh
 ```
 
-The installer asks before installing Docker Engine and the Compose plugin if missing. It builds both images on the server. No Git checkout, host application runtime, separate dashboard or Docker group membership is required. If Docker is already installed, use the local Engine and a current Compose v2 plugin. The worker ships its own Compose client for the application templates.
+If Docker is missing the installer asks before installing Ubuntu Docker Engine and Compose. With an existing Docker installation, use the local Engine and Compose v2. To pick the address and port explicitly, add `--ip 192.168.1.20 --port 8443` using your server's address.
 
-1. Open the printed HTTPS address. Compare the certificate fingerprint to the one printed by the installer before trusting the self-signed certificate. Keep the pairing code private.
-2. Enter the one-use code and create the administrator password. Start with **Essential** for a single player or choose another preset. Open **Customize applications** for individual choices.
-3. Select storage. Use the built-in `~/mediabox-web/appdata/content` folder or choose **Find existing folders**. Select a parent folder and confirm the matches you want. Review unmatched paths manually. Only the folders your apps use are created when you apply.
-4. Check **Folder access by app** to see the server path, path inside each container and write permissions. Review the apps, ports and warnings, then apply once. You can close the browser while work runs.
-5. Use **Set up Jellyfin** to create its separate first account and select libraries. For other apps, open the launcher and complete their own sign-in. Test a title from a second device. Check **Maintenance** for application connections.
+1. Open the HTTPS URL from the installer. Compare the certificate fingerprint with the one printed in the terminal before trusting the self-signed certificate.
+2. Enter the one-use pairing code and create an administrator password. Keep both private. Administrator access can deploy code with control over the server.
+3. Choose how to add your first project. Return to **Stacks** to add more.
 
-| Starting point | Included applications |
-| --- | --- |
-| Essential | One player. Jellyfin is selected initially. Plex and Emby are available. |
-| Standard | Player, Sonarr, Radarr, Prowlarr and one download client |
-| Family | Standard plus Seerr for requests |
-| Custom | Your own selection with dependencies included in review |
+To install from a checkout, run `bash install.sh` in the repository. A standalone installer downloads this development branch by default. Use `--revision` with a full commit ID to pin the source. A fork can set `MB_REPOSITORY=owner/repository` with its own `--revision`. Always verify the source before installing.
 
-SABnzbd and NZBGet require a Usenet provider. The VPN clients require PIA credentials, a verified profile and host TUN support. Loading the provider region list contacts PIA. [Compare the software](ECOSYSTEM.md) and [review application connections](INTEGRATIONS.md). Hardware transcoding requires compatible host drivers, container support and the appropriate player settings. Start with software playback if unsure.
+## Create a stack from applications
+
+Give the stack a unique lowercase name. Select individual apps or start with a collection. Review dependencies, published ports, storage and warnings before applying. A monitoring stack can run without a player or media folders. Applications keep their own accounts. Follow each app's setup hints and check its status after deployment.
+
+Only one application can publish the same address, port and protocol at a time. Catalog templates supply standard ports. Use a Compose project when you want custom ports, builds or networks.
+
+- [Applications and collections](ECOSYSTEM.md)
+- [Storage and multiple drives](STORAGE.md)
+- [Application connections](INTEGRATIONS.md)
+- [Hardware acceleration](HARDWARE.md)
+- [VPN profiles](ovpn/README.md)
+
+## Register a Compose project
+
+Approve a dedicated trusted folder on the server. Use one `--project` argument per project. The folder must already exist. Review every file, environment setting, image, build context and mount before approval. Keep each project separate from the manager, storage approvals and legacy folders.
+
+```bash
+bash mediabox-install.sh --project /srv/projects/photos --project /srv/projects/monitoring
+```
+
+1. Open **Stacks** and choose **Use Docker Compose**. Select the folder and match the original project name if it is already running.
+2. Confirm the file order, profiles and optional environment filename. Use relative filenames within the approved folder. The default environment file is `.env` when present. Make required variables explicit because the worker cannot inherit your interactive shell.
+3. Review services, permissions, ports and mounts. **Register** records the configuration and leaves containers alone. **Deploy** reads the source files and runs Compose. **Update** pulls available images first.
+4. Use service or stack controls for Start, Stop, Restart and Logs. The manager respects the project's restart policies. **Forget stack** removes the registration while keeping source files, containers and saved configurations. Remove the worker's folder access separately with `--remove-project /srv/projects/photos`.
+
+The worker mounts approved project folders read-only. Docker itself can still grant deployed containers write access to host paths requested by Compose. Use only trusted projects. Existing unregistered stacks remain visible without being managed. The worker checks project ownership and rechecks the rendered model before applying a plan. Services removed from a definition are left in place for manual review.
+
+Keep Compose files, local build inputs, configuration and secret files available to the worker. Bind mount sources must exist on the Docker host. Projects relying on external local paths, interactive credentials, remote Docker contexts or features unsupported by the bundled Compose client may need adjustment. Edit Compose files on the server, then review and deploy again. To change the list of files, profiles or environment filename, forget the registration and register again.
+
+**Compose configuration backups** contain resolved settings, which may include credentials. They exclude application data, named volumes, databases, images, build sources and external files. Back up those separately. Restore redeploys a saved configuration and preserves your source files. A later Deploy reads those files again. The manager leaves existing Compose projects stopped across a manager restart unless Docker itself starts them.
 
 ## Keep your existing folders
 
-Use the downloaded installer with one `--storage` per existing media directory. The same command can add approved locations to an existing manager. For example, if media lives in `/media/content` and a mergerfs pool at `/media/movies` uses two disks, run
+Catalog applications can use the stack's default content directory or approved paths on the host. Mount all drives first. Approve each external location with `--storage`. Use the original capitalization and paths when moving an existing library.
 
 ```bash
-bash mediabox-install.sh --storage /media/content --storage /media/movies \
-  --storage /media/easystore --storage /media/8tb
+bash mediabox-install.sh --storage /media/content --storage /mnt/library
 ```
 
-Mount disks on Ubuntu first. Approve the member disks for a pool under **Storage → Advanced storage**. Keep exact capitalization such as `TVShows` and `MP3`. The media and manager directories must be separate. The worker checks host mounts, selected folders and device identities before starting the media stack. If a drive is missing, restore it before starting apps. See [storage layouts](STORAGE.md) for additional read-only libraries, existing download queues and optional hardlinks.
+In the stack choose **Find existing folders**, check the suggested matches and verify each app's read and write access. Only selected folders are prepared. For pooled disks review [storage requirements](STORAGE.md).
 
-### Import an original Mediabox server
+## Import an original Mediabox server
 
-Stop the old project and make an independent backup first. Use the same Ubuntu account. If the original media is in `~/mediabox/content`, run this after downloading the installer.
+The importer targets [tom472/mediabox](https://github.com/tom472/mediabox). Back up the original installation independently. Stop the original project, leave its directory in place and use the same Ubuntu account. For the original default content layout, run the following command after downloading the installer.
 
 ```bash
 bash mediabox-install.sh --legacy "$HOME/mediabox" --storage "$HOME/mediabox/content"
 ```
 
-Use your actual project path and supply each external media location with its own `--storage` option. Inside the old project, only `content` or a folder under it can be approved as writable storage. The old application folders stay read-only during import.
+Replace these examples with your actual paths. Add `--storage` for each required external media location. The old installation is mounted read-only except for explicitly approved content folders. Do not grant the old directory as a Compose project.
 
-1. Choose **Import an existing Mediabox server**. Check detected services, paths, credentials and replacements for old request apps.
-2. Confirm the import. The worker copies supported app data into the new project and leaves the media in place. Check playback, libraries, queues and watched history. Never run both projects against the same writable library.
-3. Rerun `bash mediabox-install.sh --detach-legacy` to remove access to old settings. Media approvals stay active. Keep the old directory in place if it still contains your media.
+1. Choose **Import Mediabox** and a new project name. Select the applications to copy. Review any services requiring manual handling. Supply missing credentials and original encryption keys as needed.
+2. Confirm the paths, settings and ports in the preview. The importer reads the original files as data, copies selected application directories and leaves media in place. MinIO objects need a separate export. The newer Speedtest tracker uses separate data. Check Duplicati sources and scheduled jobs before resuming them.
+3. Check application logins, libraries, download queues and integrations. Keep the old project stopped to avoid conflicting writes. Rerun `bash mediabox-install.sh --detach-legacy` to remove access to old settings. Media approvals remain in effect.
 
-Legacy MinIO objects need a separate export. Read the [recovery notes](RECOVERY.md) before migration.
+The importer expects one original Compose file and its original `.env`. Customized layouts may need manual mapping. Preserve the original and any incomplete copies if a migration fails. See [recovery](RECOVERY.md) before retrying.
 
-## Everyday use
+## Manage and maintain
 
-| Page | What you can do |
-| --- | --- |
-| Home | Open apps, finish first setup and inspect current work |
-| Applications | Search the catalog, add or remove apps, update selected images, inspect logs, start or stop a service |
-| Storage | Browse approved locations, add libraries, review free space and check disks |
-| Maintenance | Check health, test encoding or VPN routing, review and apply supported connections, measure usage, create or restore backups |
-| Settings | Choose refresh behavior, playback and retention preferences, change passwords and select household launchers |
-
-The HTTPS menu and its private worker stay available. The default on-demand view refreshes when opened, on request and during jobs. Live refresh is optional. To turn off just the web page, run the first command below. Run the second when you want it back. An intentionally stopped web container cannot wake from a browser visit. Keep the worker available for storage checks at boot.
-
-```bash
-sudo docker compose -p mediabox-management -f "$HOME/mediabox-web/compose.yaml" stop web
-sudo docker compose -p mediabox-management -f "$HOME/mediabox-web/compose.yaml" start web
-```
-
-Administrator and household access are separate. Household members see only the launchers you share. Each app still controls its own login and LAN access. Sharing settings do not restrict direct connections to app ports. The manager uses HTTPS. Some applications use HTTP on the LAN. Use trusted services on the same IP because HTTPS cookies are shared across ports.
-
-## Maintenance and recovery
-
-- Rerun the installer to upgrade the management images or refresh hardware and drive visibility. Reuse `--dir`, `--ip` and `--port` if customized. Wait for active jobs to finish first. Use `--revision` with a full reviewed commit ID for repeatable source selection. The installer preserves the administrator account, stored folder approvals and app data.
-- The manager uses the separate Compose projects `mediabox-management` and `mediabox-media`. The web container holds TLS and login state. Only the private worker of the two management services has Docker access. Treat administrator access as control of the server. Some optional catalog apps also request Docker access. Read their warnings.
-- An independent addition can start without interrupting playback. Other stack changes may briefly pause apps for an automatic verified backup. Updating pulls only selected images and retains saved digests for the others. Removing an app leaves its data. Automatic backup retention starts at three. Manual backups are retained separately.
-- **Back up media and the management directory independently.** The application snapshots in `appdata/backups` include private settings, image locks, mount records and application directories. They exclude the media and management login. Keep backups private. Restore in Maintenance from the same host with the original disks attached. Check playback and connections afterward.
-- If you lose access, run the installer with `--repair-code` from the original account and directory. This resets both web logins, including household access, and issues a new pairing code. It leaves player accounts and app data alone.
-- Store the TLS fingerprint and login code privately. Renew the local certificate by rerunning the installer before expiration. Read the new fingerprint before accepting a changed certificate.
-
-[Storage](STORAGE.md) · [Connecting apps](INTEGRATIONS.md) · [Hardware acceleration](HARDWARE.md) · [Backups and recovery](RECOVERY.md) · [Verification](TESTING.md)
+- Use the administration account only on your trusted LAN. Household access exposes explicitly shared catalog launchers. Each application still handles its own login.
+- Refresh status on demand or turn on live refresh while viewing the web interface. One management operation runs at a time. Submitted jobs continue if you close the page.
+- Protect the whole management directory, especially the worker's resolved configuration and snapshots. [Catalog backups](RECOVERY.md) include supported application folders and settings. Back up media and the manager separately.
+- To update, rerun the reviewed installer using the same account, directory, IP and port. It retains granted paths, account settings and certificates when possible. Keep mounted storage available. Use `--repair-code` to reset management logins and issue a new pairing code if necessary.
+- See [verification and test coverage](TESTING.md) for the Ubuntu, browser and application checks.
 
 ## Attribution
 

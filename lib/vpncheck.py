@@ -6,7 +6,7 @@ import re
 import subprocess
 import time
 
-from settings import ROOT, require
+from settings import ROOT, project_root, require
 
 CLIENTS = ('qbittorrentvpn', 'delugevpn')
 ECHO = 'api.ipify.org'
@@ -137,7 +137,7 @@ def check(stack, selected=()):
             cid = host(['docker','ps','--no-trunc','--format','{{.ID}}',
                         '--filter','label=com.docker.compose.project='+stack.env['COMPOSE_PROJECT_NAME'],
                         '--filter','label=com.docker.compose.service='+name,
-                        '--filter','label=com.docker.compose.project.working_dir='+str(ROOT)], missing)
+                        '--filter','label=com.docker.compose.project.working_dir='+str(project_root(ROOT))], missing)
             require(re.fullmatch('[a-f0-9]{64}',cid), missing)
             stamp = ['docker','inspect','--format','{{.State.Running}} {{.State.StartedAt}}',cid]
             start = host(stamp, missing)

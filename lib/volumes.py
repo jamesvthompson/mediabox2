@@ -8,9 +8,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 if __package__:
-    from .settings import CLIENTS, PATHS, ROOT, SOURCE, require
+    from .settings import CLIENTS, PATHS, ROOT, project_root, SOURCE, require
 else:
-    from settings import CLIENTS, PATHS, ROOT, SOURCE, require
+    from settings import CLIENTS, PATHS, ROOT, project_root, SOURCE, require
 
 HOSTINFO = Path('/host/mountinfo')
 UUIDS = Path('/host/uuid')
@@ -34,13 +34,13 @@ def _path(value):
 def _roots():
     roots = json.loads(os.environ.get('MB_ROOTS', '[]'))
     require(isinstance(roots, list), 'Invalid storage root list.')
-    return [ROOT/'content', *map(_path, roots)]
+    return [project_root(ROOT)/'content', *map(_path, roots)]
 
 
 def _approved(path, browsing=False):
     roots = [r for r in _roots() if path.is_relative_to(r)]
-    require(roots and not ROOT.is_relative_to(path)
-            and (not path.is_relative_to(ROOT) or path.is_relative_to(ROOT/'content'))
+    require(roots and not project_root(ROOT).is_relative_to(path)
+            and (not path.is_relative_to(project_root(ROOT)) or path.is_relative_to(project_root(ROOT)/'content'))
             and (browsing or (path not in BROAD and path.parent != Path('/home'))),
             f'Choose an approved media directory for {path}.')
     return max(roots, key=lambda r: len(r.parts))
@@ -256,7 +256,7 @@ def _existing(path):
     while not existing.exists():
         require(existing != existing.parent and not existing.is_symlink(), f'Check {path}.')
         existing = existing.parent
-    require(existing.is_relative_to(base) or (base == ROOT/'content' and existing == ROOT),
+    require(existing.is_relative_to(base) or (base == project_root(ROOT)/'content' and existing == project_root(ROOT)),
             f'Approved storage is missing at {base}.')
     require(existing.is_dir() and os.access(existing,os.R_OK | os.X_OK), f'Cannot read {path}.')
     return existing
@@ -367,7 +367,7 @@ def browse(path=''):
                         continue
                     children.append(child)
     else:
-        require(folder == ROOT/'content', f'Missing directory {folder}.')
+        require(folder == project_root(ROOT)/'content', f'Missing directory {folder}.')
     return dict(path=str(folder), parent='' if folder == base else str(folder.parent),
                 folders=sorted(children, key=str.casefold))
 

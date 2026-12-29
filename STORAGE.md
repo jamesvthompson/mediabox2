@@ -1,6 +1,18 @@
-# Media folders in the Docker manager
+# Storage by stack
 
-Keep existing folders in place. Mount each external disk on the host before starting the manager and approve its media folder for the worker. Use the same absolute path on the host and in the folder picker. The project’s `content` folder is available by default. Keep the project, app settings and backups outside any shared media folder.
+Open **Stacks** and select the project you want to change. A stack without media applications can run without any library or download folders.
+
+## Docker Compose projects
+
+The manager reads an approved project folder in place. Use the installer’s `--project` option for the folder containing the trusted Compose files. Keep that folder separate from other approved projects, media storage roots, the legacy installation and the manager itself. Use **Review registration** or **Review deployment** to inspect **Storage access**, including file binds and named volumes.
+
+Define paths in your Compose files. Relative paths resolve under the project directory. Check that all source files, secrets, external mounts and volumes are available before deployment. A read-only project mount in the worker still allows services to write to host folders according to their Compose permissions. The catalog’s media picker, missing-disk checks and hardlink tests apply only to catalog stacks. Arrange your own startup dependencies for external storage and [back up persistent data separately](RECOVERY.md).
+
+## App catalog stacks
+
+Select **Storage** within the stack. The default `mediabox-media` stack uses `~/mediabox-web/appdata/content`. Other catalog stacks use `~/mediabox-web/appdata/projects/<stack>/content`. Adjust the installation prefix if you used `--dir`. Each stack creates only folders its applications need.
+
+Mount external disks on the host first and approve each external media folder with the installer’s `--storage` option. Those approvals are visible to all catalog stacks. Use the same absolute paths in the picker. Avoid multiple writers to the same library or download queue. Keep settings and backups outside shared media folders.
 
 ## Find existing folders
 

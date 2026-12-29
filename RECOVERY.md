@@ -1,43 +1,51 @@
 # Backups and recovery
 
-Sign in as the administrator and open **Maintenance**. Plan for a playback and transfer interruption during backup or restore. The web menu stays available.
+Open **Stacks** and check the name and type on the card before choosing a backup. The manager keeps each stack's recovery records separate. **Local backups can contain passwords and API keys in plain text.** Protect the installation directory and keep an independent, encrypted backup on another device.
 
-## Before making a change
+| Stack type | What the manager saves | What you must back up separately |
+| --- | --- | --- |
+| App catalog, including imported Mediabox | Selected application directories, private settings, mount records, image digests and a verified file inventory | Media, download queues, external databases, removed applications and manager accounts |
+| Docker Compose | The last configuration registered or deployed through the manager, including resolved environment values | Source YAML, environment and secret files, bind contents, named and anonymous volumes, databases, build sources, images and external resources |
 
-1. Under **Backups**, choose **Check backup space**. The next copy must fit before any older automatic copies can be removed.
-2. Select **Create backup** and confirm. Mediabox pauses running apps, copies and verifies their data, then restarts those apps.
-3. Open **Task history**. Wait for **Complete**, record the backup name and check that playback resumed.
+Also preserve the full manager directory, normally `~/mediabox-web`, including installation settings, credentials and TLS keys. Exclude the live IPC socket. Use application-aware database exports or stop all writers before copying data. Keep the matching software revision and any images needed for rollback. An image digest alone cannot recover a missing image.
 
-The default backup folder is `~/mediabox-web/appdata/backups`. A snapshot includes selected app directories, private settings, mount records, image digests and checksums. It can contain passwords and large app caches. **Keep snapshots private. They are unencrypted.**
+## Docker Compose projects
 
-Keep independent backups of media, downloads, external databases and the full manager directory, including web accounts and TLS keys. Preserve ownership, permissions and symbolic links. Exclude the live IPC socket. Save the matching software revision and retain working Docker images where possible. An image digest identifies an image but cannot recreate it if it disappears from the registry.
+1. Select the project in **Stacks** and choose **Back up configuration**. This saves the manager's last reviewed model. Changes made on the host since registration or deployment need their own backup.
+2. To recover, choose **Restore** under **Configuration backups**. Check ports, storage and permissions, then confirm **Restore configuration**. The manager redeploys that model and may recreate containers. Keep referenced files, build contexts and external resources available.
+3. Inspect application and database health. A restored model can use different image contents if a tag has changed. Restore database and volume contents separately when needed.
+4. The source files remain unchanged. The next **Deploy** or **Update** reads those files again. Reconcile them before deploying if you want the restored settings to persist.
 
-Under **Settings → Automatic backups**, the default is three. Set **Backups to keep** to 1–100 or use 0 to keep all. Cleanup runs after a successful change that creates an automatic backup. It only removes verified copies tracked by Mediabox. Manual backups stay until you remove them.
+Before applying a changed Compose model, the manager also saves the previous registered configuration. Image-only changes can leave the model identical. The manager stores these records under `worker/compose/<stack>/` in its installation directory. **Forget stack** removes the registration and leaves containers, source files and saved configurations in place. Re-register with the same project name, folder, files, profiles and environment selection to use matching snapshots. Catalog retention settings apply only to catalog backups.
 
-## Restore a local backup
+## App catalog stacks
 
-1. Use the original server, Linux account, LAN address and [storage mounts](STORAGE.md). Leave space for a backup of the current apps and a working copy of the selected snapshot.
-2. In **Maintenance → Backups**, select **Restore** beside the trusted copy. Check the name and confirm **Restore backup**. If setup opens with local backups available, use **Recover an existing server**.
-3. Restore replaces saved settings and app data and starts the saved applications, including previously stopped apps. Check playback, libraries, downloads, app connections and household sharing. Changes to media files require separate recovery.
+The default `mediabox-media` stack stores its data in `~/mediabox-web/appdata`. Other catalog stacks use `~/mediabox-web/appdata/projects/<stack>`. Paths below are relative to the selected stack's data directory.
 
-Mediabox keeps replaced data in a private `appdata/.recovery-*` directory. Keep it until you verify the restored server. If restoration is interrupted, leave the apps stopped and preserve both sets of files. Never edit the checksum inventory to force a restore.
+1. In **Maintenance → Backups**, choose **Check backup space**. A new copy must fit before the manager can remove expired automatic copies.
+2. Choose **Create backup**. The manager pauses running applications in this stack, copies and verifies their data in `backups/`, then resumes those applications. Allow for an interruption.
+3. Check **Task history** and verify the applications resumed. Under **Settings → Automatic backups**, keep 1–100 automatic copies or use 0 to keep all. The default is three. Cleanup runs after successful changes that create an automatic backup. Manual copies remain available.
 
-## Move from the original Mediabox
+To recover, use the same stack, server, Linux account, LAN address and [storage mounts](STORAGE.md). Allow space for a backup of the current apps and a working copy of the saved data. Under **Maintenance → Backups**, select **Restore** and confirm **Restore backup**. If setup opens with local backups available, use **Recover an existing server**.
 
-Stop the original project and any other database writers. Back up the original settings, apps and media independently. The importer expects one Compose file, a regular `.env` and separate app directories. Review custom mounts separately. Preserve original encryption keys, export MinIO objects separately and reconcile duplicate Overseerr and Jellyseerr databases before moving to Seerr.
+Restore replaces settings and saved app data, then starts the saved applications, including previously stopped ones. Verify accounts, application connections and storage before resuming work. The manager preserves replaced data in a private `.recovery-*` directory. If recovery is interrupted, stop the affected services and retain both copies. Never edit the checksum inventory to force a restore.
 
-Follow the [import instructions](README.md#import-an-original-mediabox-server). Choose **Import an existing Mediabox server** in setup. Select **Review import** and check paths, write access, ports and credentials before choosing **Import server**. The worker copies supported app data and leaves media in place. It refuses to overwrite existing app folders. Preserve any partial copy if import fails.
+## Original Mediabox migration and rollback
 
-Check user accounts, watch history, playback, requests, queues and VPN routing before resuming downloads. Detach the old settings once verified. Keep the old project directory if its `content` folder still holds media.
+Follow the [import instructions](README.md#import-an-original-mediabox-server) for [tom472/mediabox](https://github.com/tom472/mediabox). Use **Stacks → Import Mediabox** to create a separate catalog stack. Back up the original, stop the old project and all database writers, and review the selected services, paths, credentials and manual steps. The importer reads the original settings and simple service names without executing the original files. It copies supported app folders and leaves media in place.
 
-**To switch back**, select **Maintenance → Stop all**. Verify that every media app has stopped in **Applications** before starting the original project. Never run both servers against the same writable library. Changes made to shared media since migration remain in place.
+- Review custom bind paths separately. The importer expects a regular `.env`, exactly one original Compose file and the original application directory layout.
+- Export MinIO objects separately. Resolve duplicate request databases before importing Seerr. Keep existing encryption keys and verify Speedtest history, Duplicati sources and Tdarr credentials where applicable.
+- Verify sign-in, watch history, library paths, requests, queues and VPN routing. After verification, rerun the installer with `--detach-legacy`. Keep any original folders that still hold media.
 
-## If a check fails
+**To switch back**, select the imported catalog stack, choose **Maintenance → Stop all** and verify all its services stopped. Start the original project alone. Shared media changes made since migration persist, and changes in the new application's database do not flow back automatically.
 
-- **Ownership** — Compare `id` with `stat` on the reported file. The copier rejects files owned by another user or group. Use the app’s export process or an ownership-preserving administrator backup. Avoid recursive ownership changes across apps or media.
-- **Missing disk** — Restore the original mount. Rerun the installer with the same options if the worker still sees the old mount. Use **Maintenance → Check storage** before restarting apps.
-- **Lost login** — Rerun the installer with `--repair-code` from the original account and installation directory. This resets both manager logins and issues a new pairing code. App accounts stay intact.
-- **Unavailable menu** — Check both management containers with the commands below. Adjust the directory for custom installs. Treat logs as private.
+## Troubleshooting
+
+- **Ownership** — Compare `id` and `stat` on reported paths. Prefer the application's own export or an ownership-preserving backup over recursive ownership changes.
+- **Missing disk** — Restore the original mount and rerun the installer if the worker's view is stale. In the affected catalog stack, choose **Maintenance → Check storage** before restarting.
+- **Lost login** — Rerun the installer with `--repair-code` from the same account and installation directory. It resets both manager logins and issues a new pairing code. Application accounts remain intact.
+- **Unavailable menu** — Inspect the management containers with the commands below. Adjust the path for a custom installation and keep logs private.
 
 ```bash
 sudo docker compose -p mediabox-management -f "$HOME/mediabox-web/compose.yaml" ps

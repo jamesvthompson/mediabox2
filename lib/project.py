@@ -9,103 +9,84 @@ import secrets
 
 import engine
 import integrations
+import legacy
 import recovery
-from settings import ROOT, PATHS, mount_ids, read_env, require, validate
+import volumes
+from settings import PATHS, ROOT, mount_ids, project_root, read_env, require, validate
 
-CONFIG = ROOT/'.env'
+
+def _speedtest_key():
+    return 'base64:' + base64.b64encode(secrets.token_bytes(32)).decode()
 
 
-def finish_config(env,ids,apps,root,action,*,ask_secret=None,edit_secrets=False):
-    """Resolve generated keys, preserve existing credentials and validate once."""
-    def prompt(label, message):
-        require(ask_secret is not None, message)
-        return ask_secret(label)
+def legacy_env(info, env, apps, selected=None):
+    ids = legacy.legacy_env(info, env, apps, selected)
+    # Upstream used the old tracker directly in ./speedtest. Keep that data
+    # intact and give the separate, new tracker its own key on first run.
+    tracker = info['root'] / 'speedtest' / 'current'
+    if 'speedtest' in ids and not tracker.exists() and not tracker.is_symlink():
+        env.setdefault('SPEEDTEST_KEY', _speedtest_key())
+    return ids
 
+
+def finish_config(env, ids, apps, root, action):
+    """Resolve generated keys and validate the reviewed catalog configuration."""
     recovery.keep_count(env)
-    keys = {key for name in ids for key in apps[name].get('config_requires','').split(',') if key}
+    if action == 'import':
+        used = volumes.used(env, ids) if 'MB_STORAGE' in env else PATHS
+        for key in used:
+            path = Path(env[key])
+            # Older installations omitted some optional folders. The manager
+            # can provision its own defaults but must never invent old paths.
+            require(path.is_relative_to(root/'content') or path.is_dir(), f'Check legacy path {path}')
+    keys = {key for name in ids for key in apps[name].get('config_requires', '').split(',') if key}
     if 'tdarr-node' in ids:
         if not env.get('TDARR_API_KEY'):
-            env['TDARR_API_KEY']='tapi_'+secrets.token_hex(24)
-        if not env.get('TDARR_ADMIN_PASS'):
-            password = 'placeholder-for-plan' if action=='plan' else prompt(
-                'Choose a Tdarr admin password (existing accounts stay unchanged): ',
-                'Enter the first Tdarr administrator password.')
-            require(password and password.isprintable(), 'Enter a non-empty Tdarr password.')
-            env['TDARR_ADMIN_PASS']=password
+            env['TDARR_API_KEY'] = 'tapi_' + secrets.token_hex(24)
+        require(env.get('TDARR_ADMIN_PASS'), 'Enter the first Tdarr administrator password.')
     else:
-        env.pop('TDARR_API_KEY',None)
-        env.pop('TDARR_ADMIN_PASS',None)
-    if 'SPEEDTEST_KEY' in keys and not env.get('SPEEDTEST_KEY'):
-        data = root/'speedtest/current'
-        if action=='import' or (action!='plan' and data.is_dir() and any(data.iterdir())):
-            key = prompt('Original Speedtest application key (from the old .env): ',
-                         'Retained Speedtest data. Restore a backup or supply the original Speedtest application key.')
-            env['SPEEDTEST_KEY']=key
-        else:
-            env['SPEEDTEST_KEY']='base64:'+base64.b64encode(secrets.token_bytes(32)).decode()
+        env.pop('TDARR_API_KEY', None)
+        env.pop('TDARR_ADMIN_PASS', None)
     if 'SPEEDTEST_KEY' in keys:
-        key=env['SPEEDTEST_KEY']
-        require(key.startswith('base64:') and len(base64.b64decode(key[7:],validate=True))==32,
+        if not env.get('SPEEDTEST_KEY'):
+            data = root/'speedtest/current'
+            require(action != 'import' and not (data.is_dir() and any(data.iterdir())),
+                    'Retained Speedtest data. Restore a backup or supply the original Speedtest application key.')
+            env['SPEEDTEST_KEY'] = _speedtest_key()
+        key = env['SPEEDTEST_KEY']
+        require(key.startswith('base64:') and len(base64.b64decode(key[7:], validate=True)) == 32,
                 'Use the saved base64 Speedtest application key.')
-    for k in ('PIAUNAME','PIAPASS','MINIO_PASS','DUPLICATI_PASS','SQLITE_PASS','DUPLICATI_KEY'):
+    for k in ('PIAUNAME', 'PIAPASS', 'MINIO_PASS', 'DUPLICATI_PASS', 'SQLITE_PASS', 'DUPLICATI_KEY'):
         if k not in keys:
             if k != 'DUPLICATI_KEY':
-                env.pop(k,None)
+                env.pop(k, None)
             continue
-        if action=='plan':
-            env.setdefault(k,'placeholder-for-plan')
-            continue
-        if k=='DUPLICATI_KEY' and not env.get(k):
-            if (root/'duplicati').is_dir() or action=='import':
-                env[k]=prompt('Existing Duplicati settings encryption key: ',
-                              'Enter the original Duplicati settings key.')
-                require(env[k],'Original key required.')
-            else:
-                env[k]=secrets.token_hex(32)
-        if not env.get(k) or (edit_secrets and k!='DUPLICATI_KEY'):
-            answer=prompt(k+(' [Enter keeps existing]' if env.get(k) else '')+': ',
-                          f'Enter the missing application credential ({k}).')
-            env[k]=answer or env.get(k,'')
-            require(env[k].isprintable() and env[k], 'Missing or unsupported credential')
+        if k == 'DUPLICATI_KEY' and not env.get(k):
+            require(not (root/'duplicati').is_dir() and action != 'import',
+                    'Enter the original Duplicati settings key.')
+            env[k] = secrets.token_hex(32)
+        require(env.get(k) and env[k].isprintable(), f'Enter the missing application credential ({k}).')
     if 'MINIO_PASS' in keys:
-        require(len(env['MINIO_PASS']) >= 8,'MinIO requires at least 8 characters.')
-    validate(env,apps)
+        require(len(env['MINIO_PASS']) >= 8, 'MinIO requires at least 8 characters.')
+    validate(env, apps)
 
 
 def current(apps):
-    if not CONFIG.exists():
-        require(not CONFIG.is_symlink(), 'Do not link private settings.')
-        require(not any((ROOT/x).exists() for x in ['docker-compose.yml','.mediabox_state','.images.json','.mounts.json']),
+    root = project_root(ROOT)
+    config = root/'.env'
+    if not config.exists():
+        require(not config.is_symlink(), 'Do not link private settings.')
+        require(not any((root/x).exists() for x in ['docker-compose.yml','.mediabox_state','.images.json','.mounts.json']),
                 'Incomplete or legacy settings found. Restore a verified backup or import into a separate directory.')
         return None
-    require(not CONFIG.is_symlink() and CONFIG.stat().st_mode & 0o077 == 0,
+    require(not config.is_symlink() and config.stat().st_mode & 0o077 == 0,
             'Private settings required. Import an original Mediabox server into a separate directory.')
-    env = read_env(CONFIG)
-    return engine.Stack(env,apps,ROOT/'.images.json')
+    env = read_env(config)
+    return engine.Stack(env,apps,root/'.images.json')
 
 
-def legacy_env(info,env,apps):
-    require(not info['running'], 'Stop the old project before importing.')
-    data = read_env(info['env'],legacy=True)
-    for key in PATHS:
-        if data.get(key):
-            path = (info['root']/data[key]).resolve()
-            require(path.is_dir(),f'Check legacy path {path}')
-            env[key] = str(path)
-    for key in ('PIAUNAME','PIAPASS','TZ','PMSTAG','PLEX_GPU','SPEEDTEST_KEY','DUPLICATI_KEY'):
-        if data.get(key):
-            env[key] = data[key]
-    if env['PMSTAG']=='plexpass':
-        env['PMSTAG']='beta'
-    if 'minio' in info['services']:
-        print('Legacy MinIO stays on the original host. Export objects separately. See ECOSYSTEM.md.')
-        info['services']=[s for s in info['services'] if s!='minio']
-    unknown = set(info['services'])-set(apps)
-    require(not unknown,'Map these old service IDs first: '+', '.join(sorted(unknown)))
-    return ['seerr' if s in ('overseerr','jellyseerr') else s for s in info['services']]
-
-
-def restore(path,apps,old,*,confirm=None):
+def restore(path,apps,old):
+    root = project_root(ROOT)
     meta = recovery.snapshot_meta(path)
     data = path/'data'
     env = read_env(data/'.env')
@@ -117,24 +98,23 @@ def restore(path,apps,old,*,confirm=None):
     engine.check_project(env)
     target.model()
     engine.check_hardware(env,target.ids,profile_root=data.absolute())
-    if confirm:
-        confirm(f"Restore {path} and start {', '.join(target.ids)}?")
     if old:
-        recovery.check_space(ROOT,old.ids)
+        recovery.check_space(root,old.ids)
         engine.snapshot(old,restart=False)
         old.call('down')
-    recovery.restore(ROOT,path)
+    recovery.restore(root,path)
     restored = current(apps)
-    integrations.dashboards(ROOT,restored.ids,restored.env)
+    integrations.dashboards(root,restored.ids,restored.env)
     if 'MB_STORAGE' in restored.env:
         engine.verify_mounts(restored)
     restored.up()
-    print('Restore verified. Check playback and application databases.')
+    print('Restore verified. Check your applications and databases.')
 
 
 @contextmanager
 def locked():
-    fd=os.open(ROOT/'.mediabox.lock',os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,0o600)
+    root = project_root(ROOT)
+    fd=os.open(root/'.mediabox.lock',os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,0o600)
     with os.fdopen(fd,'r+'):
         try:
             fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)

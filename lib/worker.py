@@ -18,6 +18,8 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlsplit
 
 import benchmark
+import compose
+import stacks
 import engine
 import first_run
 import hardware
@@ -26,7 +28,7 @@ import project
 import recovery
 import volumes
 import vpncheck
-from settings import (ROOT, SOURCE, PATHS, addresses, atomic, catalog, defaults,
+from settings import (ROOT, project_root, SOURCE, PATHS, addresses, atomic, catalog, defaults,
                       encode, mount_ids, read_env, require, resolve)
 
 HOST = os.environ.get('MB_HOST','')
@@ -35,8 +37,8 @@ PRIVATE = Path('/state')
 APPS = catalog()
 SECRETS = {'PIAUNAME','PIAPASS','SQLITE_PASS','MINIO_PASS','DUPLICATI_PASS',
            'DUPLICATI_KEY','SPEEDTEST_KEY','TDARR_ADMIN_PASS','TDARR_API_KEY','MB_REGION'}
-SHAREABLE = {'jellyfin','plex','emby','audiobookshelf','navidrome','calibre-web',
-             'seerr','overseerr','kavita','komga','jellyseerr','ombi'}
+SHAREABLE = {'jellyfin','plex','emby','audiobookshelf','navidrome',
+             'seerr','overseerr','komga','jellyseerr','ombi'}
 STORAGE = ('enabledPaths','extra','optimized','members')
 ACTIONS = {'start','stop','restart','logs','doctor','benchmark','backup','backups',
            'restore','gpu-test','vpn-check','connect','jellyfin','probe','storage-check'}
@@ -56,8 +58,8 @@ REVISION_KEY = secrets.token_bytes(32)
 def initial():
     lan = addresses()
     require(HOST in lan, 'LAN address missing. Rerun install.sh with --ip.')
-    env = defaults(ROOT,HOST,lan[HOST])
-    env.update(COMPOSE_PROJECT_NAME='mediabox-media', BACKUP_KEEP='3',
+    env = defaults(project_root(ROOT),HOST,lan[HOST])
+    env.update(COMPOSE_PROJECT_NAME=stacks.selected(), BACKUP_KEEP='3',
                DOCKERGRP=os.environ.get('MB_GID',env['DOCKERGRP']),
                HOSTNAME=os.environ.get('MB_MACHINE',env['HOSTNAME']))
     return env
@@ -77,7 +79,7 @@ def config(env):
 def status(env):
     rows = engine.run(['docker','ps','-a','--filter',
         'label=com.docker.compose.project='+env['COMPOSE_PROJECT_NAME'],
-        '--filter','label=com.docker.compose.project.working_dir='+str(ROOT),
+        '--filter','label=com.docker.compose.project.working_dir='+str(project_root(ROOT)),
         '--format','{{.Label "com.docker.compose.service"}} {{.State}} {{.Status}}'],capture=True)
     result = {}
     for line in rows.splitlines():
@@ -110,22 +112,23 @@ def application(name, env, states, household=False):
     if household:
         return row
     needs = set(meta.get('config_requires','').split(',')) & SECRETS
-    if not (ROOT/'speedtest/current').exists():
+    if not (project_root(ROOT)/'speedtest/current').exists():
         needs.discard('SPEEDTEST_KEY')
-    if not (ROOT/'duplicati').exists():
+    if not (project_root(ROOT)/'duplicati').exists():
         needs.discard('DUPLICATI_KEY')
     if name in ('delugevpn','qbittorrentvpn'):
         needs.add('MB_REGION')
     if name=='tdarr-node':
         needs.add('TDARR_ADMIN_PASS')
     return dict(**row,category=meta.get('category','Other'),description=meta['description'],
+                folderKeys=sorted(set(re.findall(r'\$\{([A-Z]+DIR)\}',(SOURCE/'modules'/(name+'.yml')).read_text()))),
                 local=local,requires=sorted(k for k in needs if not env.get(k)),
                 depends=resolve([name],APPS)[1:],tip=first_run.setup_tip(name,env) if row['selected'] else '',
                 risk=meta.get('risk',''),shareable=bool(name in SHAREABLE and url and not local))
 
 
 def backups():
-    parent = ROOT/'backups'
+    parent = project_root(ROOT)/'backups'
     if not parent.is_dir() or parent.is_symlink():
         return []
     return [dict(id=p.name,automatic=p.name.startswith('auto-')) for p in
@@ -158,13 +161,28 @@ def state(household=False):
                     if s in SHAREABLE and s in settings['shared'] and application(s,env,states)['shareable']])
     with journal:
         history = [dict(j) for j in jobs]
-    disk = shutil.disk_usage(ROOT)
+    disk = shutil.disk_usage(project_root(ROOT))
     try:
         drives = volumes.drives()
     except (ValueError,OSError) as err:
         issues.append(str(err))
         drives = []
-    return dict(installed=bool(old), host=HOST, project=env['COMPOSE_PROJECT_NAME'],
+    legacy_info = dict(targets=[],manual=[],issue='')
+    if LEGACY and not old:
+        try:
+            info = recovery.inspect_legacy(Path(LEGACY))
+            prior = read_env(info['env'],legacy=True)
+            required = {n:sorted(k for k in APPS[n].get('config_requires','').split(',')
+                        if k in SECRETS and not prior.get(k)) for n in info['targets'] if n in APPS}
+            if 'speedtest' in required and not (Path(LEGACY)/'speedtest/current').exists():
+                required['speedtest']=[]
+            if 'tdarr-node' in required and not prior.get('TDARR_ADMIN_PASS'):
+                required['tdarr-node']=['TDARR_ADMIN_PASS']
+            legacy_info.update(targets=info['targets'],manual=info['manual'],requires=required,
+                               issue='Stop the original project before importing.' if info['running'] else '')
+        except (OSError,ValueError,RuntimeError) as err:
+            legacy_info['issue'] = str(err)
+    return dict(installed=bool(old), legacyInfo=legacy_info, host=HOST, project=env['COMPOSE_PROJECT_NAME'],
                 apps=[application(s,env,states) for s in APPS],config=settings,issues=issues,
                 drives=drives,gpus=hardware.available(),backups=backups(),jobs=history,
                 legacy=[LEGACY] if LEGACY else [],version=os.getenv('MB_VERSION','development'),
@@ -175,7 +193,7 @@ def state(household=False):
 def signature():
     digest = hashlib.sha256()
     for name in recovery.CONTROLS:
-        p = ROOT/name
+        p = project_root(ROOT)/name
         require(not p.is_symlink(),'Linked control file.')
         if p.exists():
             digest.update(p.read_bytes())
@@ -209,7 +227,16 @@ def review(body):
     if origin:
         require(not old and LEGACY and origin==LEGACY,'Run the installer with --legacy and approve your storage paths first.')
         info = recovery.inspect_legacy(Path(origin))
-        ids = resolve(project.legacy_env(info,env,APPS),APPS)
+        ids = resolve(project.legacy_env(info,env,APPS,selected=body.get('legacyServices')),APPS)
+        omitted = [n for n in info['targets'] if n not in ids]+info['manual']
+        if omitted:
+            warnings.append('Left on the original server: '+', '.join(omitted)+'.')
+        if 'duplicati' in ids:
+            warnings.append('Review Duplicati backup sources and credentials before resuming scheduled jobs.')
+        if 'speedtest' in ids:
+            warnings.append('Speedtest uses a separate data folder. Keep the original history.')
+        if 'tdarr-node' in ids:
+            warnings.append('Check Tdarr node credentials after the import.')
         warnings.append('Copies stopped application data. Media stays in place. MinIO objects require separate export. Check all paths.')
     else:
         ids = resolve(array(cfg['services'],APPS),APPS)
@@ -225,7 +252,7 @@ def review(body):
     env['MB_STORAGE'] = json.dumps({k:cfg[k] for k in STORAGE},sort_keys=True)
     env['BACKUP_KEEP'] = str(cfg['keep'])
     if 'jellyfin' in ids and 'jellyfin' not in before:
-        env['JELLYFIN_NEW'] = '1' if not origin and not (ROOT/'jellyfin').exists() else '0'
+        env['JELLYFIN_NEW'] = '1' if not origin and not (project_root(ROOT)/'jellyfin').exists() else '0'
     credentials = body.get('secrets',{})
     require(isinstance(credentials,dict) and set(credentials)<=SECRETS,'Unknown application credentials.')
     for key,value in credentials.items():
@@ -239,9 +266,9 @@ def review(body):
     if not origin:
         for name in set(ids) & set(hardware.PLAYERS):
             env[name.upper()+'_GPU'] = cfg['gpu']
-    project.finish_config(env,ids,APPS,ROOT,'import' if origin else 'settings' if old else 'install')
+    project.finish_config(env,ids,APPS,project_root(ROOT),'import' if origin else 'settings' if old else 'install')
     refresh = array(body.get('update',[]),set(before)&set(ids))
-    saved = json.loads((ROOT/'.mounts.json').read_text()) if old else None
+    saved = json.loads((project_root(ROOT)/'.mounts.json').read_text()) if old else None
     mounts = mount_ids(env,saved)
     candidate = engine.Stack(env,APPS)
     engine.check_project(env,new=not old)
@@ -269,15 +296,14 @@ def review(body):
             warnings.append(s+' can control this server through the Docker socket. Only install it if you trust it.')
         if APPS[s].get('risk') and s not in docker_apps:
             warnings.append(s+' has additional privileges or legacy software. Review its access before installing.')
-        if (ROOT/s).is_dir():
+        if (project_root(ROOT)/s).is_dir():
             warnings.append(s+' will reuse retained data.')
     incremental = engine.independent_additions(old,candidate,APPS,model,refresh)
     same = bool(old and env==old.env and not refresh)
     if not same:
         token = secrets.token_urlsafe(24)
-        plans.clear()
-        plans[token] = dict(env=env,signature=signature(),expires=time.monotonic()+600,
-                            origin=origin,refresh=refresh,mounts=mounts,metadata=metadata)
+        remember(token,dict(stack=stacks.selected(),env=env,legacyRevision=info['fingerprint'] if origin else '',signature=signature(),expires=time.monotonic()+600,
+                            origin=origin,refresh=refresh,mounts=mounts,metadata=metadata))
     used = volumes.used(env,ids)
     paths = {k:env[k] for k in PATHS if k in used}
     for key,folders in cfg['extra'].items():
@@ -289,19 +315,24 @@ def review(body):
                 unchanged=same,warnings=warnings,summary='No changes needed.' if same else
                 'Save settings without restarting applications.' if metadata else
                 'Start the new apps without stopping your existing services.' if incremental else
-                'Verify a local backup and restart the media stack if needed.' if old else
+                'Verify a local backup and restart this stack if needed.' if old else
                 'Install the selected applications and verify that they start.')
 
 
 STOPPED = PRIVATE/'stopped.json'
 
 
+def pause_file():
+    return STOPPED if stacks.selected()==stacks.DEFAULT else project_root(ROOT)/'.stopped.json'
+
+
 def stopped():
-    return set(json.loads(STOPPED.read_text())) if STOPPED.is_file() else set()
+    path = pause_file()
+    return set(json.loads(path.read_text())) if path.is_file() else set()
 
 
 def save_pause(names):
-    atomic(STOPPED,json.dumps(sorted(names)))
+    atomic(pause_file(),json.dumps(sorted(names)))
 
 
 def validate_host(old):
@@ -317,9 +348,13 @@ def apply(plan):
     old = project.current(APPS)
     if old:
         engine.verify_mounts(old)
+    if plan.get('origin'):
+        current = recovery.inspect_legacy(Path(plan['origin']))
+        require(not current['running'] and current['fingerprint']==plan['legacyRevision'],
+                'Legacy project changed since the preview. Review it again.')
     env = plan['env']
     if plan['metadata']:
-        atomic(ROOT/'.env',encode(env))
+        atomic(project_root(ROOT)/'.env',encode(env))
         print('Preferences saved. All applications left running.')
         return
     require(addresses().get(HOST)==env['CIDR_ADDRESS'],'Network changed since preview.')
@@ -347,16 +382,16 @@ def setup_player(old, body):
                    {k:len(cfg['extra'].get(v,[])) for k,v in keys.items()})
     else:
         print('Already configured. Sign in to Jellyfin to manage libraries.')
-    atomic(ROOT/'.env',encode(dict(old.env,JELLYFIN_NEW='0')))
+    atomic(project_root(ROOT)/'.env',encode(dict(old.env,JELLYFIN_NEW='0')))
 
 
 def restore(body):
     item = body.get('snapshot')
     require(any(b['id']==item for b in backups()),'Choose a local snapshot from the list.')
-    path = ROOT/'backups'/item
+    path = project_root(ROOT)/'backups'/item
     data = path/'data'
     meta = recovery.snapshot_meta(path)
-    require(meta['project']=='mediabox-media','Wrong backup project.')
+    require(meta['project']==stacks.selected(),'Wrong backup project.')
     env = read_env(data/'.env')
     require('MB_STORAGE' in env and env['IP_ADDRESS']==HOST,'Check the server address and backup source.')
     engine.check_project(env)
@@ -366,7 +401,7 @@ def restore(body):
         old = None
     if not old:
         require(not engine.run(['docker','ps','-aq','--filter',
-                'label=com.docker.compose.project=mediabox-media'],capture=True).strip(),
+                'label=com.docker.compose.project='+stacks.selected()],capture=True).strip(),
                 'Control files incomplete. Preserve application data and remove stale media containers before recovery.')
     project.restore(path,APPS,old)
     save_pause([])
@@ -392,11 +427,11 @@ def action(body):
         print(old.call('logs','--no-color','--tail','60',*names,capture=True)[-16000:])
         return
     if op=='backups':
-        recovery.report(ROOT,old.ids)
+        recovery.report(project_root(ROOT),old.ids)
         return
     if op=='backup':
         engine.verify_mounts(old)
-        recovery.check_space(ROOT,old.ids)
+        recovery.check_space(project_root(ROOT),old.ids)
         engine.snapshot(old)
         return
     validate_host(old)
@@ -438,7 +473,7 @@ def action(body):
                     'Choose an installed download client.')
             env.update(CLIENT_ID=client,CLIENT_USER=body.get('clientUsername',''),
                        CLIENT_PASS=body.get('clientPassword',''))
-        for row in integrations.connect(ROOT,old.ids,env,apply=op=='connect'):
+        for row in integrations.connect(project_root(ROOT),old.ids,env,apply=op=='connect'):
             print(row)
 
 
@@ -456,21 +491,49 @@ def persist():
     atomic(PRIVATE/'jobs.json',json.dumps([dict(j,output='',message=j['status'].capitalize()) for j in jobs]))
 
 
+def remember(token, plan):
+    for key in list(plans):
+        if plans[key]['expires']<=time.monotonic() or plans[key]['stack']==plan['stack']:
+            del plans[key]
+    require(len(plans)<16,'Too many pending reviews. Wait for an older review to expire.')
+    plans[token]=plan
+
+
+def run_catalog(op,payload,sensitive):
+    with stacks.scope(payload.get('stack',stacks.DEFAULT)), project.locked():
+        env = payload.get('env',{}) if op=='apply' else {}
+        if (project_root(ROOT)/'.env').is_file() and op!='restore':
+            env = dict(read_env(project_root(ROOT)/'.env'),**env)
+            require(env['COMPOSE_PROJECT_NAME']==stacks.selected(),'Wrong catalog project.')
+        sensitive.extend(env.get(k) for k in SECRETS)
+        if op=='apply':
+            apply(payload)
+        else:
+            action(payload)
+
+
 def execute(job, op, payload):
     with journal:
         job.update(status='running',message='Running')
     stream = io.StringIO()
     sensitive = [payload.get('password'),payload.get('clientPassword')]
     try:
-        with project.locked(), contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
-            env = payload.get('env',{}) if op=='apply' else {}
-            if (ROOT/'.env').is_file() and op!='restore':
-                env = dict(read_env(ROOT/'.env'),**env)
-            sensitive.extend(env.get(k) for k in SECRETS)
-            if op=='apply':
-                apply(payload)
+        with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
+            if payload.get('kind')=='compose':
+                if op=='apply':
+                    compose.apply(payload)
+                else:
+                    compose.action(payload,sensitive)
+            elif op=='resume':
+                failures = []
+                for name in stacks.catalogs():
+                    try:
+                        run_catalog(op,dict(stack=name,action=op),sensitive)
+                    except Exception as err:
+                        failures.append(name+': '+str(err))
+                require(not failures,' | '.join(failures))
             else:
-                action(payload)
+                run_catalog(op,payload,sensitive)
         result,message = 'success','Complete'
     except Exception as err:
         result = 'failed'
@@ -491,9 +554,11 @@ def execute(job, op, payload):
 
 def submit(op,payload):
     require(not busy.is_set(),'Wait for the current task to finish.')
-    if op!='resume' and 'admin' not in last_view:
-        last_view['admin'] = state()
-    job = dict(id=secrets.token_hex(12),action=op,status='queued',message='Waiting',output='',
+    if op!='resume' and payload.get('kind')!='compose':
+        with stacks.scope(payload.get('stack',stacks.DEFAULT)):
+            if cache_key('admin') not in last_view:
+                last_view[cache_key('admin')] = state()
+    job = dict(id=secrets.token_hex(12),stack=payload.get('stack',stacks.DEFAULT),action=op,status='queued',message='Waiting',output='',
                started=datetime.datetime.now(datetime.timezone.utc).isoformat())
     with journal:
         jobs.insert(0,job)
@@ -504,42 +569,85 @@ def submit(op,payload):
     return dict(id=job['id'])
 
 
+def cache_key(role):
+    return role if stacks.selected()==stacks.DEFAULT else (role,stacks.selected())
+
+
 def view(role):
     # While a job is replacing settings or containers, return the most recent
     # consistent view plus live job status. Do not poll Docker during every refresh.
     with gate:
+        key = cache_key(role)
         with journal:
-            if busy.is_set() and role in last_view:
+            if busy.is_set() and key in last_view:
                 if role=='household':
-                    return last_view[role]
-                return dict(last_view[role],jobs=[dict(j) for j in jobs])
+                    return last_view[key]
+                return dict(last_view[key],jobs=[dict(j) for j in jobs])
         result = state(role=='household')
-        last_view[role] = result
+        if result.get('installed'):
+            last_view[key] = result
         return result
 
 
 def dispatch(method,url,role,body):
     require(role in ('admin','household'),'Sign in to continue.')
     route = urlsplit(url)
+    query = parse_qs(route.query)
     if method=='GET' and route.path=='/api/state':
-        return view(role)
+        if role=='household':
+            require(not query,'Household access is limited to shared applications.')
+            result = view(role)
+            for name in stacks.catalogs():
+                if name != stacks.DEFAULT:
+                    with stacks.scope(name):
+                        extra = view(role)
+                        result = dict(installed=result['installed'] or extra['installed'],
+                                      apps=result['apps']+extra['apps'])
+            return result
+        name = stacks.validate(query.get('stack',[stacks.DEFAULT])[0])
+        require(not compose.record(name) or 'stack' not in query,'Open this project in Stacks.')
+        if name==stacks.DEFAULT:
+            return view(role)
+        with stacks.scope(name):
+            return view(role)
     require(role=='admin','Administrator required.')
+    if method=='GET' and route.path=='/api/stacks':
+        disk = shutil.disk_usage(ROOT)
+        with journal:
+            history = [dict(j) for j in jobs]
+        return dict(**compose.overview(),jobs=history,host=HOST,legacy=[LEGACY] if LEGACY else [],
+                    space=dict(total=disk.total,free=disk.free))
     if method=='GET' and route.path=='/api/regions':
         names = json.loads(engine.run([sys.executable,str(SOURCE/'ovpn/check.py'),'--regions'],capture=True))
         return dict(regions=names)
     if method=='GET' and route.path=='/api/browse':
-        return volumes.browse(parse_qs(route.query).get('path',[''])[0])
+        with stacks.scope(query.get('stack',[stacks.DEFAULT])[0]):
+            return volumes.browse(query.get('path',[''])[0])
     require(method=='POST' and type(body) is dict,'Unsupported operation.')
     with gate:
         require(not busy.is_set(),'Wait for the current task to finish.')
-        if route.path=='/api/plan':
-            return review(body)
         if route.path=='/api/apply':
             item = plans.pop(body.get('id'),None)
             require(item and item['expires']>time.monotonic(),'Review a fresh plan before applying.')
             return submit('apply',item)
-        require(route.path=='/api/action' and body.get('action') in ACTIONS,'Unknown action.')
-        plans.clear()
+        name = stacks.validate(body.get('stack',stacks.DEFAULT))
+        custom = body.get('kind')=='compose'
+        require(custom or not compose.record(name),'This name belongs to a Compose project.')
+        if route.path=='/api/plan':
+            if custom:
+                reply,item = compose.review(body)
+                token = secrets.token_urlsafe(24)
+                remember(token,dict(**item,expires=time.monotonic()+600))
+                return dict(**reply,id=token)
+            if name==stacks.DEFAULT:
+                return review(body)
+            with stacks.scope(name):
+                return review(body)
+        require(route.path=='/api/action' and body.get('action') in (compose.ACTIONS if custom else ACTIONS),
+                'Unknown action.')
+        for token in list(plans):
+            if plans[token]['stack']==name:
+                del plans[token]
         return submit(body['action'],body)
 
 
@@ -585,7 +693,7 @@ def serve():
     SOCKET.unlink(missing_ok=True)
     with socketserver.ThreadingUnixStreamServer(str(SOCKET),Handler) as server:
         SOCKET.chmod(0o600)
-        if (ROOT/'.env').exists():
+        if stacks.catalogs():
             submit('resume',{'action':'resume'})
         signal.signal(signal.SIGTERM,lambda *_:threading.Thread(target=server.shutdown).start())
         server.serve_forever()

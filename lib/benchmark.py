@@ -8,7 +8,7 @@ import socket
 import statistics
 import subprocess
 import time
-from settings import ROOT, addresses, atomic, require
+from settings import ROOT, project_root, addresses, atomic, require
 
 
 def mib(value):
@@ -52,7 +52,7 @@ def collect(stack,apps,count=3,stage='manual'):
     lines=subprocess.check_output(['docker','ps','--no-trunc','--format',
         '{{.ID}} {{.Label "com.docker.compose.service"}}',
         '--filter','label=com.docker.compose.project='+project,
-        '--filter','label=com.docker.compose.project.working_dir='+str(ROOT)],text=True,timeout=12)
+        '--filter','label=com.docker.compose.project.working_dir='+str(project_root(ROOT))],text=True,timeout=12)
     ids=dict(line.split() for line in lines.splitlines())
     require(len(ids)==len(stack.ids) and set(ids.values())==set(stack.ids),
             'Start all selected applications before benchmarking.')
@@ -87,7 +87,7 @@ def collect(stack,apps,count=3,stage='manual'):
     used=sum(x['memory_mib'] for x in result['apps'].values())
     result['total_mib']=round(used,2)
     print(f'Combined container memory {used:.1f} MiB. TCP measures local connection time only.')
-    path=ROOT/'.benchmark.json'
+    path=project_root(ROOT)/'.benchmark.json'
     if path.is_file() and not path.is_symlink() and path.stat().st_size<1000000:
         try:
             prev=json.loads(path.read_text())

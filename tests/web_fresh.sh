@@ -2,7 +2,7 @@
 # CI only. All installer, mount and reboot operations run inside a disposable VM.
 set -euo pipefail
 [[ ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_ACTIONS:-} == true ]] || exit 2
-[[ $GITHUB_SHA =~ ^[a-f0-9]{40}$ ]] || exit 2
+[[ $GITHUB_SHA =~ ^[a-f0-9]{40}$ && $GITHUB_REPOSITORY =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || exit 2
 sudo apt-get -qq update
 sudo apt-get -qq -y --no-install-recommends install qemu-system-x86 qemu-utils cloud-image-utils ubuntu-keyring acl ffmpeg
 src=$PWD
@@ -100,9 +100,9 @@ guest 'set -eu
     mkdir /mnt/media-test/{Movies,TVShows,MP3}
     echo "keep media" >/mnt/media-test/Movies/existing.txt'
 guest 'cat > "/mnt/media-test/Movies/Mediabox Fixture (2026).mp4"' <fixture.mp4
-guest "curl -fsSL --retry 4 https://raw.githubusercontent.com/jamesvthompson/mediabox2/$GITHUB_SHA/install.sh -o install.sh"
+guest "curl -fsSL --retry 4 https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh -o install.sh"
 # Avoid logging the one-time code. Do not add the Ubuntu account to the Docker group.
-guest "set -o pipefail; bash install.sh --accept-host-setup --storage /mnt/media-test --revision $GITHUB_SHA | sed '/^One-use pairing code/,\$d'"
+guest "set -o pipefail; MB_REPOSITORY=$GITHUB_REPOSITORY bash install.sh --accept-host-setup --storage /mnt/media-test --revision $GITHUB_SHA | sed '/^One-use pairing code/,\$d'"
 check_stage install
 reboot_guest
 check_stage reboot

@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -146,11 +145,36 @@ class Recovery(unittest.TestCase):
         os.environ["FAKE_RC"] = "42"
         with self.assertRaises(ValueError):
             rec.import_legacy(self.root, self.old, ["plex"])
-        for flag in ("--check-only", "--yes", "--force-not-mediabox"):
-            rc = subprocess.run(["bash", str(rec.SOURCE / "legacy-migration-prep.sh"), str(self.old), flag],
-                                capture_output=True)
-            self.assertNotEqual(rc.returncode, 0)
-            self.assertTrue((self.old / "content" / "movie").exists())
+        self.assertTrue((self.old / "content" / "movie").exists())
+        self.assertEqual(self.db.read_text(), "saved")
+
+    def test_snapshot_directory_inventory_independent_of_templates(self):
+        snap = rec.backup(self.root, ["plex"])
+        metadata = json.loads((snap / "manifest.json").read_text())
+        self.assertEqual(metadata["directories"], ["plex"])
+        self.db.write_text("changed")
+        with patch.object(rec, "SOURCE", self.home / "no-catalog"):
+            self.assertEqual(rec.snapshot_meta(snap)["services"], ["plex"])
+            rec.restore(self.root, snap)
+        self.assertEqual(self.db.read_text(), "saved")
+        metadata["directories"] = ["content"]
+        (snap / "manifest.json").write_text(json.dumps(metadata))
+        with self.assertRaisesRegex(ValueError, "directory inventory"):
+            rec.restore(self.root, snap)
+
+    def test_stateless_app_does_not_claim_stray_directory(self):
+        (self.root / ".env").write_text('COMPOSE_PROJECT_NAME="example"\nMEDIABOX_SERVICES="dozzle"\n')
+        (self.root / "dozzle").mkdir()
+        (self.root / "dozzle/file").write_text("unrelated")
+        snap = rec.backup(self.root, ["dozzle"])
+        self.assertFalse((snap / "data/dozzle").exists())
+        rec.restore(self.root, snap)
+        self.assertEqual((self.root / "dozzle/file").read_text(), "unrelated")
+
+    def test_snapshot_rejects_reserved_directories(self):
+        for name in ("content", "backups", "projects", ".env", "../app"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                rec._catalog([name], restoring=True)
 
     def test_no_html_credentials_copied(self):
         self.compose.write_text("services:\n  homer:\n    image: test\n")

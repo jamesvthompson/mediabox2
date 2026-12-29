@@ -6,37 +6,43 @@ from pathlib import Path
 import re
 import shutil
 import stat
-import subprocess
 import sys
 import tempfile
 import time
 
 if __package__:
+    from .legacy import folders, inspect_legacy
     from .settings import atomic, read_env
 else:
+    from legacy import folders, inspect_legacy
     from settings import atomic, read_env
 
 SOURCE = Path(__file__).resolve().parents[1]
 CONTROLS = (".env", ".mounts.json", ".images.json")
-FORMAT = 1
+FORMAT = 2
+# Version 2 records the directories owned by each catalog project. Every
+# service has its own directory except stateless apps and the shared Tdarr node.
+NO_DIRECTORY = frozenset({"byparr", "dozzle", "netdata", "tdarr-node", "watchtower"})
+RESERVED = frozenset({"content", "backups", "projects"})
 RESERVE = 64 * 1024 * 1024
 AUTO_NAME = re.compile(r"auto-[0-9]{8}-[0-9]{6}-[a-z0-9_]{8}")
 
 
-def _catalog(ids):
+def _catalog(ids, *, restoring=False):
     if isinstance(ids, str):
         ids = ids.split()
     if not isinstance(ids, (list, tuple, set)) or not ids:
         raise ValueError("A non-empty selection is required.")
     for key in ids:
         if (not isinstance(key, str) or not re.fullmatch("[a-z0-9][a-z0-9_-]*", key)
-                or not (SOURCE / "modules" / (key + ".yml")).is_file() or key.endswith("-gpu")):
+                or key in RESERVED or key.endswith("-gpu")
+                or (not restoring and not (SOURCE / "modules" / (key + ".yml")).is_file())):
             raise ValueError(f"Unknown application ID {key!r}.")
     return list(dict.fromkeys(ids))
 
 
-def _expects_directory(key):
-    return re.search(r"\./" + re.escape(key) + r"[/:]", (SOURCE / "modules" / (key + ".yml")).read_text())
+def _directories(ids):
+    return [key for key in ids if key not in NO_DIRECTORY]
 
 
 def _root(root):
@@ -49,11 +55,16 @@ def _root(root):
 def _protect(root, names, *, legacy=False):
     # is_mount alone misses same-filesystem bind mounts. Check nested mounts too.
     mountinfo = Path("/proc/self/mountinfo")
-    if mountinfo.exists():
-        for line in mountinfo.read_text(errors="surrogateescape").splitlines():
-            target = Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), line.split()[4]))
-            if target.is_relative_to(root) and any(target.is_relative_to(root / name) for name in names):
-                raise ValueError(f"Refusing nested mount in application data: {target}")
+    try:
+        rows = mountinfo.read_text(errors="surrogateescape").splitlines()
+    except FileNotFoundError:
+        if sys.platform.startswith("linux"):
+            raise ValueError("Cannot inspect nested mounts in application data.") from None
+        rows = []
+    for line in rows:
+        target = Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), line.split()[4]))
+        if target.is_relative_to(root) and any(target.is_relative_to(root / name) for name in names):
+            raise ValueError(f"Refusing nested mount in application data: {target}")
 
     env = root / ".env"
     if env.exists() or env.is_symlink():
@@ -127,7 +138,7 @@ def _space(destination, size, count):
 def check_space(root, services):
     """Fast pre-stop forecast using metadata only. Recheck the actual inventory offline."""
     root = _root(root)
-    names = list(CONTROLS) + _catalog(services)
+    names = list(CONTROLS) + _directories(_catalog(services))
     _protect(root, names)
     parent = root / "backups"
     if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
@@ -177,7 +188,8 @@ def backup(root, services, destination=None, *, automatic=False):
         raise ValueError("Service selection must match the installed settings.")
     if not re.fullmatch("[a-z0-9][a-z0-9_-]*", project):
         raise ValueError("Invalid project name.")
-    names = list(CONTROLS) + ids
+    directories = _directories(ids)
+    names = list(CONTROLS) + directories
     _protect(root, names)
     target = Path(destination or root / "backups").expanduser()
     if target.is_symlink():
@@ -191,15 +203,15 @@ def backup(root, services, destination=None, *, automatic=False):
         raise ValueError("Missing application settings, mount record or saved image lock.")
     if any(not (p.is_dir() if k in ids else p.is_file()) for k, p in paths.items()):
         raise ValueError("Expected regular control files and application directories.")
-    for key in ids:
-        if key not in paths and _expects_directory(key):
+    for key in directories:
+        if key not in paths:
             raise ValueError(f"Missing app directory {root / key}. Refusing an incomplete snapshot.")
     with tempfile.TemporaryDirectory(prefix=".partial-", dir=parent) as temp:
         work = Path(temp)
         data = work / "data"
         data.mkdir(mode=0o700)
         records = _copy(paths, data)
-        meta = dict(version=FORMAT, services=ids, project=project, records=records)
+        meta = dict(version=FORMAT, services=ids, directories=directories, project=project, records=records)
         prefix = ""
         if automatic and destination is None:
             meta["kind"] = "automatic"
@@ -219,14 +231,15 @@ def _load(snapshot):
     meta = json.loads(path.read_text())
     if not isinstance(meta, dict) or meta.get("version") != FORMAT:
         raise ValueError("Unsupported snapshot format.")
-    ids = _catalog(meta.get("services"))
+    ids = _catalog(meta.get("services"), restoring=True)
+    directories = _directories(ids)
+    if ids != meta["services"] or directories != meta.get("directories"):
+        raise ValueError("Invalid application directory inventory.")
     paths = {p.name: p for p in data.iterdir()}
-    if not set(CONTROLS) <= paths.keys() or set(paths) - set(CONTROLS) - set(ids):
+    if set(paths) != set(CONTROLS).union(directories):
         raise ValueError("Unexpected or missing snapshot entries.")
     if any(p.is_symlink() or not (p.is_dir() if k in ids else p.is_file()) for k, p in paths.items()):
         raise ValueError("Invalid snapshot file types.")
-    if any(key not in paths and _expects_directory(key) for key in ids):
-        raise ValueError("Missing application directory in backup.")
     project = meta.get("project")
     settings = read_env(paths[".env"])
     if (set(settings.get("MEDIABOX_SERVICES", "").split()) != set(ids)
@@ -416,18 +429,6 @@ def restore(root, snapshot):
     return meta["services"]
 
 
-def inspect_legacy(path):
-    proc = subprocess.run(["bash", str(SOURCE / "legacy-migration-prep.sh"), "--json", "--", str(path)],
-                          capture_output=True, text=True)
-    if proc.returncode:
-        raise ValueError(proc.stderr.strip() or "Legacy preflight failed.")
-    info = json.loads(proc.stdout)
-    info["root"], info["env"] = Path(info["root"]), Path(info["env"])
-    if not set(info["services"]).intersection(p.stem for p in (SOURCE / "modules").glob("*.yml")):
-        raise ValueError("No recognized Mediabox services.")
-    return info
-
-
 def import_legacy(root, path, services=None):
     """Copy selected legacy application directories. Keep the old project intact."""
     root = _root(root)
@@ -435,25 +436,12 @@ def import_legacy(root, path, services=None):
     origin = info["root"]
     if info["running"] or root.is_relative_to(origin) or origin.is_relative_to(root):
         raise ValueError("Use separate installation directories and stop the old stack before import.")
-    selected = _catalog(info["services"] if services is None else services)
     paths = {}
-    for name in selected:
-        source = name
-        if name == "seerr" and name not in info["services"]:
-            alternatives = set(info["services"]) & {"overseerr", "jellyseerr"}
-            if len(alternatives) > 1:
-                raise ValueError("Select and reconcile one request database before migration.")
-            if alternatives:
-                source = alternatives.pop()
-        if source not in info["services"]:
-            continue
+    for name, source in folders(info, services).items():
         folder = origin / source
-        if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
-            raise ValueError(f"Unexpected legacy path: {folder}")
-        if folder.exists():
-            paths[name] = folder
-        elif _expects_directory(name):
-            raise ValueError(f"Missing legacy app directory {folder}. Verify its bind mount before import.")
+        if folder.is_symlink() or not folder.is_dir():
+            raise ValueError(f"Missing or linked legacy app directory {folder}. Verify its bind mount before import.")
+        paths[name] = folder
     _protect(origin, [p.name for p in paths.values()], legacy=True)
     _install(root, paths, False)
     return list(paths)

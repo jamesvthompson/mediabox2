@@ -118,7 +118,7 @@ def check(stack, requested=None):
     players = [name for name in stack.ids if name in PLAYERS]
     require(players, 'The encoder check needs a running Plex or Jellyfin server.')
     selected = [app for app in players if requested in (None, 'none', mode(stack.env, app))]
-    require(selected, f'No player configured for {requested}. Run mediabox.sh settings --gpu {requested} first.')
+    require(selected, f'No player configured for {requested}. Configure hardware acceleration for this stack first.')
     for app in selected:
         vendor = requested or mode(stack.env, app)
         cid = stack.call('ps', '-q', app, capture=True).strip()

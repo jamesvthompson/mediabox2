@@ -42,6 +42,25 @@ class InstallPaths(unittest.TestCase):
             with self.subTest(folder=folder):
                 self.assertEqual(self.preflight('--legacy', OLD, '--storage', folder, reject=True), [])
 
+    def test_compose_paths_require_separate_roots(self):
+        approved = '/srv/stacks/files'
+        for folder in (OLD, OLD+'/content', '/srv/media', BASE, BASE+'/appdata',
+                       '/home/media', '/srv/data', '/srv/data/shared', approved+'/nested',
+                       '/srv/stacks', '/srv/stacks/../etc', '/srv/.secret', '/etc/ssh'):
+            with self.subTest(path=folder):
+                self.preflight('--legacy', OLD, '--storage', '/srv/data', '--project', approved,
+                               '--project', folder, reject=True)
+
+    def test_projects_retained_and_detached_individually(self):
+        one, two = '/srv/stacks/one', '/srv/stacks/two'
+        prior = dict(base=BASE, projects=[one], roots=['/mnt/media'])
+        self.assertEqual(self.preflight('--project', one, '--project', two, prior=prior),
+                         ['/mnt/media', one, two])
+        self.assertEqual(self.preflight('--remove-project', one, '--project', two, prior=prior),
+                         ['/mnt/media', two])
+        self.preflight('--storage', one+'/data', prior=prior, reject=True)
+        self.preflight('--legacy', one, prior=prior, reject=True)
+
     def test_retained_approvals_and_detach(self):
         prior = dict(base=BASE, legacy=OLD, roots=[OLD+'/content'])
         self.assertEqual(self.preflight('--detach-legacy', prior=prior), prior['roots'])

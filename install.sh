@@ -5,18 +5,23 @@ umask 077
 die(){ echo "$*" >&2; exit 1; }
 usage(){
     echo 'Usage: bash install.sh [--dir PATH] [--ip LAN_IP] [--port 8443] [--storage PATH]...'
+    echo '       [--project COMPOSE_DIR]... [--remove-project COMPOSE_DIR]...'
     echo '       [--legacy OLD_PATH] [--detach-legacy] [--revision SHA] [--accept-host-setup] [--repair-code]'
     echo 'Run as a regular user. Use --storage for each media folder outside the default content directory.'
 }
 base="$HOME/mediabox-web"
 host= port=8443 legacy= revision= accept=no repair=no detach=no
 roots=()
+projects=()
+remove_projects=()
 while (( $# )); do
     case "$1" in
         --dir) base=${2:?missing installation directory}; shift 2 ;;
         --ip) host=${2:?missing IP}; shift 2 ;;
         --port) port=${2:?missing port}; shift 2 ;;
         --legacy) legacy=${2:?missing legacy directory}; shift 2 ;;
+        --project) projects+=("${2:?missing Compose directory}"); shift 2 ;;
+        --remove-project) remove_projects+=("${2:?missing Compose directory}"); shift 2 ;;
         --storage) roots+=("${2:?missing storage root}"); shift 2 ;;
         --revision) revision=${2:?missing revision}; shift 2 ;;
         --accept-host-setup) accept=yes; shift ;;
@@ -60,25 +65,30 @@ if [[ -z $host ]]; then
     host=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}')
 fi
 ip -o -4 addr show up | awk '{print $4}' | cut -d/ -f1 | grep -Fxq "$host" || die 'Select a LAN IPv4 address with --ip.'
-for dir in "$legacy" "${roots[@]}"; do
+for dir in "$legacy" "${roots[@]}" "${projects[@]}"; do
     [[ -z $dir ]] && continue
     [[ -d $dir && "$dir" = /* && "$dir" != / && $(realpath "$dir") == "$dir" && "$dir" != "$HOME" ]] || die "Expected existing absolute unlinked directory: $dir"
 done
 source_dir=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 if [[ -n $revision || ! -f "$source_dir/manager/Dockerfile" ]]; then
+    repository=${MB_REPOSITORY:-jamesvthompson/mediabox2}
+    [[ $repository =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || die 'Expected an owner/repository.'
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
-    curl -fsSL --retry 4 "https://codeload.github.com/jamesvthompson/mediabox2/tar.gz/${revision:-refs/heads/web-manager}" -o "$work/src.tgz"
+    curl -fsSL --retry 4 "https://codeload.github.com/$repository/tar.gz/${revision:-refs/heads/web-manager}" -o "$work/src.tgz"
     # Keep the download private but retain normal read access inside the images.
     (umask 022; tar -xzf "$work/src.tgz" --strip-components=1 -C "$work")
     source_dir=$work
 fi
-version=${revision:-$(
+version=$revision
+if [[ -z $version ]]; then
+  version=$(
     cd "$source_dir"
     sha256sum lib/*.py web/* webserver/*.py manager/{init.py,Dockerfile} modules/*.yml \
-        ovpn/check.py compose.base.yml legacy-migration-prep.sh homer_assets/icons/*.png |
+        ovpn/check.py compose.base.yml homer_assets/icons/*.png .dockerignore |
         sha256sum | cut -c1-16
-)}
+  )
+fi
 tag=${version:0:16}
 for component in worker web; do
     "${d[@]}" build --target "$component" -f "$source_dir/manager/Dockerfile" \
@@ -94,6 +104,8 @@ opts=(--base "$base" --host "$host" --port "$port" --version "$version" --gid "$
 [[ $detach == yes ]] && opts+=(--detach-legacy)
 [[ $repair == yes ]] && opts+=(--repair-code)
 for dir in "${roots[@]}"; do opts+=(--storage "$dir"); done
+for dir in "${projects[@]}"; do opts+=(--project "$dir"); done
+for dir in "${remove_projects[@]}"; do opts+=(--remove-project "$dir"); done
 for dir in /dev/disk/by-uuid /dev/dri /dev/net/tun /dev/nvidiactl /dev/nvidia[0-9]*; do
     [[ -e $dir ]] && opts+=(--device "$dir")
 done

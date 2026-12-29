@@ -96,21 +96,41 @@ def verify_player(password):
 
 
 def provision(page, admin, player):
-    stage('Pairing a phone and reviewing the Essential preset')
+    stage('Pairing a phone and opening the project overview')
     pairing = ROOT/'web/pairing'
     form = page.locator('#pair')
     form.locator('input[name=code]').fill(pairing.read_text().strip())
     check_width(page)
     credentials(form, admin)
-    assert page.locator('[name=preset][value=essential]').is_checked()
+    page.locator('[data-do=new-stack]').wait_for()
     assert not pairing.exists()
-    assert not page.locator('#import').count()
-    assert not page.locator('#customize').evaluate('node => node.open')
-    assert 'Jellyfin' in page.locator('#selection-names').inner_text()
-    page.locator('[name=preset][value=custom]').check()
+    assert page.locator('[data-do=new-compose],[data-do=new-import]').count() == 2
+    page.locator('[data-do=new-import]').click()
+    assert '--legacy' in page.locator('#dialog').inner_text()
+    page.locator('#dialog [data-do=close]').first.click()
+    check_width(page)
+    page.locator('[data-do=new-stack]').click()
+    assert page.locator('[name=stack]').input_value() == 'mediabox-media'
+    page.locator('#name-stack button[type=submit]').click()
+    page.locator('[name=preset][value=custom]').wait_for()
+    assert page.locator('[name=preset][value=custom]').is_checked()
+    assert page.locator('#customize').evaluate('node => node.open')
+    assert not page.locator('[name=app]:checked, [name=app][value=overseerr], [name=app][value=minio]').count()
     assert page.locator('#choose-storage').is_disabled()
+    assert not page.locator('#player').is_visible()
     page.locator('[name=app][value=tdarr-node]').check()
     assert '2 apps selected' in page.locator('#selection-count').inner_text()
+    stage('Checking a monitoring collection without a player or media folders')
+    page.locator('[name=preset][value=monitoring]').check()
+    assert not page.locator('#player').is_visible()
+    page.locator('#choose-storage').click()
+    page.locator('#apply').wait_for()
+    assert 'Dozzle' in page.locator('#dialog').inner_text()
+    assert not page.locator('#storage, [name=gpu], [name=channel]').count()
+    check_width(page)
+    page.locator('#dialog [data-do=close]').first.click()
+    stage('Reviewing optional media collections')
+    page.locator('#media-choices summary').first.click()
     page.locator('[name=preset][value=essential]').check()
     assert not page.locator('#customize').evaluate('node => node.open')
     selected = page.locator('input[name=app]:checked')
@@ -125,6 +145,7 @@ def provision(page, admin, player):
     assert selected.count() == 1
     check_width(page)
     page.locator('#choose-storage').click()
+    assert not page.locator('#storage input[name=DLDIR]').count()
     assert page.locator('#storage input[name=MOVIEDIR]').input_value().startswith(str(ROOT/'appdata/content')+'/')
     check_width(page)
     page.locator('#review').click()
@@ -153,6 +174,37 @@ def provision(page, admin, player):
     page.close()
 
 
+def compose_stack(page):
+    stage('Registering and deploying an unrelated Compose project')
+    source = Path.home() / 'sample/compose.yaml'
+    before = source.read_bytes()
+    page.locator('[data-do=new-compose]').click()
+    assert page.locator('#register [name=stack]').input_value() == 'sample'
+    assert page.locator('#register textarea[name=files]').input_value() == 'compose.yaml'
+    page.locator('#register [value=register]').click()
+    page.locator('#apply').wait_for()
+    assert 'web' in page.locator('#dialog').inner_text()
+    job(page, '#apply', 'apply')
+    page.locator('a[href="#compose/sample"]').click()
+    page.locator('.service .status').filter(has_text='missing').wait_for()
+    assert not page.locator('[name=app], #storage, [name=gpu], [name=channel]').count()
+    page.locator('[data-do=deploy]').click()
+    job(page, '#apply', 'apply')
+    page.locator('.service .status').filter(has_text='Running').wait_for()
+    for action in ('stop', 'start'):
+        page.locator(f'[data-do={action}][data-key=web]').click()
+        job(page)
+        running = page.locator('.service .status.up')
+        assert running.count() == int(action == 'start')
+    page.locator('[data-do=action][data-key=backup]').click()
+    job(page)
+    page.locator('[data-do=restore-config]').first.wait_for()
+    assert before == source.read_bytes()
+    page.locator('nav a[href="#stacks"]').click()
+    page.locator('a[href="#home/mediabox-media"]').click()
+    page.locator('a[data-launch=jellyfin]').wait_for()
+
+
 def controls(page):
     stage('Checking desktop launch links and stopping and starting one application')
     assert page.locator(LAUNCH).get_attribute('href') == f'http://{HOST}:8096/'
@@ -162,10 +214,10 @@ def controls(page):
         job(page)
         assert page.locator(LAUNCH).count() == int(action == 'start')
     stage('Creating a manual backup')
-    page.locator('nav a[href="#maintenance"]').click()
+    page.locator('nav a[href="#maintenance/mediabox-media"]').click()
     for action in ('stop','start'):
         page.locator(f'[data-do={action}][data-key=""]').click()
-        page.locator('#dialog-title').filter(has_text='all media applications').wait_for()
+        page.locator('#dialog-title').filter(has_text='all services in mediabox-media').wait_for()
         job(page)
     page.locator('[data-do=action][data-key=backup]').click()
     job(page)
@@ -174,15 +226,15 @@ def controls(page):
 
 def refresh_storage(page):
     stage('Refreshing storage warnings and space while preserving an unsaved edit')
-    page.locator('nav a[href="#storage"]').click()
+    page.locator('nav a[href="#storage/mediabox-media"]').click()
     movies = page.locator('#storage input[name=MOVIEDIR]')
     edited = movies.input_value() + ' draft'
     movies.fill(edited)
     # Simulate a drive change for one response without touching the host filesystem.
-    state = page.evaluate("async () => (await fetch('/api/state')).json()")
+    state = page.evaluate("async () => (await fetch('/api/state?stack=mediabox-media')).json()")
     state['issues'] = ['Check the library disk']
     state['drives'] = [dict(path='/media/test', fs='ext4', readonly=True, free=2**30, total=2**32)]
-    page.route(URL+'/api/state', lambda route: route.fulfill(json=state), times=1)
+    page.route(URL+'/api/state?stack=mediabox-media', lambda route: route.fulfill(json=state), times=1)
     refresh = page.locator('[data-do=refresh]')
     refresh.click()
     page.locator('#issues').filter(has_text='Check the library disk').wait_for()
@@ -210,15 +262,15 @@ def find_folders(page):
         page.locator('#dialog [data-do=fill-folders]').wait_for()
     def path(key):
         return page.locator(f'#storage input[name={key}]').input_value()
-    original = {k:path(k) for k in ('MOVIEDIR','TVDIR','MUSICDIR','MISCDIR','DLDIR')}
+    original = {k:path(k) for k in ('MOVIEDIR','TVDIR','MUSICDIR','MISCDIR')}
     preview()
     assert 'Multiple matches' in page.locator('#dialog').inner_text()
-    assert page.locator('#dialog input[name=matched]').count() == 3
+    assert page.locator('#dialog input[name=matched]').count() == 2
     assert path('MOVIEDIR') == original['MOVIEDIR']
     page.locator('#dialog [data-do=fill-folders]').click()
     assert path('MOVIEDIR') == str(library/'MoViEs')
     assert path('TVDIR') == str(library/'TV Shows')
-    assert path('DLDIR') == str(library)
+    assert not page.locator('#storage input[name=DLDIR]').count()
     assert all(path(k) == original[k] for k in ('MUSICDIR','MISCDIR'))
     assert {p.name for p in library.iterdir()} == set(names)
     (library/'Music').rmdir()
@@ -227,7 +279,7 @@ def find_folders(page):
     preview()
     page.locator('#dialog input[value=MOVIEDIR]').uncheck()
     page.locator('#dialog [data-do=fill-folders]').click()
-    assert path('DLDIR') == str(library/'Downloads')
+    assert not page.locator('#storage input[name=DLDIR]').count()
     assert path('MUSICDIR') == str(library/'MP3')
     assert path('MISCDIR') == str(library/'misc')
     check_width(page)
@@ -235,13 +287,13 @@ def find_folders(page):
 
 def share(page, admin, household):
     stage('Enabling a separate household password and sharing only Jellyfin')
-    page.locator('nav a[href="#settings"]').click()
+    page.locator('nav a[href="#settings/mediabox-media"]').click()
     mode = page.locator('#refresh-mode')
     assert mode.input_value() == 'manual'
     mode.select_option('live')
-    page.locator('nav a[href="#home"]').click()
+    page.locator('nav a[href="#home/mediabox-media"]').click()
     page.locator('.bar small.status').filter(has_text='Live').wait_for()
-    page.locator('nav a[href="#settings"]').click()
+    page.locator('nav a[href="#settings/mediabox-media"]').click()
     assert mode.input_value() == 'live'
     mode.select_option('manual')
     form = page.locator('#household')
@@ -269,10 +321,10 @@ def verify_household(page, password):
 def restore(page, snapshot, player):
     stage('Restoring the saved configuration and verifying Jellyfin sign-in')
     page.bring_to_front()
-    page.locator('nav a[href="#maintenance"]').click()
+    page.locator('nav a[href="#maintenance/mediabox-media"]').click()
     page.locator(f'[data-do=restore][data-key="{snapshot}"]').click()
     job(page)
-    page.locator('nav a[href="#settings"]').click()
+    page.locator('nav a[href="#settings/mediabox-media"]').click()
     assert not page.locator('#sharing input[value=jellyfin]').is_checked()
     verify_player(player)
 
@@ -292,6 +344,7 @@ def main():
             provision(open_page(browser, PHONE, errors), admin, player)
             desktop = open_page(browser, DESKTOP, errors)
             login(desktop, admin)
+            compose_stack(desktop)
             snapshot = controls(desktop)
             refresh_storage(desktop)
             find_folders(desktop)

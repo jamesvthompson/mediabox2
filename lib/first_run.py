@@ -1,5 +1,4 @@
 """Optional local Jellyfin setup. Never retain a supplied password or token."""
-import getpass
 import http.client
 import json
 import secrets
@@ -90,34 +89,6 @@ class Jellyfin:
         print(f'Jellyfin is ready. Sign in at http://{self.host}:8096 and allow time for the first scan.')
 
 
-def guide(host,pick,ask):
-    api=Jellyfin(host)
-    print('Checking Jellyfin startup…',flush=True)
-    if api.ready():
-        print('Jellyfin is already set up. Manage libraries and existing accounts in the player.')
-        return
-    if pick('New Jellyfin server · create its first administrator?',{
-            'create':'Create the first account and add libraries',
-            'browser':'Use the browser instead (also for partially set up servers)'})!='create':
-        return
-    name=ask('Jellyfin administrator name','admin')
-    choice=pick('Which folders should Jellyfin scan?',{
-        'video':'Movies and TV','all':'Movies, TV and music','movies':'Movies only',
-        'tv':'TV only','music':'Music only','later':'Add libraries later in the browser'})
-    folders={'video':['movies','tv'],'all':list(LIBRARIES),'later':[]}.get(choice,[choice])
-    local_only=bool(folders) and pick('Where should Jellyfin get artwork and descriptions?',{
-        'auto':'Use Jellyfin defaults, including online providers',
-        'local':'Use local metadata and artwork in these libraries'})=='local'
-    for folder in folders:
-        print('Library',*LIBRARIES[folder][::2])
-    print('Use a unique password. Mediabox does not save it. Press Ctrl+C to cancel.')
-    password=getpass.getpass('New Jellyfin password: ')
-    require(password and password==getpass.getpass('Confirm password: '),
-            'Passwords must match. No account was created.')
-    if ask('Create the account and finish the Jellyfin wizard? [y/N]').lower() in ('yes','y'):
-        api.create(name,password,folders,local_only)
-
-
 # One first action for each enabled app. Keep authentication with its owner.
 TIPS = {
     'jellyfin':'Check Movies at /media/movies, TV at /media/tv and Music at /media/music.',
@@ -168,7 +139,7 @@ TIPS = {
     'tdarr':'Choose a test library and review the cache path before starting jobs.',
     'tdarr-node':'Confirm this worker appears as connected in Tdarr.',
     'tubesync':'Configure an authorized source and verify its output under /downloads.',
-    'uptimekuma':'Create the first account and add a monitor for your player.',
+    'uptimekuma':'Create the first account and add your first monitor.',
     'watchtower':'Check Watchtower logs for available updates. Install updates manually.',
     'wizarr':'Verify the player connection and review permissions before sharing invites.',
 }

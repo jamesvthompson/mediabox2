@@ -1,12 +1,14 @@
-# Connect your apps
+# Connect applications in a catalog stack
 
-Start on **Home**. Open each installed app, finish sign-in and set a unique password. Use the manager on a trusted LAN. The manager uses HTTPS, but the worker connects to application APIs over HTTP at the server’s local IPv4 address. Remote Docker contexts, proxy subpaths and custom TLS endpoints are unsupported.
+Open **Stacks**, select an app catalog stack and choose **Overview**. These optional helpers connect applications within that stack. For a project added through **Use Docker Compose**, configure links and service names in your own files and applications.
 
-## Play a title first
+Open each installed app, finish sign-in and set a unique password. Use the manager on a trusted LAN. The manager uses HTTPS, but the worker connects to application APIs over HTTP at the server’s local IPv4 address. Remote Docker contexts, proxy subpaths and custom TLS endpoints are unsupported.
 
-For a new Jellyfin server, choose **Home → Set up Jellyfin**. Enter a separate administrator name and password, select the libraries to scan and choose whether to use only local artwork and metadata. The manager sends the password to Jellyfin without saving it in its settings. If setup stops after account creation, sign in to Jellyfin to finish.
+## Optional media players
 
-For Plex, Emby or manual Jellyfin setup, choose the folders **inside the player**. The last column is for other containers on the media network.
+For a new Jellyfin server, choose **Overview → Set up Jellyfin**. Enter a separate administrator name and password, select the libraries to scan and choose whether to use only local artwork and metadata. The manager sends the password to Jellyfin without saving it in its settings. If setup stops after account creation, sign in to Jellyfin to finish.
+
+For Plex, Emby or manual Jellyfin setup, choose the folders **inside the player**. The last column is for other containers on the same stack network.
 
 | Player | Browser port and path | TV | Movies | Music | Other media | App address |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -64,7 +66,7 @@ Check for **MediaboxWorker** under Nodes. It connects to `http://tdarr:8266`, ke
 
 ## Optional dashboards
 
-The manager includes launchers. If you also want Homer or Dashy, choose one. Deployments regenerate its links and icons from public app metadata. Treat `homer` and `dashy` as public web roots. Keep notes, tokens and backups elsewhere. Each app still needs its own authentication.
+The catalog stack includes launchers. If you also want Homer or Dashy, choose one. Deployments regenerate its links and icons from public app metadata. Treat `homer` and `dashy` as public web roots. Keep notes, tokens and backups elsewhere. Each app still needs its own authentication.
 
 ## Upstream references
 
