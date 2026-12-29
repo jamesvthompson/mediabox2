@@ -1,0 +1,40 @@
+name: Individual app checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [rebuild]
+    paths:
+      - 'tests/catalog_smoke.py'
+      - '.github/workflows/catalog.yml'
+permissions:
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    outputs:
+      apps: ${{ steps.apps.outputs.names }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: apps
+        run: |
+          python3 -c 'from lib.settings import catalog; import json; print("names="+json.dumps(sorted(catalog())))' >> "$GITHUB_OUTPUT"
+  test:
+    needs: list
+    strategy:
+      fail-fast: false
+      max-parallel: 15
+      matrix:
+        app: ${{ fromJSON(needs.list.outputs.apps) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test a fresh installation
+        run: python3 -u tests/catalog_smoke.py "$APP"
+        env:
+          APP: ${{ matrix.app }}
+          COMPOSE_PROGRESS: quiet
