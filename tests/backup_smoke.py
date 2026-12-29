@@ -43,6 +43,10 @@ def roundtrip(base, source, image):
         # destination and the throwaway key are shared between backup and recovery.
         subprocess.run(['docker', 'run', '--rm', '--network', 'none',
                         '--user', f'{os.getuid()}:{os.getgid()}',
+                        # Running the CLI skips LinuxServer's init script, which normally
+                        # creates its private temporary directory and fixes config ownership.
+                        '--tmpfs', '/run/duplicati-temp:rw,mode=1777',
+                        '--tmpfs', '/config:rw,mode=1777',
                         '-e', 'HOME=/tmp', '-e', 'XDG_CONFIG_HOME=/tmp', '-e', 'MB_TEST_KEY',
                         '-v', f'{dest}:/vault', '-v', mount, '--entrypoint', '/bin/sh', image,
                         '-ec', 'exec /app/duplicati/duplicati-cli "$@" --passphrase="$MB_TEST_KEY"',

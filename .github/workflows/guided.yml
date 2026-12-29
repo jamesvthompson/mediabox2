@@ -1,0 +1,37 @@
+name: Guided stacks
+on:
+  workflow_dispatch:
+  push:
+    branches: [web-manager, main]
+    paths:
+      - '.github/workflows/guided.yml'
+      - 'tests/guided_smoke.py'
+      - 'tests/catalog_smoke.py'
+      - 'tests/web_guest.py'
+      - 'tests/web_fresh.sh'
+      - 'install.sh'
+      - 'compose.base.yml'
+      - 'lib/**'
+      - 'modules/*.yml'
+      - 'manager/**'
+      - 'web/app.js'
+permissions:
+  contents: read
+jobs:
+  ubuntu:
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [cloud, books, office, organizer, protection]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check guided selections against the shipped installer
+        run: python3 tests/guided_smoke.py --check-presets
+      - name: Deploy a complete stack in a clean Ubuntu guest
+        run: bash tests/web_fresh.sh
+        env:
+          MB_GUEST_APP: guided-${{ matrix.stack }}

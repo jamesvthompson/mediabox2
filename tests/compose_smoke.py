@@ -180,6 +180,7 @@ def lifecycle(tier):
             wait_for(host,port,'/ping', b'OK')
     stats(containers())
     if tier=='standard':
+        subprocess.run([sys.executable, 'tests/soak.py', project,'--seconds','3','--interval','1'],check=True)
         assert api.state()['setup']['connections'], 'First-run connections incomplete'
     run('doctor')
     run('gpu-test')

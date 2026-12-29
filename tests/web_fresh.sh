@@ -135,6 +135,12 @@ fi
 guest "curl -fsSL --retry 4 https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh -o install.sh"
 # Avoid logging the one-time code. Do not add the Ubuntu account to the Docker group.
 guest "set -o pipefail; MB_REPOSITORY=$GITHUB_REPOSITORY bash install.sh --accept-host-setup $options --revision $GITHUB_SHA | sed '/^One-use pairing code/,\$d'"
+if [[ $app == guided-* ]]; then
+    tar -C "$src" --exclude=__pycache__ -cf - lib modules compose.base.yml tests/{guided_smoke,catalog_smoke,web_guest}.py |
+        guest 'mkdir src && tar -C src -xf -'
+    guest "cd src && MB_FRESH_GUEST=1 python3 -u tests/guided_smoke.py '$app'"
+    exit 0
+fi
 if [[ -n $app ]]; then
     smoke=tests/catalog_smoke.py
     if [[ $app == gluetun || $app == tailscale ]]; then smoke=tests/network_smoke.py; fi

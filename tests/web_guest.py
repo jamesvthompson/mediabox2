@@ -178,6 +178,21 @@ def install(api):
     password = secret(PLAYER)
     api.job('action', {'action': 'jellyfin', 'username': 'MediaboxFixture',
                        'password': password, 'libraries': ['movies'], 'localOnly': True})
+    from datetime import datetime, timedelta, timezone
+    when = (datetime.now(timezone.utc)+timedelta(seconds=80)).strftime('%H:%M')
+    api.job('action', dict(action='backup-policy', frequency='daily', time=when, export=False))
+    def scheduled():
+        data = api.state()
+        jobs = [j for j in data['jobs'] if j['action']=='scheduled-backup']
+        if jobs and jobs[0]['status']=='failed':
+            raise AssertionError('Scheduled backup failed')
+        if jobs and jobs[0]['status']=='success' and data['backupPolicy']['lastSuccess']:
+            return data
+    backed = wait_for(scheduled, 'real scheduled backup', 180)
+    assert any(b['automatic'] for b in backed['backups'])
+    api.job('action', dict(action='backup-policy', frequency='off', time='03:00', export=False))
+    assert not api.state()['backupPolicy']['next']
+    print('Timed backup ran in the manager, verified its snapshot and resumed the stack')
     public = json.dumps(api.state())
     assert password not in public and ADMIN.read_text() not in public
     api.request('logout', {})
@@ -204,6 +219,7 @@ def import_legacy(api):
     assert info['targets'] == ['sonarr', 'radarr'] and info['manual'] == ['homer']
     plan = api.request('plan', dict(stack=name, config=state['config'], legacy=str(OLD),
                                     legacyServices=['sonarr']))
+    assert not plan.get('autoConnect')
     assert plan['add'] == ['sonarr']
     assert plan['paths'] == {key: LEGACY_PATHS[key] for key in ('DLDIR', 'TVDIR')}
     assert all(app in ' '.join(plan['warnings']) for app in ('radarr', 'homer'))
