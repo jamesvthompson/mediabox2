@@ -95,75 +95,146 @@ def verify_player(password):
         client.close()
 
 
-def provision(page, admin, player):
-    stage('Pairing a phone and opening the project overview')
-    pairing = ROOT/'web/pairing'
-    form = page.locator('#pair')
-    form.locator('input[name=code]').fill(pairing.read_text().strip())
-    check_width(page)
-    credentials(form, admin)
-    page.locator('[data-do=new-stack]').wait_for()
-    assert not pairing.exists()
-    assert page.locator('[data-do=new-compose],[data-do=new-import]').count() == 2
+def setup_choices(page):
+    stage('Checking first-run choices and import access with advanced options folded away')
+    guide = page.locator('[data-do=new-stack][data-key=guide]')
+    browse = page.locator('[data-do=new-stack][data-key=browse]')
+    back = page.locator('[data-do=setup-back]')
+    proceed = page.locator('#choose-storage')
+    selected = page.locator('input[name=app]:checked')
+
+    def answer(key):
+        page.locator(f'[data-do=answer][data-key={key}]').click()
+
+    def preset(key):
+        page.locator(f'[data-do=preset][data-key={key}]').click()
+
+    def choices():
+        return set(selected.evaluate_all('inputs => inputs.map(x => x.value)'))
+
+    guide.wait_for()
+    assert browse.is_visible()
+    assert page.locator('#stack-name [name=stack]').input_value() == 'my-stack'
+    assert not page.locator('#stack-name [name=stack]').is_visible()
+    assert not page.locator('[data-do=new-compose]').is_visible()
+    assert not page.locator('[name=app]').count()
     page.locator('[data-do=new-import]').click()
     assert '--legacy' in page.locator('#dialog').inner_text()
     page.locator('#dialog [data-do=close]').first.click()
     check_width(page)
-    page.locator('[data-do=new-stack]').click()
-    assert page.locator('[name=stack]').input_value() == 'my-stack'
-    page.locator('#name-stack button[type=submit]').click()
-    page.locator('[name=preset][value=custom]').wait_for()
-    assert page.locator('[name=preset][value=custom]').is_checked()
-    assert page.locator('#customize').evaluate('node => node.open')
-    assert not page.locator('[name=app]:checked, [name=app][value=overseerr], [name=app][value=minio]').count()
-    assert page.locator('#choose-storage').is_disabled()
-    assert not page.locator('#player').is_visible()
-    page.locator('[name=app][value=tdarr-node]').check()
-    assert '2 apps selected' in page.locator('#selection-count').inner_text()
-    stage('Checking a monitoring collection without a player or media folders')
-    page.locator('[name=preset][value=monitoring]').check()
-    assert not page.locator('#player').is_visible()
-    page.locator('#choose-storage').click()
+
+    stage('Following the guide and changing an answer before choosing a stack')
+    guide.click()
+    answer('media')
+    answer('automate')
+    answer('complete')
+    assert page.locator('[data-do=preset]').count() == 1
+    preset('complete')
+    page.locator('[name=player][value=jellyfin]').check()
+    page.locator('[name=client][value=sabnzbd]').check()
+    proceed.click()
+    assert page.locator('#storage input[name=DLDIR]').is_visible()
+    page.locator('#review').click()
+    page.locator('#apply').wait_for()
+    plan = page.locator('#dialog .diff').first.inner_text()
+    assert all(name in plan for name in ('Jellyfin', 'SABnzbd', 'Sonarr', 'Radarr', 'Prowlarr',
+                                         'Seerr', 'Bazarr', 'Uptime Kuma'))
+    check_width(page)
+    page.locator('#dialog [data-do=close]').first.click()
+    page.locator('#storage [data-do=back]').click()
+    back.click()  # Recommendation
+    back.click()  # Automation options
+    back.click()  # Existing library or automation
+    answer('essential')
+    assert page.locator('[data-do=preset][data-key=essential]').is_visible()
+    back.click()
+    back.click()
+    answer('monitoring')
+    preset('monitoring')
+    assert not page.locator('[name=player], [name=client]').count()
+    assert choices() == {'dozzle', 'uptimekuma'}
+    proceed.click()
     page.locator('#apply').wait_for()
     assert 'Dozzle' in page.locator('#dialog').inner_text()
     assert not page.locator('#storage, [name=gpu], [name=channel]').count()
     check_width(page)
     page.locator('#dialog [data-do=close]').first.click()
-    stage('Requiring an explicit server choice for every media collection')
-    page.locator('#media-choices summary').first.click()
-    selected = page.locator('input[name=app]:checked')
-    player_select = page.locator('#player')
-    proceed = page.locator('#choose-storage')
-    for collection in ('essential','standard','family'):
-        page.locator(f'[name=preset][value={collection}]').check()
+    back.click()  # Recommendation
+    back.click()  # Goal
+    back.click()  # Start
+
+    stage('Browsing templates and picking individual apps with dependencies')
+    browse.click()
+    page.locator('[data-do=preset][data-key=custom]').wait_for()
+    assert page.locator('[data-do=preset]').count() == 6
+    check_width(page)
+    preset('custom')
+    assert page.locator('#customize').evaluate('node => node.open')
+    assert not page.locator('[name=app]:checked, [name=app][value=overseerr], [name=app][value=minio]').count()
+    assert proceed.is_disabled()
+    assert not page.locator('[name=player], [name=client]').count()
+    page.locator('[name=app][value=tdarr-node]').check()
+    assert '2 apps selected' in page.locator('#selection-count').inner_text()
+    assert proceed.is_enabled()
+    back.click()
+
+    stage('Requiring a deliberate server choice for every media stack')
+    automation = {'sonarr', 'radarr', 'prowlarr'}
+    family = automation | {'seerr'}
+    for key, apps in [('essential', set()), ('standard', automation),
+                      ('complete', family | {'bazarr', 'uptimekuma'}), ('family', family)]:
+        preset(key)
+        assert choices() == apps
         assert not page.locator('#customize').evaluate('node => node.open')
-        assert player_select.input_value() == '' and proceed.is_disabled()
+        assert page.locator('[name=player]').count() == 3
+        assert page.locator('[name=client]').count() == (4 if apps else 0)
+        assert not page.locator('[name=player]:checked, [name=client]:checked').count()
         assert 'Choose Plex, Jellyfin or Emby' in page.locator('#selection-names').inner_text()
-        assert not {'plex','jellyfin','emby'}.intersection(selected.evaluate_all('xs => xs.map(x => x.value)'))
+        assert proceed.is_disabled()
+        check_width(page)
+        if key != 'family':
+            back.click()
+
+    stage('Switching servers and clients while keeping custom app choices')
     page.locator('#customize summary').first.click()
-    add_on=page.locator('[name=app][value=uptimekuma]')
+    add_on = page.locator('[name=app][value=uptimekuma]')
     add_on.check()
     assert proceed.is_disabled()
-    player_select.select_option('emby')
+    page.locator('[name=player][value=emby]').check()
+    assert 'Choose a downloader' in page.locator('#selection-names').inner_text()
+    assert proceed.is_disabled()
+    page.locator('[name=client][value=sabnzbd]').check()
     assert proceed.is_enabled() and add_on.is_checked()
     page.locator('[name=app][value=emby]').uncheck()
-    assert proceed.is_disabled() and player_select.input_value() == ''
-    add_on.uncheck()
-    player_select.select_option('emby')
+    assert proceed.is_disabled() and not page.locator('[name=player]:checked').count()
+    page.locator('[name=player][value=emby]').check()
+    page.locator('[name=app][value=sabnzbd]').uncheck()
+    assert proceed.is_disabled() and not page.locator('[name=client]:checked').count()
+    page.locator('[name=client][value=sabnzbd]').check()
     proceed.click()
     page.locator('#storage [data-do=back]').click()
-    assert player_select.input_value() == 'emby'
-    player_select.select_option('')
-    assert proceed.is_disabled()
-    page.locator('#player').select_option('plex')
-    page.locator('#client').select_option('nzbget')
-    assert set(selected.evaluate_all('inputs => inputs.map(x => x.value)')) == {
-        'plex', 'prowlarr', 'nzbget', 'radarr', 'sonarr', 'seerr'}
-    page.locator('[name=preset][value=essential]').check()
-    page.locator('#player').select_option('jellyfin')
-    assert selected.count() == 1 and selected.first.get_attribute('value') == 'jellyfin'
+    assert page.locator('[name=player][value=emby]').is_checked()
+    assert page.locator('[name=client][value=sabnzbd]').is_checked()
+    page.locator('[name=player][value=plex]').check()
+    page.locator('[name=client][value=nzbget]').check()
+    assert choices() == family | {'plex', 'nzbget', 'uptimekuma'}
+    back.click()
+    preset('essential')
+    page.locator('[name=player][value=jellyfin]').check()
+    assert choices() == {'jellyfin'}
     check_width(page)
-    page.locator('#choose-storage').click()
+    proceed.click()
+
+
+def provision(page, admin, player):
+    stage('Pairing a phone and opening the installer')
+    pairing = ROOT/'web/pairing'
+    form = page.locator('#pair')
+    form.locator('input[name=code]').fill(pairing.read_text().strip())
+    check_width(page)
+    credentials(form, admin)
+    setup_choices(page)
+    assert not pairing.exists()
     assert not page.locator('#storage input[name=DLDIR]').count()
     assert page.locator('#storage input[name=MOVIEDIR]').input_value().startswith(str(ROOT/'appdata/content')+'/')
     check_width(page)
@@ -177,6 +248,15 @@ def provision(page, admin, player):
     access.locator('summary').click()
     stage('Installing Jellyfin from the phone review screen')
     job(page, '#apply', 'apply')
+    page.locator(LAUNCH).wait_for()
+    assert page.url == URL+'/#home/my-stack'
+    assert page.locator(LAUNCH).get_attribute('target') == '_blank'
+    page.locator('#launcher-settings > summary').click()
+    assert page.locator('[data-do=update-all]').is_visible()
+    assert page.locator('[data-do=catalog]').is_visible()
+    check_width(page)
+    page.keyboard.press('Escape')
+    assert not page.locator('[data-do=update-all]').is_visible()
     page.locator('#setup-jellyfin').click()
     stage('Creating and testing the first Jellyfin account')
     form = page.locator('#jellyfin')
@@ -193,10 +273,35 @@ def provision(page, admin, player):
     page.close()
 
 
+def launcher(page):
+    stage('Returning to app links and reviewing updates from Settings')
+    page.locator(LAUNCH).wait_for()
+    assert page.url == URL+'/#home/my-stack'
+    menu = page.locator('#launcher-settings > summary')
+    assert not page.locator('[data-do=update-all]').is_visible()
+    menu.click()
+    assert 'Add apps' in page.locator('#launcher-settings [data-do=catalog]').inner_text()
+    assert 'Update stack' in page.locator('#launcher-settings [data-do=update-all]').inner_text()
+    page.locator('[data-do=update-all]').click()
+    page.locator('#apply').wait_for()
+    assert 'Jellyfin' in page.locator('#dialog .diff').first.inner_text()
+    page.locator('#dialog [data-do=close]').first.click()
+    menu.click()
+    page.locator('[data-do=catalog]').click()
+    page.locator('[data-do=add][data-key=uptimekuma]').wait_for()
+    check_width(page)
+    page.goto(URL)
+    page.locator(LAUNCH).wait_for()
+    page.locator('a[href="#stacks"]').click()
+
+
 def compose_stack(page):
-    stage('Registering and deploying an unrelated Compose project')
+    stage('Registering and deploying an unrelated Compose project from Advanced')
     source = Path.home() / 'sample/compose.yaml'
     before = source.read_bytes()
+    page.locator('#advanced > summary').wait_for()
+    assert not page.locator('[data-do=new-compose]').is_visible()
+    page.locator('#advanced > summary').click()
     page.locator('[data-do=new-compose]').click()
     assert page.locator('#register [name=stack]').input_value() == 'sample'
     assert page.locator('#register textarea[name=files]').input_value() == 'compose.yaml'
@@ -235,6 +340,7 @@ def controls(page):
         job(page)
         assert page.locator(LAUNCH).count() == int(action == 'start')
     stage('Creating a manual backup')
+    page.locator('#launcher-settings > summary').click()
     page.locator('nav a[href="#maintenance/my-stack"]').click()
     for action in ('stop','start'):
         page.locator(f'[data-do={action}][data-key=""]').click()
@@ -314,6 +420,7 @@ def share(page, admin, household):
     mode.select_option('live')
     page.locator('nav a[href="#home/my-stack"]').click()
     page.locator('.bar small.status').filter(has_text='Live').wait_for()
+    page.locator('#launcher-settings > summary').click()
     page.locator('nav a[href="#settings/my-stack"]').click()
     assert mode.input_value() == 'live'
     mode.select_option('manual')
@@ -333,7 +440,8 @@ def verify_household(page, password):
     assert page.locator('[data-launch]').count() == 1
     assert page.locator(LAUNCH).get_attribute('href') == f'http://{HOST}:8096/'
     page.goto(URL+'/#settings')
-    assert not page.locator('nav, [data-do=app], #preferences, #sharing, #job').count()
+    assert not page.locator('nav, [data-do=app], #launcher-settings, [data-do=update-all], '
+                            '[data-do=catalog], #preferences, #sharing, #job').count()
     page.locator('#logout').click()
     page.locator('#login').wait_for()
     page.close()
@@ -342,6 +450,7 @@ def verify_household(page, password):
 def restore(page, snapshot, player):
     stage('Restoring the saved configuration and verifying Jellyfin sign-in')
     page.bring_to_front()
+    page.locator('#launcher-settings > summary').click()
     page.locator('nav a[href="#maintenance/my-stack"]').click()
     page.locator(f'[data-do=restore][data-key="{snapshot}"]').click()
     job(page)
@@ -365,6 +474,7 @@ def main():
             provision(open_page(browser, PHONE, errors), admin, player)
             desktop = open_page(browser, DESKTOP, errors)
             login(desktop, admin)
+            launcher(desktop)
             compose_stack(desktop)
             snapshot = controls(desktop)
             refresh_storage(desktop)

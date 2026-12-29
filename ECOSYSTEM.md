@@ -1,27 +1,27 @@
-# Choosing applications
+# Compare stacks and apps
 
-Each stack has a name and its own service controls. You can run an existing Compose project alongside any number of catalog stacks. Plan distinct host ports and writable storage for each stack.
+Choose **Guide me** to get a recommendation based on what you want to do. **Browse stacks** shows all six options. You can adjust any selection under **Customize apps** before installing.
 
-| Starting point in Stacks | Best fit |
-| --- | --- |
-| **Choose applications** | Select individual catalog apps or a collection and let the manager prepare storage and settings. |
-| **Use Docker Compose** | Keep your own project files, services, profiles, networks, volumes and builds. Approve a trusted project folder with `--project` first. |
-| **Import Mediabox** | Copy selected applications from an original [tom472/mediabox](https://github.com/tom472/mediabox) server. Follow the [migration instructions](README.md#import-an-original-mediabox-server). |
+| Choose | When you want to… | What you get |
+| --- | --- | --- |
+| **Stream your library** | Play movies and shows you already own. | Your choice of Plex, Jellyfin or Emby. |
+| **Automated library** | Download and organize new movies and shows. | A media server, Sonarr for shows, Radarr for movies, Prowlarr for search sources and a download client. |
+| **Family requests** | Let household members request shows and movies. | Automated library plus Seerr for requests. |
+| **Complete media** | Handle requests, add subtitles and check service availability. | Family requests plus Bazarr for subtitles and Uptime Kuma for monitoring. |
+| **Server monitoring** | Check whether services are reachable and inspect container logs. | Uptime Kuma and Dozzle. Dozzle needs Docker socket access. |
+| **Pick individual apps** | Build your own stack or run a single tool. | An empty selection. The manager includes dependencies for the apps you choose. |
 
-For an existing Compose project, start with **Review registration**. This lets you inspect services, ports and storage before starting anything. Keep your project's original name, file order, profiles and environment file. Review elevated permissions and build contexts. The worker has Docker access. A privileged service or Docker socket mount can give an application control of the host.
+The first four stacks require you to choose a media server, even when you customize them. For downloads, select SABnzbd or NZBGet for Usenet, or a [PIA VPN](ovpn/README.md) client for torrents. No server or download client is preselected. Monitoring, individual apps and existing Compose projects have no player requirement.
 
-## Catalog collections
+After installation, open apps from **Your apps**. Use **Settings → Add apps** to expand a stack later. To replace a media server, add its replacement before removing the last one. The catalog contains 51 service templates, including six compatibility entries hidden from fresh selections.
 
-**Custom** starts empty. **Player**, **Automation** and **Family** require an explicit choice of Plex, Jellyfin or Emby. Customizing a media collection keeps that requirement. You can add a second server before removing the first. Monitoring, standalone custom applications and existing Compose projects have no player requirement. The catalog contains 51 service templates, including six compatibility entries hidden from fresh selections. Additional GPU fragments apply only when selected. The manager starts the chosen services and their dependencies.
+## Bring an existing project
 
-| Collection | Included applications |
-| --- | --- |
-| Monitoring | Uptime Kuma and Dozzle. Dozzle reads container logs through the Docker socket. Choose Uptime Kuma alone in Custom if you only need availability checks. |
-| Player | One of Jellyfin, Plex or Emby. Use your existing library. |
-| Automation | A player, Sonarr, Radarr, Prowlarr and one download client. |
-| Family | Automation plus Seerr for household requests. |
+Choose **Import Mediabox** to copy selected applications from an original [tom472/mediabox](https://github.com/tom472/mediabox) server. Follow the [migration instructions](README.md#import-an-original-mediabox-server).
 
-Applications outside the catalog, such as a web app with PostgreSQL, can run through **Use Docker Compose**. Each project keeps its own restart policy and configuration. See [backup coverage](RECOVERY.md) before adding persistent data.
+For an existing Compose project, such as a web app with PostgreSQL, [approve a trusted project folder](README.md#register-a-compose-project) with `--project`. Open **Stacks → Advanced → Use Docker Compose**. Keep the original name, file order, profiles and environment file. Choose **Review registration** to inspect services, ports and mounts before starting anything. Plan distinct host ports and writable storage for each stack.
+
+Review elevated permissions and build contexts. The worker has Docker access. A privileged service or Docker socket mount can give an application control of the host. Each project keeps its own restart policy and configuration. See [backup coverage](RECOVERY.md) before adding persistent data.
 
 ## Optional media features
 

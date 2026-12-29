@@ -2,7 +2,7 @@
 
 [![Web manager](https://github.com/jamesvthompson/mediabox2/actions/workflows/web.yml/badge.svg?branch=web-manager)](https://github.com/jamesvthompson/mediabox2/actions/workflows/web.yml)
 
-Manage Docker Compose stacks on a home server from your phone or computer. Create a stack from the application catalog, register a trusted Compose directory, or bring over an [original Mediabox installation](#import-an-original-mediabox-server). Each project has its own name, settings and controls. Media stacks require you to choose Plex, Jellyfin or Emby. Other stacks run independently.
+Run and open your home server apps from a phone or computer. A **stack** is a group of Docker apps you manage together. Answer a few questions, choose a ready-made stack or [import an original Mediabox installation](#import-an-original-mediabox-server). Each stack has its own settings and controls.
 
 Only two management containers run alongside your projects. The HTTPS interface talks to a private worker over a local socket. Only the worker needs Docker access. The installer builds both images locally. No host application runtime or extra dashboard is required.
 
@@ -19,17 +19,26 @@ If Docker is missing the installer asks before installing Ubuntu Docker Engine a
 
 1. Open the HTTPS URL from the installer. Compare the certificate fingerprint with the one printed in the terminal before trusting the self-signed certificate.
 2. Enter the one-use pairing code and create an administrator password. Keep both private. Administrator access can deploy code with control over the server.
-3. Choose how to add your first project. Return to **Stacks** to add more.
+3. To create a new stack, keep the suggested name (`my-stack` for the first stack) or open **Stack name** to give it a unique lowercase name. If you're moving an existing Mediabox server, choose **Import Mediabox**.
 
 To install from a checkout, run `bash install.sh` in the repository. A standalone installer downloads this development branch by default. Use `--revision` with a full commit ID to pin the source. A fork can set `MB_REPOSITORY=owner/repository` with its own `--revision`. Always verify the source before installing.
 
 ## Create a stack from applications
 
-Give the stack a unique lowercase name. Select individual apps or start with a collection. For Player, Automation or Family, choose a media server before continuing. None is preselected. To replace the last server later, add its replacement first. Review dependencies, published ports, storage and warnings before applying. A monitoring stack can run without a player or media folders. Applications keep their own accounts. Follow each app's setup hints and check its status after deployment.
+1. Choose **Guide me** for a recommendation or **Browse stacks** to compare [the options](ECOSYSTEM.md).
+2. Choose your stack. For example, **Stream your library** plays files you already have. **Server monitoring** watches services and logs without requiring a player or media folders.
+3. For a media stack, choose Plex, Jellyfin or Emby. If the stack includes downloads, choose a download client too. Neither choice has a default. Use **Customize apps** to adjust the selection.
+4. Check any requested folders and credentials. Review the apps, dependencies, ports, storage permissions and warnings before installing.
+
+## Open and manage your apps
+
+After installation, **Your apps** shows the stack's app links. Select an app to open it in a new tab and finish its own sign-in or setup. Returning to the manager's base URL opens the last catalog stack you visited in this browser when available. Use **Stacks** to switch or add projects.
+
+As administrator, open **Settings → Add apps** to browse the catalog or **Settings → Update stack** to review updates for the current stack. Apply the changes when ready. To replace your only media server, add its replacement first.
 
 Only one application can publish the same address, port and protocol at a time. Catalog templates supply standard ports. Use a Compose project when you want custom ports, builds or networks.
 
-- [Applications and collections](ECOSYSTEM.md)
+- [Compare stacks and apps](ECOSYSTEM.md)
 - [Storage and multiple drives](STORAGE.md)
 - [Application connections](INTEGRATIONS.md)
 - [Hardware acceleration](HARDWARE.md)
@@ -43,12 +52,12 @@ Approve a dedicated trusted folder on the server. Use one `--project` argument p
 bash mediabox-install.sh --project /srv/projects/photos --project /srv/projects/monitoring
 ```
 
-1. Open **Stacks** and choose **Use Docker Compose**. Select the folder and match the original project name if it is already running.
+1. Open **Stacks → Advanced → Use Docker Compose**. Select the folder and match the original project name if it is already running.
 2. Confirm the file order, profiles and optional environment filename. Use relative filenames within the approved folder. The default environment file is `.env` when present. Make required variables explicit because the worker cannot inherit your interactive shell.
 3. Review services, permissions, ports and mounts. **Register** records the configuration and leaves containers alone. **Deploy** reads the source files and runs Compose. **Update** pulls available images first.
 4. Use service or stack controls for Start, Stop, Restart and Logs. The manager respects the project's restart policies. **Forget stack** removes the registration while keeping source files, containers and saved configurations. Remove the worker's folder access separately with `--remove-project /srv/projects/photos`.
 
-The worker mounts approved project folders read-only. Docker itself can still grant deployed containers write access to host paths requested by Compose. Use only trusted projects. Existing unregistered stacks remain visible without being managed. The worker checks project ownership and rechecks the rendered model before applying a plan. Services removed from a definition are left in place for manual review.
+The worker mounts approved project folders read-only. Docker itself can still grant deployed containers write access to host paths requested by Compose. Use only trusted projects. **Advanced** also lists detected projects that the manager doesn't control. The worker checks project ownership and rechecks the rendered model before applying a plan. Services removed from a definition are left in place for manual review.
 
 Keep Compose files, local build inputs, configuration and secret files available to the worker. Bind mount sources must exist on the Docker host. Projects relying on external local paths, interactive credentials, remote Docker contexts or features unsupported by the bundled Compose client may need adjustment. Edit Compose files on the server, then review and deploy again. To change the list of files, profiles or environment filename, forget the registration and register again.
 
@@ -85,7 +94,7 @@ The importer expects one original Compose file and its original `.env`. Customiz
 - Use the administration account only on your trusted LAN. Household access exposes explicitly shared catalog launchers. Each application still handles its own login.
 - Refresh status on demand or turn on live refresh while viewing the web interface. One management operation runs at a time. Submitted jobs continue if you close the page.
 - Protect the whole management directory, especially the worker's resolved configuration and snapshots. [Catalog backups](RECOVERY.md) include supported application folders and settings. Back up media and the manager separately.
-- To update, rerun the reviewed installer using the same account, directory, IP and port. It retains granted paths, account settings and certificates when possible. Keep mounted storage available. Use `--repair-code` to reset management logins and issue a new pairing code if necessary.
+- To update the manager itself, rerun the reviewed installer using the same account, directory, IP and port. It retains granted paths, account settings and certificates when possible. Keep mounted storage available. Use `--repair-code` to reset management logins and issue a new pairing code if necessary.
 - See [verification and test coverage](TESTING.md) for the Ubuntu, browser and application checks.
 
 ## Attribution

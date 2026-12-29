@@ -22,7 +22,7 @@ Before applying a changed Compose model, the manager also saves the previous reg
 
 The default `my-stack` stack stores its data in `~/mediabox-web/appdata`. Other catalog stacks use `~/mediabox-web/appdata/projects/<stack>`. Paths below are relative to the selected stack's data directory.
 
-1. In **Maintenance → Backups**, choose **Check backup space**. A new copy must fit before the manager can remove expired automatic copies.
+1. From **Your apps**, open **Settings → Maintenance**. Under **Backups**, choose **Check backup space**. A new copy must fit before the manager can remove expired automatic copies.
 2. Choose **Create backup**. The manager pauses running applications in this stack, copies and verifies their data in `backups/`, then resumes those applications. Allow for an interruption.
 3. Check **Task history** and verify the applications resumed. Under **Settings → Automatic backups**, keep 1–100 automatic copies or use 0 to keep all. The default is three. Cleanup runs after successful changes that create an automatic backup. Manual copies remain available.
 

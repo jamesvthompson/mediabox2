@@ -1,6 +1,6 @@
 # Optional video acceleration on Ubuntu
 
-Open **Stacks** and select the catalog stack that runs your player. The encoder controls appear for Jellyfin and Plex. Projects registered through **Use Docker Compose** keep device mappings in their own Compose files.
+Open **Stacks** and select the catalog stack that runs your player. The encoder controls appear for Jellyfin and Plex. Projects registered through **Advanced → Use Docker Compose** keep device mappings in their own Compose files.
 
 Start with **Software only**. Direct play usually needs no encoder. If a client often needs a different codec or resolution, Mediabox can pass a GPU to Jellyfin and Plex. One selection applies to both players within that catalog stack. Emby uses its own settings.
 
@@ -19,7 +19,7 @@ For Intel and AMD, Mediabox matches the vendor to the first available Linux DRM 
 
 ## Enable and verify
 
-1. During setup, choose **Playback → Hardware acceleration** on the storage step. After installation, use **Settings → Playback → Hardware acceleration**, then **Review changes → Apply changes**.
+1. During setup, choose **Playback → Hardware acceleration** on the storage step. After installation, open **Settings → Server settings** from **Your apps** and select **Playback → Hardware acceleration**, then **Review changes → Apply changes**.
 2. Start each installed Jellyfin and Plex server. Choose **Maintenance → Test encoder** and open the task in **Task history**. Check the result for each player and note the render path for Intel or AMD.
 3. In Jellyfin’s dashboard playback settings, choose VA-API with the reported path or NVIDIA NVENC. Enable only supported codecs. In Plex, enable hardware acceleration under **Settings → Transcoder** with an eligible Plex Pass account.
 4. Play a known title from a second device and force a lower bitrate. Check the player’s activity or transcoding logs for hardware use. A direct-play session skips the encoder.

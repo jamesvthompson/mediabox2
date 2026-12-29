@@ -1,10 +1,10 @@
 # PIA profile setup
 
-These instructions cover the optional Deluge VPN and qBittorrent VPN catalog templates. Open **Stacks** and select the relevant catalog stack. For a project registered through **Use Docker Compose**, manage VPN configuration through its own project files.
+These instructions cover the optional Deluge VPN and qBittorrent VPN catalog templates. Open **Stacks** and select the relevant catalog stack. For a project registered through **Advanced → Use Docker Compose**, manage VPN configuration through its own project files.
 
 Use a supported PIA subscription and check that the Ubuntu host has a working `/dev/net/tun` before installing. The two client containers need NET_ADMIN. The private worker includes the OpenVPN profile helper, OpenSSL and curl.
 
-1. Select a VPN client in setup or add one from **Applications**. Provide your PIA credentials in the administrator session. Keep provider credentials separate from the download client’s web login.
+1. Select a VPN client in setup or open **Settings → Add apps** from **Your apps**. Provide your PIA credentials in the administrator session. Keep provider credentials separate from the download client’s web login.
 2. Choose **Load regions from PIA** or supply the provider’s exact region name. Loading the list contacts PIA. Check port forwarding availability with the provider if needed.
 3. Review the plan and apply. For a new profile, the worker retrieves [PIA’s strong OpenVPN archive](https://www.privateinternetaccess.com/openvpn/openvpn-strong.zip) over HTTPS and validates the selected configuration and certificates. It preserves existing profiles. Review the [Binhex provider setup](https://github.com/binhex/arch-qbittorrentvpn#openvpn) if validation fails.
 4. Sign in to the download client and keep transfers paused until you have checked the connection.

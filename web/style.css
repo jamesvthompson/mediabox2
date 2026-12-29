@@ -121,7 +121,7 @@ nav a[aria-current] { color:var(--accent); background:#1c4148; font-weight:610 }
 .bar>span .ico { color:var(--green) }
 .page-title { gap:14px; margin:30px 0 26px }
 .section-title { margin:32px 0 15px }
-.panel,.feature,.stats a,.stats.overview>div,.launch,.app-card,.preset { background:#fff; border:1px solid var(--line); border-radius:var(--round); box-shadow:var(--shadow) }
+.panel,.feature,.stats.overview>div,.launch,.app-card,.preset { background:#fff; border:1px solid var(--line); border-radius:var(--round); box-shadow:var(--shadow) }
 .panel,.feature { padding:clamp(17px,2.2vw,26px); margin-top:20px }
 .panel>.section-title:first-child { margin-top:0 }
 .panel .section-title:last-child,.panel .field:last-child { margin-bottom:0 }
@@ -145,11 +145,10 @@ meter::-webkit-meter-optimum-value { background:var(--green) }
 .job.done { color:#225e52; background:#eaf7f1; border-color:#d4eae0 }
 .job.working { color:#244f64; background:#e9f4fa; border-color:#d2e3ed }
 .stats,.presets { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px }
-.stats a,.stats.overview>div { display:flex; gap:14px; align-items:center; padding:clamp(15px,1.8vw,24px) }
+.stats.overview>div { display:flex; gap:14px; align-items:center; padding:clamp(15px,1.8vw,24px) }
 .stats strong { font-size:clamp(1.25rem,2.1vw,1.66rem); line-height:1.25; font-variant-numeric:tabular-nums; letter-spacing:-.035em }
 .stats small { margin-top:3px }
-.stats a>.ico { margin-left:auto; color:#789093 }
-.stats a:hover,.app-card:hover,.launch:hover,.preset:hover { border-color:#a6c9bf }
+.app-card:hover,.launch:hover,.preset:hover { border-color:#a6c9bf }
 .stat-symbol { display:grid; place-items:center; width:46px; height:46px; flex:none; border-radius:12px; background:var(--mint); color:var(--green) }
 .stat-symbol .ico { width:23px; height:23px }
 .stats>:nth-child(2) .stat-symbol { color:#3b61a3; background:#e6efff }
@@ -175,7 +174,6 @@ meter::-webkit-meter-optimum-value { background:var(--green) }
 .row.service .buttons { margin-top:0; gap:7px; flex-shrink:0 }
 .row.service button { padding:9px 11px }
 .service .status { margin-left:8px }
-#media-choices .presets { grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)) }
 #register textarea { font-family:ui-monospace,Menlo,monospace }
 #register small { margin-top:-10px }
 #register .field + small { margin-bottom:18px }
@@ -226,9 +224,6 @@ meter::-webkit-meter-optimum-value { background:var(--green) }
 
 /* Setup and storage */
 
-.preset { display:flex; align-items:flex-start; gap:12px; padding:20px 17px }
-.preset input { margin-top:2px }
-.preset small { margin-top:4px }
 .preset:has(:checked),.app-card:has(:checked) { background:#f3fcf9; border-color:#1b8d74; box-shadow:0 0 0 1px #1b8d74 }
 .path { display:grid; grid-template-columns:minmax(134px,21%) minmax(0,1fr); gap:4px 12px; padding:13px 0; border-top:1px solid var(--line) }
 .path details { grid-column:2; margin-top:0; font-size:.86rem }
@@ -251,8 +246,7 @@ dialog .actions { border-top:1px solid var(--line); padding-top:20px }
   .shell { grid-template-columns:202px minmax(0,1fr) }
   aside { padding-inline:10px }
   .shell main { padding-inline:26px }
-  .stats a,.stats.overview>div { gap:9px }
-  .stats a>.ico { display:none }
+  .stats.overview>div { gap:9px }
   .stat-symbol { width:38px; height:38px }
   .stats,.presets { gap:10px }
 }
@@ -288,13 +282,12 @@ dialog .actions { border-top:1px solid var(--line); padding-top:20px }
   .section-title { margin:24px 0 14px }
   .page-title .button,.section-title .button { padding:9px 11px; min-height:39px }
   .stats { gap:7px }
-  .stats a,.stats.overview>div { display:block; padding:12px 9px; border-radius:12px; line-height:1.3 }
+  .stats.overview>div { display:block; padding:12px 9px; border-radius:12px; line-height:1.3 }
   .stats strong { font-size:clamp(1rem,4.6vw,1.23rem) }
   .stats small { font-size:.79rem }
   .stat-symbol { width:30px; height:30px; border-radius:9px; margin-bottom:10px }
   .stat-symbol .ico { width:18px; height:18px }
   .presets,.filters { grid-template-columns:1fr; gap:9px }
-  .preset { padding:15px }
   .path { display:block }
   .path-input { margin:3px 0 }
   .job { gap:8px; font-size:.89rem }
@@ -335,7 +328,138 @@ dialog .actions { border-top:1px solid var(--line); padding-top:20px }
   *,*::before,*::after { animation:none!important }
 }
 
-#preset-options { justify-content:flex-start; align-items: flex-end }
-#preset-options .field { min-width:min(220px,100%); flex:1; margin:0 }
-@media(min-width:760px) { .presets { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+/* First run and guided setup */
+.shell.onboarding { display:block }
+.onboarding aside { flex-direction:row; align-items:center; height:auto; padding:13px max(18px,calc((100% - 1060px)/2)); overflow:visible; position:static; gap:12px }
+.onboarding aside .brand { margin:0 auto 0 0 }
+.onboarding .account { padding:0; border:0; margin:0 }
+.onboarding .account>span,.onboarding nav [aria-current] { display:none }
+.onboarding nav { display:flex; position:static; padding:0; box-shadow:none; gap:4px }
+.onboarding nav a { flex-direction:row; flex:0 0 auto; font-size:.94rem; padding:10px; min-height:42px; gap:7px }
+.onboarding main { width:min(100%,1010px); padding:12px clamp(16px,4vw,46px) 56px }
+.onboarding .bar { padding-bottom:10px }
+.onboarding .page-title { align-items:flex-start; flex-wrap:nowrap }
+.onboarding .back-button { flex:none }
+.onboarding .page-title p { max-width:66ch }
+.start-options,.recipes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px }
+.start-card,.recipe,.option-row { background:white; padding:22px; border:1px solid var(--line); text-align:left; line-height:1.45; font-size:1rem; font-weight:450; border-radius:17px; box-shadow:var(--shadow); transition:border-color .14s,box-shadow .14s }
+.start-card,.recipe { flex-direction:column; align-items:flex-start; justify-content:flex-start; gap:11px }
+.start-card { padding:clamp(22px,3vw,32px); background:linear-gradient(145deg,#fff 55%,#eef8f5) }
+.start-card>.ico { width:34px; height:34px; color:var(--green); margin-bottom:8px }
+.start-card>b { font-size:1.55rem; letter-spacing:-.035em }
+.start-card>span,.recipe>span:not(.project-title) { color:var(--muted) }
+.start-card strong,.recipe strong { display:inline-flex; align-items:center; font-size:.94rem; font-weight:650; margin-top:auto; gap:10px; color:var(--green) }
+.start-card strong { border-radius:10px; padding:11px 15px; background:var(--mint) }
+.start-card>span { padding-bottom:12px }
+.start-card.guided { background:radial-gradient(ellipse at right top,#195458,transparent 72%),var(--nav); color:white; border-color:var(--nav) }
+.guided>.ico { color:var(--accent) }
+.guided>span { color:#d2e4e7 }
+.guided strong { color:var(--nav); background:var(--accent) }
+.start-card:hover,.recipe:hover,.option-row:hover { border-color:#65ad9b; box-shadow:0 6px 18px #192e3910 }
+.option-row { width:100%; justify-content:flex-start; gap:16px; padding:18px 21px }
+.option-row b,.recipe .project-title { font-size:1.1rem; letter-spacing:-.015em }
+.option-row small,.preset small { font-size:.94rem; margin-top:3px }
+.option-row>.ico { margin-left:auto; color:var(--green) }
+.option-row+.option-row { margin-top:12px }
+.import-row { margin:16px 0 22px }
+#stack-name,#advanced,#customize { border-top:1px solid var(--line); margin-top:0; padding:8px 2px }
+#stack-name summary span { color:var(--muted); font-weight:470 }
+#stack-name .field { max-width:400px }
+#advanced>button { margin-block:12px }
+.guide { max-width:720px }
+.guide .eyebrow { margin-bottom:14px }
+.recipe { gap:12px }
+.recipe small { line-height:1.6; font-size:.88rem }
+.recipe:nth-child(2) .stat-symbol { background:#e9eeff; color:#405ab0 }
+.recipe:nth-child(3) .stat-symbol { background:#ffefdb; color:#93532a }
+.recipe:nth-child(4) .stat-symbol { background:#eeebff; color:#6951a9 }
+.recipe.recommended { width:100%; background:linear-gradient(130deg,#fff,#ecfcf6); border-color:#95cdbf }
+.recipe.recommended strong { padding:10px 16px; background:var(--green); color:white; border-radius:10px }
+.included { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:14px; margin-top:14px }
+.included>div { display:flex; align-items:center; gap:12px }
+.included .mark,.preset .mark { width:36px; height:36px }
+.choice-group { margin-bottom:24px }
+.choice-group legend { font-size:1.16rem; letter-spacing:-.015em; padding:0; margin:0 }
+.choice-group p { margin:3px 0 13px; font-size:.94rem }
+.presets.client { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.preset { gap:10px; padding:17px 14px; display:grid; grid-template-columns:auto 1fr auto; align-items:center }
+.preset input { grid-row:1; grid-column:3; margin:0 }
+.preset>span:last-child { display:contents }
+.preset small { grid-column:1/-1; font-size:.88rem }
+.preset:has(:checked) .mark img { border-radius:9px }
+.selection { margin-bottom:20px }
+#customize .app-card { position:relative }
+#customize .check::after { content:""; position:absolute; inset:0; border-radius:var(--round) }
+#customize .check input { position:relative; z-index:1 }
+#customize .app-card:focus-within { outline:2px solid var(--green); outline-offset:2px }
+@media(max-width:700px) {
+  .start-options,.recipes,.presets.client,.presets.player { grid-template-columns:1fr; gap:12px }
+  .onboarding aside { gap:2px; padding:10px 15px }
+  .onboarding nav a { font-size:0; gap:0 }
+  .onboarding .page-title { flex-direction:column-reverse; gap:9px; margin:16px 0 }
+  .back-button { background:transparent; padding:6px 0; border:none; box-shadow:none; color:var(--green); min-height:36px }
+  .start-card,.recipe { padding:18px; gap:8px }
+  .start-card { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:8px 12px }
+  .start-card>b { font-size:1.28rem }
+  .start-card>.ico { width:26px; height:26px; margin:0 }
+  .start-card>span,.start-card strong { grid-column:1/-1; padding-bottom:3px }
+  .start-card strong { justify-self:start; padding:9px 12px }
+  .recipe .stat-symbol,.option-row .stat-symbol { margin:0; width:36px; height:36px }
+  .option-row { padding:16px; gap:12px }
+  .option-row b,.recipe .project-title { font-size:1.05rem }
+  .option-row small { font-size:.9rem }
+  .preset { padding:14px; column-gap:12px }
+  .preset .mark { grid-row:1/3 }
+  .preset input { grid-row:1/3 }
+  .preset small { grid-column:2; margin:0 }
+  .choice-group .preset { row-gap:2px }
+  .selection { top:4px; flex-wrap:wrap; gap:9px; padding:12px }
+  .selection button { flex:1 1 100% }
+  .selection p { max-height:3em }
+}
 
+/* App launcher */
+.shell.dashboard { display:block }
+.dashboard header { background:var(--nav) }
+.dashboard header>div,.dashboard main { width:min(100%,1250px); margin:auto; padding-inline:clamp(15px,4.6vw,52px) }
+.dashboard header>div { display:flex; align-items:center; gap:12px; padding-block:14px }
+.dashboard .brand { margin-right:auto }
+.dashboard header .tool { color:#dce8ea }
+.dashboard header .tool:hover,.dashboard summary:hover,.dashboard details[open]>summary { color:var(--accent); background:#ffffff10; border-color:transparent }
+.dashboard header :focus-visible { outline-color:var(--accent) }
+.dashboard main { padding-block:15px max(40px,env(safe-area-inset-bottom)) }
+.dashboard .bar { margin-bottom:26px; gap:8px }
+.dashboard .bar>div,.dashboard .crumb { flex:none }
+.dashboard .crumb { display:flex; align-items:center; gap:7px; padding-block:8px }
+.dashboard h1 { margin-bottom:18px }
+.dashboard .job.done { margin:24px 0 0 }
+.dashboard .launch { transition:box-shadow .16s,border-color .16s }
+.dashboard .launch:has(a:hover,a:focus-visible) { border-color:#86c6b4; box-shadow:0 4px 18px #0c312b0d }
+.dashboard .launch>a,.dashboard .launch>div { gap:15px; min-height:102px }
+.dashboard .mark { width:50px; height:50px }
+.dashboard .app-name { font-size:1.08rem }
+#launcher-settings { position:relative; margin:0; flex:none }
+#launcher-settings summary { display:flex; align-items:center; gap:8px; margin:0; padding:10px 12px; border-radius:9px; color:white; border:1px solid #ffffff35; font-size:.94rem }
+#launcher-settings summary::-webkit-details-marker { display:none }
+#launcher-settings summary .ico:last-child { width:16px; transform:rotate(90deg) }
+#launcher-settings[open] summary .ico:last-child { transform:rotate(-90deg) }
+#launcher-settings nav { position:absolute; z-index:4; inset:calc(100% + 8px) 0 auto auto; gap:3px; padding:7px; width:min(310px,calc(100vw - 85px)); max-height:68vh; max-height:68dvh; overflow:auto; background:#fff; border:1px solid var(--line); box-shadow:0 12px 34px #122d4330; border-radius:14px }
+#launcher-settings nav :is(a,button) { border:0; box-shadow:none; flex:auto; flex-direction:row; text-align:left; gap:10px; font-size:.94rem; letter-spacing:0; font-weight:560; justify-content:flex-start; min-height:44px; padding:11px 12px; line-height:1.3 }
+#launcher-settings nav :is(a,button):hover { background:var(--mint); color:var(--green) }
+#launcher-settings nav :focus-visible { outline:2px solid var(--green); outline-offset:-2px }
+#launcher-settings nav .ico { color:var(--green) }
+#launcher-settings nav small { margin-left:auto; text-align:right; font-weight:450 }
+#launcher-settings nav button { margin-bottom:9px; position:relative }
+#launcher-settings nav button::after { content:""; position:absolute; inset:auto 10px -6px; border-bottom:1px solid var(--line) }
+@media(max-width:580px) {
+  .dashboard header>div { gap:5px; padding-block:11px }
+  .dashboard .brand { gap:7px; font-size:1.23rem }
+  .dashboard .brand svg { width:30px; height:30px }
+  .dashboard .bar { margin-bottom:20px }
+  .dashboard .launch>a,.dashboard .launch>div { min-height:86px }
+  .dashboard .mark { width:44px; height:44px }
+  #launcher-settings summary { padding:10px; gap:6px }
+}
+@media(max-width:360px) {
+  #launcher-settings summary .ico:first-child,#launcher-settings nav small { display:none }
+}
