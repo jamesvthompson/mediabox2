@@ -9,6 +9,8 @@ Open **Stacks** and check the name and type on the card before choosing a backup
 
 Also preserve the full manager directory, normally `~/mediabox-web`, including installation settings, credentials and TLS keys. Exclude the live IPC socket. Use application-aware database exports or stop all writers before copying data. Keep the matching software revision and any images needed for rollback. An image digest alone cannot recover a missing image.
 
+For [advanced catalog apps](ADVANCED.md), the manager stops and copies the selected app and its private helpers together. These snapshots include databases and uploads inside the application directories. An Immich backup can therefore be as large as your original photo library. Restoring replaces that stack's current data, including photos and documents added after the snapshot. Take an independent copy first. Keep the restored database, signing keys and app data together. Tailscale state can authorize access to your network.
+
 ## Docker Compose projects
 
 1. Select the project in **Stacks** and choose **Back up configuration**. This saves the manager's last reviewed model. Changes made on the host since registration or deployment need their own backup.

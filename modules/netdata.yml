@@ -15,6 +15,12 @@ services:
     restart: unless-stopped
     ports:
       - '127.0.0.1:19999:19999'
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "4", "-o", "/dev/null", "http://127.0.0.1:19999/api/v1/info"]
+      interval: 5s
+      timeout: 5s
+      start_period: 60s
+      retries: 12
     environment:
       - PGID=${DOCKERGRP}
     volumes:

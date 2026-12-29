@@ -77,6 +77,21 @@ def main(base):
         render([name], paths)
         print('PASS', name, 'worker Compose model and paths', flush=True)
 
+    # Render but do not pass through hardware. Selection must be the only source of device grants.
+    selected = settings.resolve(['scrutiny'],apps)
+    check=settings.defaults(root,'127.0.0.1','127.0.0.0/8')
+    check.update(MEDIABOX_SERVICES=' '.join(selected),MB_STORAGE='{}',MB_DISKS='sda',
+                 SCRUTINY_DB_PASS='a'*64,SCRUTINY_DB_TOKEN='b'*64)
+    collector=engine.Stack(check,apps).model()['scrutiny-collector']
+    assert collector['environment']['COLLECTOR_RUN_STARTUP']=='true'
+    assert collector['cap_add']==['SYS_RAWIO'] and not collector.get('privileged')
+    assert len(collector['devices'])==1
+    dev=collector['devices'][0]
+    assert (dev=='/dev/sda:/dev/sda:r' if isinstance(dev,str) else
+            dev['source']==dev['target']=='/dev/sda' and dev['permissions']=='r')
+    assert collector['volumes'][0]['read_only'] and not collector['volumes'][0].get('bind',{}).get('create_host_path')
+    print('PASS explicitly selected, read-only hardware monitoring model')
+
     # Exercise layouts where the browser deliberately changes the default bindings.
     legacy = storage/'content'
     paths = dict(DLDIR=str(legacy), MOVIEDIR=str(legacy/'Movies'), TVDIR=str(legacy/'TVShows'))

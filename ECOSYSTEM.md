@@ -13,6 +13,8 @@ Choose **Guide me → Watch movies and TV** to build a media stack, or **Browse 
 
 The first four stacks require at least one player. Monitoring, individual apps and existing Compose projects work independently.
 
+Open [Advanced stacks](ADVANCED.md) for family photos, a digital filing cabinet, server health, live TV or private remote access. For media projects, choose **Essential** for just the selected players and folders, **Recommended** to pick add-ons, or **Advanced** to see more tools up front.
+
 ## Choose add-ons
 
 Every add-on is optional. Media templates preselect suggested features. Clear them all for playback alone, or mix and match.
@@ -28,9 +30,9 @@ Every add-on is optional. Media templates preselect suggested features. Clear th
 | Watch history | [WatchState](https://github.com/arabcoders/watchstate) appears with multiple players. Match accounts before you sync. |
 | Video quality | [Profilarr](https://github.com/Dictionarry-Hub/profilarr) appears with Sonarr or Radarr. Review profiles before you apply them. |
 
-Only the guided download and request features take you to the download client screen. Choose SABnzbd or NZBGet for Usenet, or a [PIA VPN](ovpn/README.md) client for torrents. No player or client is preselected. If you lack a provider, skip downloads and requests. Review your apps by purpose and use **Customize apps** for individual changes before choosing folders and reviewing the final plan.
+Only the guided download and request features take you to the download client screen. Choose SABnzbd or NZBGet for Usenet, or choose a [PIA VPN](ovpn/README.md) client or [qBittorrent via Gluetun](NETWORK.md) for torrents. No player or client is preselected. If you lack a provider, skip downloads and requests. Review your apps by purpose and use **Customize apps** for individual changes before choosing folders and reviewing the final plan.
 
-After installation, open apps from **Your apps**. Use **Settings → Add apps** to expand a stack later. To replace a media server, add its replacement before removing the last one. The catalog contains 51 templates, including five compatibility entries hidden from fresh selections.
+After installation, open apps from **Your apps**. Use **Settings → Add apps** to expand a stack later. To replace a media server, add its replacement before removing the last one. The catalog has 56 choices for fresh installs, five compatibility entries and ten internal services managed with their parent applications.
 
 ## Mediabox classics
 

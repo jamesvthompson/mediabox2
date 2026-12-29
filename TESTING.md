@@ -7,15 +7,17 @@ Three workflows check `web-manager` and `main`. The individual app workflow runs
 | Workflow | Coverage |
 | --- | --- |
 | [Project checks](.github/workflows/checks.yml) | Shell syntax, Python unit tests, registry manifests, native Compose rendering and three real catalog deployments over HTTPS. The five-service test checks download paths and repeated connection setup. The six-service test exercises Plex and Seerr. |
-| [Individual app checks](.github/workflows/catalog.yml) | One Ubuntu runner per catalog selection. The 47 non-VPN cases exercise installation, startup, diagnostics, restart, backup and restore. Two isolated VPN cases check missing credentials and client startup without using a subscription. Template-only changes can run a subset. Manual dispatch runs the full catalog. |
+| [Individual app checks](.github/workflows/catalog.yml) | One Ubuntu runner per catalog selection. The full suite has 61 public entries. It exercises startup, diagnostics, restart, backup and restore for 57 entries and isolated network checks for four credential-dependent tools. Template-only changes can run a subset. Manual dispatch runs the full catalog. |
 | [Web manager](.github/workflows/web.yml) | The HTTPS API, phone and desktop browser flows, original Mediabox import, independent stacks, catalog storage layouts and a clean Ubuntu 24.04 virtual machine. |
+
+The ten advanced applications each start on a separate Ubuntu 24.04 VM without Docker. Eight use the real manager to deploy, restart, back up and restore. SQL checks modify and recover a row in Immich, Paperless-ngx and Tracearr. For Gluetun and Tailscale, the manager reviews disposable settings. The VM checks isolated startup behavior without authenticating to remote services. Only a user's live accounts and drives can confirm provider access, remote HTTPS and physical SMART readings.
 
 The web workflow tests several boundaries that matter for existing installations.
 
 - **Stacks** registers an Nginx and PostgreSQL project using an override file, environment file, profile, file bind and named volume. It runs alongside Uptime Kuma and a separate imported Jellyfin stack. The test checks stale-plan rejection, per-service controls, updates, configuration recovery, preservation of source files, and that other stacks keep running.
 - **Migration** selects a subset of a stopped installation with nested and external media. It checks original file contents, withheld credentials, a stale review, manual export notices, folder permissions and removal of the old settings mount.
 - **Browser and API** cover pairing, guided setup and media templates that start with player selection, optional add-ons, monitoring without a player, multiple media servers, conditional download client selection, a simulated port collision, release recommendations, app links, administrator controls, access restrictions, advanced Compose registration, folder discovery, updates and recovery.
-- **Guest** boots without Docker, downloads the exact commit's installer, attaches a test disk and provisions Jellyfin. It checks a synthetic video byte for byte and decodes it from another machine. It repeats playback after reboot and after recovering from a deliberately missing disk.
+- **Guest** boots without Docker, downloads the exact commit's installer, attaches a test disk and provisions Jellyfin. It checks a synthetic video byte for byte and decodes it from another machine. It repeats playback after reboot and after recovering from a deliberately missing disk. It then selectively imports a stopped original-style Sonarr installation into a second stack and checks the existing instance name and API key. The test verifies the original media, settings and skipped services remain intact.
 
 ## Run local checks
 

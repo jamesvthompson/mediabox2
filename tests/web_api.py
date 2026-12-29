@@ -45,6 +45,18 @@ with socket.socket() as blocker:
     assert photos['resources']['memory']>0 and photos['resources']['storage']>0
     assert any('busy' in w for w in photos['warnings'])
     assert not (ROOT/'appdata/immich-db').exists()
+# Combine all ten additions in one preview without authenticating with a provider.
+together = ['jellyfin','plex','immich','paperless','scrutiny','tracearr','dispatcharr',
+            'gotify','unpackerr','filebrowser-quantum','gluetun','tailscale']
+fixtures = dict(GLUETUN_PROVIDER='protonvpn', GLUETUN_USER=secrets.token_hex(12),
+                GLUETUN_PASS=secrets.token_hex(16),TS_APPS='jellyfin,immich',
+                TS_AUTHKEY='tskey-auth-'+secrets.token_hex(16),
+                **{k:secrets.token_hex(16) for k in ('GOTIFY_PASS','UNPACKERR_PASS','QUANTUM_PASS')})
+combined = api.request('plan',dict(collection='live',config=dict(cfg,services=together),secrets=fixtures))
+assert len(combined['companions'])==10 and len(combined['services'])==22
+assert not any(v in json.dumps(combined) for k,v in fixtures.items() if k not in ('GLUETUN_PROVIDER','TS_APPS'))
+assert not api.state()['installed']
+print('All ten options rendered together with private dependencies and no credential disclosures')
 for collection in ('essential','standard','family','live'):
     rejected=api.request('plan',dict(collection=collection,config=dict(cfg,services=['radarr'])),expected=(400,))
     assert 'Plex, Jellyfin or Emby' in rejected['error']

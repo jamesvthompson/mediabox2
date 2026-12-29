@@ -90,7 +90,10 @@ def tailscale(stack, model, root):
     assert not service.get('ports') and not service.get('devices') and not service.get('cap_add')
     assert [v['target'] for v in service['volumes']] == ['/var/lib/tailscale']
     expected = network_tools.serve_config(['jellyfin'])
-    assert service['environment']['MB_SERVE_JSON'] == expected
+    # Compose config may escape dollars so its output can be parsed again.
+    # The actual bytes passed to containerboot must still match exactly below.
+    rendered = service['environment']['MB_SERVE_JSON']
+    assert rendered.replace('$$','$') == expected, repr(rendered)
     with network_tools.enrollment(stack.env, root):
         stack.call('up', '-d', '--no-deps', 'tailscale')
         cid = stack.call('ps', '-a', '-q', 'tailscale', capture=True).strip()
@@ -98,7 +101,15 @@ def tailscale(stack, model, root):
         assert data['HostConfig']['NetworkMode'] == 'none'
         assert data['Config']['User'] == f"{os.getuid()}:{os.getgid()}"
         assert 'tskey-auth-' not in json.dumps(data)
-        wait_for(cid, 'test', '-S', '/tmp/tailscaled.sock')
+        try:
+            wait_for(cid, 'test', '-S', '/tmp/tailscaled.sock')
+        except RuntimeError:
+            messages = subprocess.run(['docker','logs','--tail','30',cid],text=True,capture_output=True)
+            for line in (messages.stdout+messages.stderr).splitlines():
+                if any(k in line.lower() for k in ('denied','failed','fatal','not found','read-only','error')):
+                    if not any(k in line.lower() for k in ('auth','key','token','secret','password')):
+                        print(line[:240])
+            raise
         assert docker('exec', cid, 'cat', '/tmp/serve.json') == expected
         assert not (root/'tailscale/tailscaled.state').is_symlink()
         wait_for(cid, 'test', '-s', '/var/lib/tailscale/tailscaled.state')

@@ -103,3 +103,23 @@ api.job('action',{'action':'start'})
 assert original()==before
 print('Reinstall retained pairing, approvals, data, TLS identity and paused app state')
 
+# Exercise managed dependencies on an imported stack. The old tree stays detached.
+cfg=api.state()['config']
+upgrade=api.request('plan',dict(config=dict(cfg,services=['jellyfin','tracearr'])))
+assert set(upgrade['add'])=={'tracearr','tracearr-cache','tracearr-db'}
+api.job('apply',dict(id=upgrade['id']))
+after=api.state()
+assert after['config']['services']==['jellyfin','tracearr'] and after['config']['paths']==cfg['paths']
+assert all(a['status']=='running' for a in after['apps'] if a['selected'])
+refresh=api.request('plan',dict(config=after['config'],update=['tracearr']))
+assert set(refresh['change'])=={'tracearr','tracearr-db','tracearr-cache'}
+api.job('apply',dict(id=refresh['id']))
+remove=api.request('plan',dict(config=dict(api.state()['config'],services=['jellyfin'])))
+assert set(remove['remove'])==set(upgrade['add'])
+api.job('apply',dict(id=remove['id']))
+assert api.state()['config']['services']==['jellyfin']
+assert (ROOT/'appdata/tracearr-db/PG_VERSION').is_file()
+assert (ROOT/'appdata/jellyfin/marker').read_text()=='legacy'
+assert original()==before
+print('Legacy stack gained and removed an analytics group with data retained and original folders unchanged')
+
