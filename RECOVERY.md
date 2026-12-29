@@ -8,7 +8,7 @@ For a normal rollback, restore the media mounts first, then select the verified 
 
 If the menu is unavailable, check `sudo docker compose -p mediabox-management -f "$HOME/mediabox-web/compose.yaml" ps` and the same command with `logs --tail 50` instead of `ps`. Treat logs as private. If a disk is missing, restore its original mount and rerun the installer to refresh the worker’s view. An interrupted install or a damaged image lock can require manual recovery. Do not point the installer at an unrelated project or overwrite missing control files. Preserve any remaining application data before attempting another restore.
 
-For a stopped original installation, use [the browser import instructions](README.md#keep-your-existing-folders). The installer accepts one old directory with `--legacy`. Supply its media locations separately via `--storage`. Switch back by stopping the new media applications in Maintenance, checking that all are stopped, then starting the original project from its own directory. Avoid concurrent writes.
+For a stopped original installation, use [the browser import instructions](README.md#import-an-original-mediabox-server). The installer accepts one old directory with `--legacy`. Supply its media locations separately via `--storage`. If you approve the original `content` directory, keep it and its parent in place even after detaching the old settings. Switch back by stopping the new media applications in Maintenance, checking that all are stopped, then starting the original project from its own directory. Avoid concurrent writes.
 
 ## Earlier terminal workflow
 

@@ -64,6 +64,25 @@ class Manager(TestCase):
             with self.assertRaises(ValueError):
                 worker.dispatch(method,path,role,obj)
 
+    def test_reject_draft_after_other_client_change(self):
+        draft = worker.config(self.env)
+        self.assertEqual(draft,worker.config(dict(reversed(list(self.env.items())))))
+        draft['keep'] = 2
+        self.env['MEDIABOX_SERVICES'] += ' prowlarr'
+        with self.assertRaisesRegex(ValueError,'Reload the page'):
+            worker.dispatch('POST','/api/plan','admin',dict(config=draft))
+        self.assertNotIn('fixture-only',json.dumps(draft))
+        self.assertNotEqual(draft['revision'],worker.config(self.env)['revision'])
+
+    def test_preview_shows_only_bind_paths_and_access(self):
+        model = dict(jellyfin=dict(environment={'PRIVATE':'fixture-only'},volumes=[
+            dict(type='bind',source='/srv/Films',target='/media/movies',read_only=True),
+            dict(type='bind',source='/srv/config',target='/config'),
+            dict(type='tmpfs',target='/tmp')]))
+        self.assertEqual(worker.folder_access(model),[
+            dict(app='jellyfin',source='/srv/Films',target='/media/movies',readonly=True),
+            dict(app='jellyfin',source='/srv/config',target='/config',readonly=False)])
+
     def test_stale_plan(self):
         plan = dict(signature=worker.signature(),expires=time.monotonic()+120)
         (self.root/'.env').write_text('changed')

@@ -49,6 +49,9 @@ gate = threading.RLock()
 journal = threading.RLock()
 busy = threading.Event()
 last_view = {}
+# A draft belongs to the worker that served it. Never publish a plain digest
+# of private settings, which include application credentials.
+REVISION_KEY = secrets.token_bytes(32)
 
 
 def initial():
@@ -66,7 +69,8 @@ def config(env):
                 extra={},optimized=False,members={})
     data.update(json.loads(env.get('MB_STORAGE','{}')))
     ids = env.get('MEDIABOX_SERVICES','').split()
-    return dict(services=ids, paths={k:env[k] for k in PATHS}, keep=recovery.keep_count(env),
+    revision = hashlib.blake2s(json.dumps(env,sort_keys=True).encode(),key=REVISION_KEY).hexdigest()
+    return dict(revision=revision,services=ids, paths={k:env[k] for k in PATHS}, keep=recovery.keep_count(env),
                 gpu=next((hardware.mode(env,s) for s in ids if s in hardware.PLAYERS),'none'),
                 channel=env['PMSTAG'], shared=json.loads(env.get('MB_SHARED','[]')),**data)
 
@@ -185,12 +189,22 @@ def array(value, choices):
     return value
 
 
+def folder_access(model):
+    """Expose only rendered bind paths and modes, never Compose environment values."""
+    return [dict(app=app, source=v['source'], target=v['target'], readonly=bool(v.get('read_only')))
+            for app, service in model.items() for v in service.get('volumes',[])
+            if v.get('type')=='bind']
+
+
 def review(body):
     old = mediabox.current(APPS)
     before = old.ids if old else []
     env = dict(old.env) if old else initial()
     cfg = body.get('config')
-    require(isinstance(cfg,dict) and set(cfg)==set(config(env)), 'Refresh the page and review the settings.')
+    current = config(env)
+    require(isinstance(cfg,dict) and set(cfg)==set(current), 'Reload the page and review the settings.')
+    require(cfg['revision']==current['revision'],
+            'Server settings changed since you opened this form. Reload the page and review your changes again.')
     origin = body.get('legacy','')
     warnings = []
     if origin:
@@ -246,8 +260,12 @@ def review(body):
         or (s=='plex' and old.env['PMSTAG']!=env['PMSTAG']))]
     if removed:
         warnings.append('Removed apps keep their settings and data. Media files are never moved.')
+    access = folder_access(model)
+    docker_apps = {v['app'] for v in access if v['source'].endswith('/docker.sock')}
     for s in added:
-        if APPS[s].get('risk'):
+        if s in docker_apps:
+            warnings.append(s+' can control this server through the Docker socket. Only install it if you trust it.')
+        if APPS[s].get('risk') and s not in docker_apps:
             warnings.append(s+' has additional privileges or legacy software. Review its access before installing.')
         if (ROOT/s).is_dir():
             warnings.append(s+' will reuse retained data.')
@@ -265,7 +283,7 @@ def review(body):
             if folder in mounts:
                 paths[f'{PATHS[key].title()} · {index}'] = folder
     return dict(id='' if same else token,add=added,remove=removed,change=changed,services=ids,
-                paths=paths,ports=ports,
+                paths=paths,ports=ports,access=access,
                 unchanged=same,warnings=warnings,summary='No changes needed.' if same else
                 'Save settings without restarting applications.' if metadata else
                 'Start the new apps without stopping your existing services.' if incremental else

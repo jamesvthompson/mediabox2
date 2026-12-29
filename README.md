@@ -19,7 +19,7 @@ The installer asks before installing Docker Engine and the Compose plugin if mis
 1. Open the printed HTTPS address. Compare the certificate fingerprint to the one printed by the installer before trusting the self-signed certificate. Keep the pairing code private.
 2. Enter the one-use code and create the administrator password. Choose the applications you want.
 3. Select storage. The built-in location is `~/mediabox-web/appdata/content`. For external libraries, use the storage options below. Only selected paths are created when you apply.
-4. Review the application list, folder paths, port mappings and warnings. Apply once. You can close the browser while work runs.
+4. Check **Folder access by app** to see the server path, path inside each container and write permissions. Review the apps, ports and warnings, then apply once. You can close the browser while work runs.
 5. Use **Set up Jellyfin** to create its separate first account and select libraries. For other apps, open the launcher and complete their own sign-in. Test a title from a second device. Check **Maintenance** for application connections.
 
 | Starting point | Included applications |
@@ -42,7 +42,21 @@ bash mediabox-install.sh --storage /media/content --storage /media/movies \
 
 Mount disks on Ubuntu first. Approve the member disks for a pool under **Storage → Advanced storage**. Keep exact capitalization such as `TVShows` and `MP3`. The media and manager directories must be separate. The worker checks host mounts, selected folders and device identities before starting the media stack. If a drive is missing, restore it before starting apps. See [storage layouts](STORAGE.md) for additional read-only libraries, existing download queues and optional hardlinks.
 
-**Import an original Mediabox project** by adding `--legacy /home/media/mediabox` to your storage command. Replace that example with the actual old directory. Stop the old project and make an independent backup before importing. In the wizard, select **Import an existing Mediabox server**. Review detected services, storage, credentials and any replacement of old request apps. The worker reads the old project through a read-only bind, copies supported app data into a new project and leaves the media in place. After verifying the migration, rerun the installer with `--detach-legacy` to remove the worker’s access to the old project. Do not run both projects against the same writable library. Legacy MinIO objects need a separate export. A previous rebuild checkout uses a different backup format from the original importer. See [recovery notes](RECOVERY.md) before migration.
+### Import an original Mediabox server
+
+Stop the old project and make an independent backup first. Use the same Ubuntu account. If the original media is in `~/mediabox/content`, run this after downloading the installer.
+
+```bash
+bash mediabox-install.sh --legacy "$HOME/mediabox" --storage "$HOME/mediabox/content"
+```
+
+Use your actual project path and supply each external media location with its own `--storage` option. Inside the old project, only `content` or a folder under it can be approved as writable storage. The old application folders stay read-only during import.
+
+1. Choose **Import an existing Mediabox server**. Check detected services, paths, credentials and replacements for old request apps.
+2. Confirm the import. The worker copies supported app data into the new project and leaves the media in place. Check playback, libraries, queues and watched history. Never run both projects against the same writable library.
+3. Rerun `bash mediabox-install.sh --detach-legacy` to remove access to old settings. Media approvals stay active. Keep the old directory in place if it still contains your media.
+
+Legacy MinIO objects need a separate export. The original importer uses a different format from a previous rebuild checkout. Read the [recovery notes](RECOVERY.md) before migration.
 
 ## Everyday use
 

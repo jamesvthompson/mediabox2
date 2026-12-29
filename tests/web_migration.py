@@ -9,9 +9,10 @@ from web_guest import Manager, ROOT, wait_for
 
 assert os.getenv('GITHUB_ACTIONS')=='true' and os.getenv('RUNNER_ENVIRONMENT')=='github-hosted'
 old = Path.home()/'old-media'
-content = Path.home()/'content'
-assert not list(old.iterdir()) and not list(content.iterdir())
-paths = dict(DLDIR=content, TVDIR=content/'TVShows', MOVIEDIR=content/'Movies',
+external = Path.home()/'content'
+assert not list(old.iterdir()) and not list(external.iterdir())
+content = old/'content'
+paths = dict(DLDIR=content, TVDIR=external/'TVShows', MOVIEDIR=content/'Movies',
              MUSICDIR=content/'MP3', MISCDIR=content/'misc')
 for p in paths.values():
     p.mkdir(exist_ok=True)
@@ -22,11 +23,29 @@ for p in paths.values():
 (old/'.env').write_text(''.join(f'{k}="{v}"\n' for k,v in paths.items()))
 (old/'docker-compose.yml').write_text("services:\n  jellyfin:\n    image: unused\n")
 def original():
-    return {p:p.read_bytes() for root in (old,content) for p in root.rglob('*') if p.is_file()}
+    return {p:p.read_bytes() for root in (old,external) for p in root.rglob('*') if p.is_file()}
+
+def check_worker(attached):
+    # Check the actual mount view, including the nested writable bind on Linux.
+    subprocess.run(['docker','compose','-p','mediabox-management','-f',str(ROOT/'compose.yaml'),
+                    'exec','-T','worker','python3','-c',"""
+import os, sys, tempfile
+from pathlib import Path
+old = Path(sys.argv[1])
+assert (old/'.env').is_file() == (sys.argv[2]=='True')
+assert not os.access(old, os.W_OK) and not os.access(old/'jellyfin', os.W_OK)
+with tempfile.NamedTemporaryFile(dir=old/'content') as f:
+    f.write(b'approved')
+""",str(old),str(attached)],check=True)
+
 before = original()
 password = secrets.token_urlsafe(24)
+subprocess.run(['bash','install.sh','--ip',Manager().host,'--storage',str(content)],
+               check=True,stdout=subprocess.DEVNULL)
+check_worker(True)
 api = Manager()
 api.request('pair',dict(code=(ROOT/'web/pairing').read_text().strip(),password=password))
+api.request('browse?path='+str(old/'jellyfin'),expected=(400,))
 cfg = api.state()['config']
 api.request('plan',dict(config=cfg,legacy=str(content)),expected=(400,))
 p = api.request('plan',dict(config=cfg,legacy=str(old)))
@@ -43,7 +62,10 @@ api.job('action',{'action':'stop'})
 before_cert = (ROOT/'web/cert.pem').read_bytes()
 subprocess.run(['bash','install.sh','--ip',api.host,'--detach-legacy'],check=True,stdout=subprocess.DEVNULL)
 assert not json.loads((ROOT/'installation.json').read_text())['legacy']
-assert str(old) not in (ROOT/'compose.yaml').read_text()
+worker = json.loads((ROOT/'compose.yaml').read_text())['services']['worker']
+assert not worker['environment']['MB_LEGACY']
+assert {v['source'] for v in worker['volumes'] if Path(v['source']).is_relative_to(old)} == {str(content)}
+check_worker(False)
 assert (ROOT/'web/cert.pem').read_bytes()==before_cert and not (ROOT/'web/pairing').exists()
 api = Manager()
 api.request('login',dict(role='admin',password=password))

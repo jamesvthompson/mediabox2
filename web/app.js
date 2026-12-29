@@ -187,7 +187,7 @@ function shell(title,subtitle,body,actions='',top='') {
       <div class="page-title"><div><h1>${esc(title)}</h1>${subtitle?`<p>${esc(subtitle)}</p>`:''}</div>${actions}</div>
       <div data-errors></div>
       ${admin?jobBanner():''}
-      ${admin&&(state.issues||[]).length?`<div class="alert">${icon('warning')}<div><b>Needs attention</b>${listText(state.issues)}</div></div>`:''}
+      ${admin?issueBanner():''}
       ${body}
     </main>
   </div>`;
@@ -227,13 +227,19 @@ async function refresh(initial=false,silent=false) {
   if (pending(oldJob) && latestJob && !pending(latestJob)) notice(`${jobTitle(latestJob)} · ${jobLabel(latestJob)}`);
   if (page==='setup' && pending(oldJob) && !pending(latestJob)) return route();
   if (!silent && !pending(oldJob)) notice('Server status refreshed.');
-  // Preserve unsubmitted edits and scroll position during job updates.
+  // Keep draft fields and their original revision while updating server observations.
   if (['storage','setup','settings'].includes(page) || document.activeElement?.matches('input,select')) {
-    const slot=$('#job');
-    if (slot) slot.outerHTML=jobBanner();
+    for (const [selector,view] of [['#job',jobBanner],['#issues',issueBanner],['#drives',driveList]]) {
+      const slot=$(selector);
+      if (slot) slot.outerHTML=view();
+    }
     return;
   }
   if (!dialog.open) render();
+}
+function issueBanner() {
+  if (!state.issues?.length) return '<div id="issues" hidden></div>';
+  return `<div id="issues" class="alert" role="alert">${icon('warning')}<div><b>Needs attention</b>${listText(state.issues)}</div></div>`;
 }
 function jobBanner() {
   const j=latest();
@@ -405,7 +411,7 @@ function storageInputs(c) {
   }).join('');
   return `<div class="panel">
       ${section('Media folders','Choose existing folders or enter full server paths. Uncheck unused libraries. Apps that need download queues still create them.')}
-      <p>Additional folders are read-only libraries for Plex, Emby and Jellyfin. Each has a separate numbered path, such as <code>/media/movies-2</code>.</p>
+      <p>Additional folders are read-only. For a second movie folder, use <code>/media/movies-2</code> in Jellyfin or <code>/data/movies-2</code> in Plex and Emby.</p>
       ${paths}
       ${details('Advanced storage',`<div class="stack">
         ${check('optimized','Use a shared parent folder for hardlinks',c.optimized)}
@@ -415,8 +421,8 @@ function storageInputs(c) {
     </div>`;
 }
 function driveList() {
-  if (!state.drives?.length) return '';
-  return `<div class="panel">${section('Mounted storage')}
+  if (!state.drives?.length) return '<div id="drives" hidden></div>';
+  return `<div id="drives" class="panel">${section('Mounted storage')}
    ${state.drives.map(d=>`<div class="drive"><div><b>${esc(d.path)}</b><small>${esc(d.fs)}${d.pool?' · Pool':''}${d.readonly?' · Read only':''}</small></div>
      <div><small>${bytes(d.free)} free of ${bytes(d.total)}</small>
      ${d.total>0?`<meter aria-label="Disk usage" min="0" max="${esc(d.total)}" value="${esc(d.total-d.free)}"></meter>`:''}</div></div>`).join('')}</div>`;
@@ -546,6 +552,11 @@ async function requestPlan(secrets) {
     ids?.length?`<div class="diff"><b>${title}</b><span>${esc(ids.map(nameOf).join(', '))}</span></div>`:'').join('');
   const paths=Object.entries(plan.paths||{}).map(([key,path])=>
     `<div class="diff"><b>${esc(folders[key]||key)}</b><code>${esc(path)}</code></div>`).join('');
+  const access=(plan.access||[]).map(bind=>{
+    const mode=bind.source.endsWith('/docker.sock')?'Docker control':bind.readonly?'Read only':'Read and write';
+    return `<div class="diff"><b>${esc(nameOf(bind.app))} · ${mode}</b>
+      <span><code>${esc(bind.source)}</code> → <code>${esc(bind.target)}</code></span></div>`;
+  }).join('');
   const before=state.config, after=proposed.config;
   const settings=[
     ['Shared apps',before.shared,after.shared,ids=>ids.map(nameOf).join(', ')||'None'],
@@ -559,7 +570,9 @@ async function requestPlan(secrets) {
   modal('Review changes',`<p>${esc(plan.summary)}</p>${diff}${settings}
     ${plan.warnings?.map(warn).join('')||''}
     ${plan.services?.length?details('Applications after changes',listText(plan.services.map(nameOf))):''}
-    ${paths?details('Storage paths',paths):''}${plan.ports?.length?details('Network ports',listText(plan.ports)):''}
+    ${paths?details('Storage paths',paths):''}
+    ${access?details('Folder access by app','<p>Server path → path inside the app</p>'+access):''}
+    ${plan.ports?.length?details('Network ports',listText(plan.ports)):''}
     <div class="actions">${btn('close',plan.unchanged?'Close':'Go back')}
       ${plan.unchanged?'':`<button class="primary" id="apply" type="button" data-do="apply">${state.installed?'Apply changes':proposed.legacy?'Import server':'Install applications'}${icon('check')}</button>`}</div>`);
 }
@@ -578,7 +591,8 @@ function readPerformance(data,c) {
   if (data.has('keep')) c.keep=Number(data.get('keep'));
 }
 function settings() {
-  const c=state.config;
+  draft=edit();
+  const c=draft.config;
   const eligible=selected().filter(a=>a.shareable&&launchUrl(a));
   const sharing=state.installed?`<form id="sharing">
     ${section('Shared applications','Household members can open these links. Each app keeps its own sign-in and permissions.')}
@@ -720,7 +734,7 @@ async function handleForm(form) {
       return enqueue('action',request);
     }
     case 'sharing': case 'preferences': {
-      const change=edit();
+      const change=copy(draft);
       if (form.id==='sharing') change.config.shared=data.getAll('shared');
       else readPerformance(data,change.config);
       return review(change,false);

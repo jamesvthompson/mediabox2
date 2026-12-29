@@ -26,14 +26,18 @@ cfg['enabledPaths'] = ['MOVIEDIR']
 def plan(refresh=()):
     return api.request('plan',dict(config=cfg,update=list(refresh)))
 def apply(p):
+    global cfg
     api.job('apply',dict(id=p['id']))
     api.request('apply',dict(id=p['id']),expected=(400,409))
-    assert not api.state()['issues']
+    latest = api.state()
+    assert not latest['issues']
+    cfg = latest['config']
 bad = dict(cfg, paths=dict(cfg['paths'], MOVIEDIR='/etc'))
 api.request('plan',{'config':bad},expected=(400,))
 extra = str(ROOT/'appdata/content/Movies 2')
 preview = api.request('plan',dict(config=dict(cfg,extra=dict(MOVIEDIR=[extra]))))
 assert extra in preview['paths'].values()
+assert dict(app='jellyfin',source=extra,target='/media/movies-2',readonly=True) in preview['access']
 p = plan()
 api.request('apply',dict(id=preview['id']),expected=(400,409))
 assert not (ROOT/'appdata/content').exists() and p['add']==['jellyfin']
@@ -50,9 +54,14 @@ def player_started():
     return subprocess.check_output(['docker','inspect','--format','{{.State.StartedAt}}',
                                     'mediabox-media-jellyfin-1'])
 started = player_started()
+other_tab = dict(cfg,services=list(cfg['services']),keep=1)
 cfg['services'].append('prowlarr')
 apply(plan())
 assert player_started()==started
+rejected = api.request('plan',dict(config=other_tab),expected=(400,))
+assert 'Reload the page' in rejected['error']
+assert 'prowlarr' in api.state()['config']['services']
+print('Stale edits from another device blocked before review')
 print('Adding an independent application kept Jellyfin running')
 rows = {a['id']:a for a in api.state()['apps']}
 assert all(rows[k]['status']=='running' for k in cfg['services'])

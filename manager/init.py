@@ -58,9 +58,17 @@ for path in [base,*map(Path,roots),*([Path(legacy)] if legacy else [])]:
         parser.error(f'Choose a dedicated local directory for {path}.')
     if path != base and (base.is_relative_to(path) or path.is_relative_to(base)):
         parser.error('Storage and manager folders must be separate.')
-if str(base) in roots or str(base)==legacy or (legacy and any(
-        Path(r).is_relative_to(legacy) or Path(legacy).is_relative_to(r) for r in roots)):
-    parser.error('Keep the old project separate from writable storage and the manager.')
+if str(base) in roots or str(base)==legacy:
+    parser.error('Storage and manager folders must be separate.')
+# The original installer put media in <project>/content by default. Only an
+# explicit storage approval can make that subtree writable, never app settings.
+# Also check the previous project when replacing or detaching its read-only bind.
+for project in {legacy, prior.get('legacy','')} - {''}:
+    old = Path(project)
+    for folder in map(Path, roots):
+        if old.is_relative_to(folder) or (folder.is_relative_to(old) and
+                                          not folder.is_relative_to(old/'content')):
+            parser.error('Inside a legacy project, approve only its content folder or a folder within it.')
 if args.check_paths:
     for path in [*roots,legacy]:
         if path:
@@ -108,10 +116,10 @@ worker['environment'].update(MB_ROOT=str(base/'appdata'), MB_ROOTS=json.dumps(ro
     MB_LEGACY=legacy, MB_WORKER='1', MB_MACHINE=args.machine, MB_GID=args.gid, MB_VERSION=args.version)
 worker['volumes'] += [bind(base/'appdata'), bind('/var/run/docker.sock'), bind('/etc/localtime',readonly=True),
                       bind('/proc/1/mountinfo','/host/mountinfo',True)]
-for path in roots:
-    worker['volumes'].append(bind(path))
 if legacy:
     worker['volumes'].append(bind(legacy,readonly=True))
+for path in roots:
+    worker['volumes'].append(bind(path))
 for path in args.device:
     worker['volumes'].append(bind(path,'/host/uuid' if path=='/dev/disk/by-uuid' else path,True))
 write(settings,json.dumps(dict(host=str(host),base=str(base),roots=roots,legacy=legacy))+'\n')

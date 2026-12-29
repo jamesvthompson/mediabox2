@@ -3,9 +3,9 @@
 [Web manager runs](https://github.com/jamesvthompson/mediabox2/actions/workflows/web.yml?query=branch%3Aweb-manager) build both local images. Each job uses a fresh GitHub-hosted Ubuntu runner.
 
 - **Storage** renders the 51 selections and multi-app combinations through Compose and checks binds, access modes and directory creation.
-- **API** checks the two containers, pairing, stale plan rejection, folder restrictions, installation, independent addition without restarting the player, scoped updates, retained data, backups and restore.
-- **Browser** uses Chrome with the installer certificate pinned. It exercises a phone-sized touch viewport and a desktop viewport, first sign-in, Jellyfin setup, controls, household restrictions and restore.
-- **Migration** imports a synthetic stopped legacy server with existing media folders. It verifies the original files, saved approvals, pairing and paused state after reinstalling.
+- **API** checks the two containers, pairing, stale drafts and plans, folder restrictions, installation, independent addition without restarting the player, scoped updates, retained data, backups and restore.
+- **Browser** uses Chrome with the installer certificate pinned. It exercises a phone-sized touch viewport and a desktop viewport, first sign-in, folder permissions, Jellyfin setup, storage refresh during editing, controls, household restrictions and restore.
+- **Migration** imports a synthetic stopped legacy server with both a nested `content` folder and an external library. It checks the live worker mounts before and after detaching the old server and verifies the original files, saved approvals, pairing and paused state after reinstalling.
 - **Guest** boots an independent Ubuntu 24.04 image without Docker. It downloads this commit’s installer, mounts a test disk, runs Jellyfin through HTTPS setup, plays a video, reboots with and without storage and verifies playback after recovery.
 
 [Individual app checks](https://github.com/jamesvthompson/mediabox2/actions/workflows/catalog.yml?query=branch%3Aweb-manager) run each selection on a separate host through the Docker manager. The VPN cases validate refusal without credentials, isolation and client startup without using a real subscription. The full catalog runs on manual dispatch and changes to the main catalog test, worker, engine or storage implementation. Module-only pushes can target a subset.

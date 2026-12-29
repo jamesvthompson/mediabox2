@@ -120,6 +120,12 @@ def provision(page, admin, player):
     check_width(page)
     page.locator('#review').click()
     page.locator('#dialog .diff').filter(has_text='Jellyfin').first.wait_for()
+    access = page.locator('#dialog details').filter(has_text='Folder access by app')
+    access.locator('summary').click()
+    movies = access.locator('.diff').filter(has_text='/media/movies')
+    assert 'Read only' in movies.inner_text() and str(ROOT/'appdata/content/movies') in movies.inner_text()
+    check_width(page)
+    access.locator('summary').click()
     stage('Installing Jellyfin from the phone review screen')
     job(page, '#apply', 'apply')
     page.locator('#setup-jellyfin').click()
@@ -155,6 +161,30 @@ def controls(page):
     page.locator('[data-do=action][data-key=backup]').click()
     job(page)
     return page.locator('.row').filter(has_text='Manual').locator('[data-do=restore]').first.get_attribute('data-key')
+
+
+def refresh_storage(page):
+    stage('Refreshing storage warnings and space while preserving an unsaved edit')
+    page.locator('nav a[href="#storage"]').click()
+    movies = page.locator('#storage input[name=MOVIEDIR]')
+    edited = movies.input_value() + ' draft'
+    movies.fill(edited)
+    # Simulate a drive change for one response without touching the host filesystem.
+    state = page.evaluate("async () => (await fetch('/api/state')).json()")
+    state['issues'] = ['Check the library disk']
+    state['drives'] = [dict(path='/media/test', fs='ext4', readonly=True, free=2**30, total=2**32)]
+    page.route(URL+'/api/state', lambda route: route.fulfill(json=state), times=1)
+    refresh = page.locator('[data-do=refresh]')
+    refresh.click()
+    page.locator('#issues').filter(has_text='Check the library disk').wait_for()
+    page.locator('#drives').filter(has_text='1 GiB free of 4 GiB').wait_for()
+    assert 'Read only' in page.locator('#drives').inner_text()
+    assert movies.input_value() == edited
+    refresh.click()
+    page.locator('#issues').filter(has_text='Check the library disk').wait_for(state='hidden')
+    assert '/media/test' not in page.locator('#drives').text_content()
+    assert movies.input_value() == edited
+    check_width(page)
 
 
 def share(page, admin, household):
@@ -217,6 +247,7 @@ def main():
             desktop = open_page(browser, DESKTOP, errors)
             login(desktop, admin)
             snapshot = controls(desktop)
+            refresh_storage(desktop)
             share(desktop, admin, household)
             verify_household(open_page(browser, PHONE, errors), household)
             restore(desktop, snapshot, player)
