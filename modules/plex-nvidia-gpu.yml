@@ -1,36 +1,9 @@
 # variant-of: plex
-# description: Plex - Media streaming server (NVIDIA GPU)
-# category: Media Servers
-# depends: (none)
-# config_requires: PMSTAG
-# port: 32400
-# homer_group: watch
-# homer_name: Plex
-# homer_icon: assets/icons/plex.png
-# homer_url: http://locip:32400/web
-
 services:
   plex:
-    image: plexinc/pms-docker:${PMSTAG}
-    restart: unless-stopped
-    ports:
-      - '${IP_ADDRESS}:32400:32400/tcp'
-      - '${IP_ADDRESS}:3005:3005/tcp'
-      - '${IP_ADDRESS}:8324:8324/tcp'
-      - '${IP_ADDRESS}:32469:32469/tcp'
-      - '${IP_ADDRESS}:1900:1900/udp'
-      - '${IP_ADDRESS}:32410:32410/udp'
-      - '${IP_ADDRESS}:32412:32412/udp'
-      - '${IP_ADDRESS}:32413:32413/udp'
-      - '${IP_ADDRESS}:32414:32414/udp'
     environment:
-      - ADVERTISE_IP=http://${IP_ADDRESS}:32400/
-      - PLEX_UID=${PUID}
-      - PLEX_GID=${PGID}
-      - TZ=${TZ}
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
-    hostname: '${HOSTNAME}'
     deploy:
       resources:
         reservations:
@@ -38,11 +11,3 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
-    volumes:
-      - './plex:/config'
-      - './plex/transcode:/transcode'
-      - '${MISCDIR}:/data/misc:ro'
-      - '${MOVIEDIR}:/data/movies:ro'
-      - '${MUSICDIR}:/data/music:ro'
-      - '${TVDIR}:/data/tvshows:ro'
-      - '/etc/localtime:/etc/localtime:ro'

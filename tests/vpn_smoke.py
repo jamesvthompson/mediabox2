@@ -21,6 +21,8 @@ def offline_client(app, image, port, docker):
     try:
         state = json.loads(docker('inspect',cid))[0]
         assert state['HostConfig']['NetworkMode']=='none' and not state['HostConfig']['PortBindings']
+        import vpncheck
+        vpncheck.assert_isolated_fixture(cid)
         for attempt in range(2):
             if attempt:
                 docker('restart',cid)

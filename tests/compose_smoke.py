@@ -13,22 +13,32 @@ import time
 SOURCE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SOURCE / "lib"))
 import settings
+import hardware
 
 
 def render(root, selected, gpu="none", preset=False):
     env = settings.defaults(root, "127.0.0.1", "127.0.0.0/8")
     env.update({k: "ci-dummy-value-2026" for k in settings.KEYS - env.keys()})
-    env.update(MEDIABOX_SERVICES=" ".join(selected), PLEX_GPU=gpu)
+    env.update(MEDIABOX_SERVICES=" ".join(selected), PLEX_GPU=gpu, JELLYFIN_GPU=gpu)
     args = ["docker", "compose", "-p", "mediabox", "-f", "compose.base.yml"]
     for name in selected:
-        file = f"plex-{gpu}-gpu" if name == "plex" and gpu != "none" else name
-        args.extend(["-f", f"modules/{file}.yml"])
+        for file in hardware.fragments(env, name):
+            args.extend(["-f", f"modules/{file}.yml"])
+        if gpu in ('intel','amd') and name in hardware.PLAYERS:
+            env[name.upper()+'_RENDER_DEVICE'] = '/dev/dri/renderD129'
+            env[name.upper()+'_RENDER_GID'] = '122'
     result = subprocess.check_output(args + ["config", "--format", "json"],
                                      env={**os.environ, **env}, cwd=root, timeout=30)
     services = json.loads(result)["services"]
     assert sorted(services) == sorted(selected), (selected, list(services))
     bindings = set()
     for name, spec in services.items():
+        if name in hardware.PLAYERS and gpu in ('intel', 'amd'):
+            assert 'renderD129' in str(spec['devices']) and '122' in spec['group_add']
+        elif name in hardware.PLAYERS and gpu=='nvidia':
+            assert spec['deploy']['resources']['reservations']['devices'][0]['driver']=='nvidia'
+        else:
+            assert not spec.get('devices') or name in ('delugevpn','qbittorrentvpn')
         for p in spec.get("ports", []):
             binding = (p["host_ip"], p["published"], p["protocol"])
             assert binding not in bindings, (selected, binding)
@@ -52,7 +62,7 @@ def matrix(root):
             render(root, settings.resolve([name, name], apps))
         count += 1
     for server in ("plex", "jellyfin", "emby"):
-        for gpu in (("none", "intel", "nvidia") if server == "plex" else ("none",)):
+        for gpu in (hardware.MODES if server in hardware.PLAYERS else ("none",)):
             for tier in ("essential", "standard", "family"):
                 for client in (settings.CLIENTS[:1] if tier == "essential" else settings.CLIENTS):
                     items = settings.preset(tier, server, client)
@@ -153,6 +163,7 @@ def lifecycle(root):
             host = settings.read_env(root / ".env")["IP_ADDRESS"]
             assert len(containers())==6
             wait_for(host,32400,"/identity",b"MediaContainer")
+            cli("gpu-test","--gpu","none")
             wait_for(host,5055,"/api/v1/settings/public",b"{")
             for port in (8989,7878,9696):
                 wait_for(host,port,"/ping",b"OK")
@@ -195,8 +206,12 @@ def lifecycle(root):
         fixture = Path(env["MOVIEDIR"]) / "fixture.srt"
         fixture.write_text("1\n00:00:00,000 --> 00:00:01,000\nMediabox sample\n")
         cid = containers()["jellyfin"]
+        cli("gpu-test","--gpu","none")
+        cli("benchmark","--samples","2")
+        assert json.loads((root/'.benchmark.json').read_text())['apps']['jellyfin']['memory_mib']>0
+        cli("backups")
         from playback import check_playback
-        check_playback(host,cid,env["MOVIEDIR"])
+        check_playback(host,cid,env["MOVIEDIR"],root)
         subprocess.run(["docker", "cp", f"{cid}:/media/movies/fixture.srt",
                         str(root / "roundtrip.srt")], check=True)
         assert (root / "roundtrip.srt").read_bytes() == fixture.read_bytes()

@@ -1,0 +1,8 @@
+# variant-of: jellyfin
+# Device override for Intel or AMD on Linux.
+services:
+  jellyfin:
+    devices:
+      - '${JELLYFIN_RENDER_DEVICE:?Missing render device}:${JELLYFIN_RENDER_DEVICE:?Missing render device}'
+    group_add:
+      - '${JELLYFIN_RENDER_GID:?Missing render group}'

@@ -113,6 +113,7 @@ class Core(unittest.TestCase):
         old.call.side_effect=RuntimeError('down failed')
         with patch.object(mediabox,'ROOT',self.root),patch.object(mediabox,'current',return_value=old), \
              patch.object(engine,'local_docker'),patch.object(engine,'check_project'), \
+             patch.object(engine.recovery,'check_space'), \
              patch.object(engine,'snapshot'),patch.object(os,'geteuid',return_value=1000):
             with self.assertRaisesRegex(RuntimeError,'down failed'):
                 mediabox.operate(argparse.Namespace(action='reset',yes=True,items=[]),self.apps)

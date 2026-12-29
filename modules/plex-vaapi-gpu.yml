@@ -1,0 +1,8 @@
+# variant-of: plex
+# Device override for Intel or AMD on Linux.
+services:
+  plex:
+    devices:
+      - '${PLEX_RENDER_DEVICE:?Missing render device}:${PLEX_RENDER_DEVICE:?Missing render device}'
+    group_add:
+      - '${PLEX_RENDER_GID:?Missing render group}'

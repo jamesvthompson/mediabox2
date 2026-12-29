@@ -30,6 +30,16 @@ Run `./mediabox.sh restore /path/to/snapshot` using the directory that contains 
 
 Restore targets the same project and host. Keep the matching source revision separately. The image lock identifies versions but does not store image layers. Retain working images locally where possible. Restore verifies a staged copy before replacing application data. Replaced files remain under a private `.recovery-*` directory. Review that directory and any logs before removing old copies. If interrupted by a power loss during replacement, leave the project stopped, preserve both sets of files and restore the complete verified snapshot before restarting.
 
+## Automatic backups and free space
+
+Run `./mediabox.sh backups` to preview the next backup. It reports free space, the estimated requirement and which older automatic snapshots would be eligible for removal after the next successful change. The preview does not stop services or remove files. Checking large backups can take time.
+
+New installations keep three automatic snapshots. Upgrades without a retention setting and imports keep every backup until you opt in. Use `./mediabox.sh settings --keep-backups 5` to keep five, or choose `0` to keep every copy. The allowed range for bounded history is 1 to 100. Changing settings triggers its own backup, and lowering the limit can remove older automatic snapshots when that change succeeds. Make a manual backup first if you need a permanent copy.
+
+An automatic snapshot is a rollback copy made before a stack change. These copies have names starting with `auto-`. The installer records them in a private, project-specific history file only when the deployment succeeds and retention is active. Cleanup runs at that point, with no background job. It checks ownership and verifies checksums before removing older managed copies. Manual backups, previous untracked snapshots, archived reset settings, pre-restore and pre-reset snapshots, failed deployment copies, changed folders and unknown files stay on disk. Copies made while cleanup was off remain outside automatic management.
+
+Space estimates include file sizes, filesystem overhead and a 64 MiB reserve. Mediabox checks the offline inventory again before copying. The next copy must fit before any cleanup runs. If space is low, move verified historical copies to independent storage and check them before freeing local space. Leave additional room for Docker images, media, transcode caches and restores. A cleanup warning after a successful change leaves the stack running. Review the private history and any affected folders before removing files yourself.
+
 ## If a check fails
 
 - **Ownership.** Compare `id` with the reported UID and GID and inspect the named path with `stat`. The unprivileged copier refuses files owned by another user or group, including container-created root-owned files. Check the application's supported user settings. For mixed ownership, use an administrator-managed, ownership-preserving backup, and arrange a separate offline copy using the application's documented migration or export process. Confirm that the copy can run under the intended UID and GID before importing it. Avoid recursive ownership changes on the source. Never run the installer as root.

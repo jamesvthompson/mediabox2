@@ -7,17 +7,20 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 
 if __package__:
-    from .settings import read_env
+    from .settings import atomic, read_env
 else:
-    from settings import read_env
+    from settings import atomic, read_env
 
 SOURCE = Path(__file__).resolve().parents[1]
 CONTROLS = (".env", ".mounts.json", ".images.json")
 FORMAT = 1
+RESERVE = 64 * 1024 * 1024
+AUTO_NAME = re.compile(r"auto-[0-9]{8}-[0-9]{6}-[a-z0-9_]{8}")
 
 
 def _catalog(ids):
@@ -100,11 +103,59 @@ def _manifest(paths):
     return records
 
 
+def _size(amount):
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if amount < 1024 or unit == "TiB":
+            return f"{amount:,.1f} {unit}"
+        amount /= 1024
+
+
+def _space(destination, size, count):
+    # Copying sparse files may allocate the full logical size. Allow for
+    # partial blocks, directories, the manifest and some free working space.
+    usage = os.statvfs(destination)
+    required = size + (count + 3) * max(4096, usage.f_frsize) + RESERVE
+    free = shutil.disk_usage(destination).free
+    if free < required:
+        raise ValueError(f"Insufficient free space at {destination}. Need about {_size(required)} "
+                         f"including reserve, have {_size(free)}. Preserve a verified backup before freeing space.")
+    if usage.f_files and usage.f_favail < count + 3:
+        raise ValueError(f"Insufficient free file entries at {destination}. Check df -i.")
+    return required, free
+
+
+def check_space(root, services):
+    """Fast pre-stop forecast using metadata only. Recheck the actual inventory offline."""
+    root = _root(root)
+    names = list(CONTROLS) + _catalog(services)
+    _protect(root, names)
+    parent = root / "backups"
+    if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
+        raise ValueError("Check the local backups directory.")
+    size = count = 0
+
+    def visit(path):
+        nonlocal size, count
+        try:
+            info = path.lstat()
+            count += 1
+            if stat.S_ISDIR(info.st_mode):
+                for child in path.iterdir():
+                    visit(child)
+            elif stat.S_ISREG(info.st_mode):
+                size += info.st_size
+        except FileNotFoundError:
+            pass  # Running apps can rotate logs and caches while the estimate runs.
+
+    for name in names:
+        visit(root / name)
+    return _space(parent if parent.exists() else root, size, count)
+
+
 def _copy(paths, stage, records=None):
     records = records if records is not None else _manifest(paths)
     size = sum(row[4] for row in records.values() if row[0] == "file")
-    if shutil.disk_usage(stage).free < size + 1024 * 1024:
-        raise ValueError("Insufficient free space for the complete copy.")
+    _space(stage, size, len(records))
     for name, path in paths.items():
         if path.is_dir():
             shutil.copytree(path, stage / name, symlinks=True)
@@ -116,7 +167,7 @@ def _copy(paths, stage, records=None):
     return copied
 
 
-def backup(root, services, destination=None):
+def backup(root, services, destination=None, *, automatic=False):
     """Snapshot selected service directories and private controls. No media or source tree."""
     root = _root(root)
     ids = _catalog(services)
@@ -149,8 +200,12 @@ def backup(root, services, destination=None):
         data.mkdir(mode=0o700)
         records = _copy(paths, data)
         meta = dict(version=FORMAT, services=ids, project=project, records=records)
-        (work / "manifest.json").write_text(json.dumps(meta, sort_keys=True) + "\n")
-        final = parent / (time.strftime("%Y%m%d-%H%M%S-") + work.name[9:])
+        prefix = ""
+        if automatic and destination is None:
+            meta["kind"] = "automatic"
+            prefix = "auto-"
+        atomic(work / "manifest.json", json.dumps(meta, sort_keys=True) + "\n")
+        final = parent / (prefix + time.strftime("%Y%m%d-%H%M%S-") + work.name[9:])
         work.rename(final)
     return final
 
@@ -187,6 +242,129 @@ def snapshot_meta(snapshot):
     if _manifest(paths) != meta.get("records"):
         raise ValueError("Snapshot verification failed.")
     return {"services": meta["services"], "project": meta["project"]}
+
+
+def keep_count(env):
+    value = env.get("BACKUP_KEEP", "0")
+    if not re.fullmatch(r"0|[1-9][0-9]?|100", str(value)):
+        raise ValueError("Keep 1 to 100 automatic backups, or choose 0 to keep all.")
+    return int(value)
+
+
+def _history(root, project):
+    """Only an explicit, local list of successful changes can nominate backups for removal."""
+    if not re.fullmatch("[a-z0-9][a-z0-9_-]*", project):
+        raise ValueError("Invalid backup project.")
+    parent = root / "backups"
+    _protect(root, ["backups"])
+    if parent.exists() and (parent.stat().st_uid != os.getuid() or parent.stat().st_mode & 0o077):
+        raise ValueError("Automatic cleanup requires a private, user-owned backups directory.")
+    index = parent / f".history-{project}.json"
+    if index.is_symlink():
+        raise ValueError("Linked backup history.")
+    if not index.exists():
+        return index, []
+    st = index.lstat()
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077 or st.st_nlink != 1:
+        raise ValueError("Unexpected backup history permissions.")
+    data = json.loads(index.read_text())
+    if (not isinstance(data, dict) or set(data) != {"version", "project", "root", "items"}
+            or data["version"] != 1 or data["root"] != str(root) or data["project"] != project
+            or not isinstance(data["items"], list)):
+        raise ValueError("Unknown backup history format or installation.")
+    seen = set()
+    for name, inode, digest in data["items"]:
+        if (not AUTO_NAME.fullmatch(name) or name in seen
+                or type(inode) is not int or not re.fullmatch("[0-9a-f]{64}", digest)):
+            raise ValueError("Unexpected automatic backup history entry.")
+        seen.add(name)
+    return index, data["items"]
+
+
+def _verified(parent, item, project, sizes=None):
+    """Reject replaced, damaged, unrecognized or manually annotated backups."""
+    name, inode, digest = item
+    folder = parent / name
+    manifest = folder / "manifest.json"
+    try:
+        st = folder.lstat()
+        if (not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_ino != inode
+                or st.st_mode & 0o077 or {p.name for p in folder.iterdir()} != {"manifest.json", "data"}
+                or not stat.S_ISREG(manifest.lstat().st_mode) or _hash(manifest) != digest):
+            return False
+        meta, paths = _load(folder)
+        if (meta.get("kind") != "automatic" or meta["project"] != project
+                or _manifest(paths) != meta.get("records")):
+            return False
+        if sizes is not None:
+            sizes[name] = sum(row[4] for row in meta["records"].values() if row[0] == "file")
+        return True
+    except (ValueError, OSError, TypeError, KeyError, RuntimeError):
+        return False
+
+
+def report(root, services):
+    """Print a read-only estimate of the next backup and automatic rotation."""
+    root = _root(root)
+    env = read_env(root / ".env")
+    project = env["COMPOSE_PROJECT_NAME"]
+    keep = keep_count(env)
+    print("Backup preview only. No changes will be made.")
+    required, free = check_space(root, services)
+    print(f"Free {_size(free)}. Estimated requirement {_size(required)} including a 64 MiB reserve.")
+    if not keep:
+        print("Keep all backups. Automatic cleanup is off.")
+        return
+    index, items = _history(root, project)
+    sizes = {}
+    verified = [item for item in items if _verified(index.parent, item, project, sizes)]
+    print(f"Keep the newest {keep} automatic backups. Found {len(verified)} verified and managed.")
+    print("Managed backup data:", _size(sum(sizes.values())), "before filesystem overhead.")
+    if len(verified) != len(items):
+        print("Some recorded copies are missing or changed. Those copies are protected.")
+    expired = verified[:max(0, len(verified) + 1 - keep)]
+    print("After the next successful change, eligible for removal:",
+          ", ".join(item[0] for item in expired) or "none")
+    if expired:
+        print("Data eligible for removal:", _size(sum(sizes[row[0]] for row in expired)))
+
+
+def maintain(root, snapshot):
+    """Register only a completed deployment's rollback copy. Never fail the deployment."""
+    try:
+        root = _root(root)
+        env = read_env(root / ".env")
+        keep = keep_count(env)
+        if not keep:
+            return
+        project = env["COMPOSE_PROJECT_NAME"]
+        index, items = _history(root, project)
+        folder = Path(snapshot)
+        if (folder.parent != index.parent or folder.is_symlink() or not AUTO_NAME.fullmatch(folder.name)
+                or any(row[0] == folder.name for row in items)):
+            raise ValueError("Expected a new local automatic snapshot.")
+        manifest = folder / "manifest.json"
+        if not stat.S_ISREG(manifest.lstat().st_mode):
+            raise ValueError("Missing automatic backup manifest.")
+        latest = [folder.name, folder.stat().st_ino, _hash(manifest)]
+        # Keep the deployment order even if system time moves backward.
+        items.append(latest)
+        if len(items) > keep:
+            items = [row for row in items if _verified(index.parent, row, project)]
+            if not items or items[-1] != latest:
+                raise ValueError("The new rollback copy could not be verified.")
+        expired = items[:-keep]
+        data = dict(version=1, root=str(root), project=project, items=items[-keep:])
+        # Forget each candidate before removing it. If interrupted, unlisted copies
+        # stay protected, including any incomplete cleanups.
+        atomic(index, json.dumps(data) + "\n")
+        for row in expired:
+            _protect(root, ["backups"])
+            if _verified(index.parent, row, project):
+                shutil.rmtree(index.parent / row[0])
+                print("Removed expired automatic snapshot:", row[0])
+    except Exception as exc:
+        print("Deployment completed. Backup cleanup stopped.", exc, file=sys.stderr)
 
 
 def _install(root, paths, replace, records=None):

@@ -16,7 +16,7 @@ EXCLUSIVE = (('dashy','homer'), ('seerr','overseerr'))
 KEYS = set(PATHS) | set(('IP_ADDRESS CIDR_ADDRESS PUID PGID DOCKERGRP HOSTNAME TZ PMSTAG PLEX_GPU '
                         'PIAUNAME PIAPASS MEDIABOX_VERSION MEDIABOX_SERVICES COMPOSE_PROJECT_NAME '
                         'DUPLICATI_KEY DUPLICATI_PASS SQLITE_PASS SPEEDTEST_KEY MINIO_PASS '
-                        'TDARR_API_KEY TDARR_ADMIN_PASS').split())
+                        'TDARR_API_KEY TDARR_ADMIN_PASS JELLYFIN_GPU JELLYFIN_NEW BACKUP_KEEP').split())
 
 
 def require(condition, message):
@@ -134,7 +134,8 @@ def defaults(root, ip, network):
 def validate(env, apps):
     require(env.get('MEDIABOX_VERSION') == '3', 'Import legacy installs into a separate clean checkout.')
     require(re.fullmatch('[a-z0-9][a-z0-9_-]*', env.get('COMPOSE_PROJECT_NAME','')), 'Invalid project name')
-    require(env.get('PLEX_GPU') in ('none','intel','nvidia'), 'Invalid GPU setting')
+    for key in ('PLEX_GPU', 'JELLYFIN_GPU'):
+        require(env.get(key,'none') in ('none','intel','amd','nvidia'), f'Invalid {key} setting')
     require(env.get('PMSTAG') in ('public','latest','beta'), 'Invalid Plex channel')
     require(ipaddress.IPv4Address(env['IP_ADDRESS']) in ipaddress.IPv4Network(env['CIDR_ADDRESS']), 'Invalid LAN')
     selected = env['MEDIABOX_SERVICES'].split()

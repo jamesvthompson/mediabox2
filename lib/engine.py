@@ -10,6 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 from settings import ROOT, PATHS, atomic, encode, require, mount_ids, validate
+import hardware
 import recovery
 from integrations import dashboards
 
@@ -52,10 +53,10 @@ class Stack:
         self.ids = validate(env, apps)
         self.lock = lock
         self.files = [ROOT/'compose.base.yml']
+        self.gpu = hardware.variables(env, self.ids)
         for name in self.ids:
-            if name == 'plex' and env['PLEX_GPU'] != 'none':
-                name = 'plex-' + env['PLEX_GPU'] + '-gpu'
-            self.files.append(ROOT/'modules'/f'{name}.yml')
+            for file in hardware.fragments(env, name):
+                self.files.append(ROOT/'modules'/f'{file}.yml')
         for path in self.files:
             require(path.is_file() and not path.is_symlink(), f'Missing or invalid module {path.name}')
         if lock:
@@ -75,6 +76,7 @@ class Stack:
             cmd.extend(['-f',str(f)])
         child = {k:v for k,v in os.environ.items() if not k.startswith('COMPOSE_')}
         child.update(self.env)
+        child.update(self.gpu)
         return run(cmd+list(args), child, capture)
 
     def model(self):
@@ -121,12 +123,8 @@ class Stack:
 
 
 def check_hardware(env, ids, setup=False):
-    if 'plex' in ids:
-        if env['PLEX_GPU']=='intel':
-            require(Path('/dev/dri').is_dir(), 'Intel GPU missing. Choose software transcoding.')
-        elif env['PLEX_GPU']=='nvidia':
-            require('nvidia' in json.loads(run(['docker','info','--format','{{json .Runtimes}}'],capture=True)),
-                    'Install NVIDIA Container Toolkit or choose software transcoding.')
+    hardware.preflight(env, ids, lambda: json.loads(
+        run(['docker','info','--format','{{json .Runtimes}}'], capture=True)))
     for name in set(ids) & {'qbittorrentvpn','delugevpn'}:
         require(Path('/dev/net/tun').exists(), 'VPN needs /dev/net/tun.')
         folder = ROOT/name/('config/openvpn' if name=='delugevpn' else 'openvpn')
@@ -196,12 +194,12 @@ def prepare_paths(model, env):
                     f'Check permissions for {name}: {path}')
 
 
-def snapshot(stack, restart=True):
+def snapshot(stack, restart=True, automatic=False):
     running = stack.call('ps','--status','running','--services',capture=True).split()
     try:
         if running:
             stack.call('stop',*running)
-        path = recovery.backup(ROOT, stack.ids)
+        path = recovery.backup(ROOT, stack.ids, automatic=automatic)
         print('Verified backup:',path)
     except BaseException:
         if running:
@@ -224,6 +222,8 @@ def deploy(env, apps, old=None, update=False, origin=None):
     check_ports(model,old.model() if old else None)
     recorded = json.loads((ROOT/'.mounts.json').read_text()) if old else None
     mounts = mount_ids(env,recorded)
+    if old:
+        recovery.check_space(ROOT,old.ids)
     if not origin:
         check_hardware(env,candidate.ids,setup=True)
     if not old and not origin:
@@ -241,7 +241,7 @@ def deploy(env, apps, old=None, update=False, origin=None):
             check_hardware(env,stack.ids,setup=True)
         prepare_paths(model,env)
         require(mounts == mount_ids(env), 'Mount changed during preparation.')
-        backup = snapshot(old,restart=False) if old else None
+        backup = snapshot(old,restart=False,automatic=True) if old else None
         try:
             dashboards(ROOT,stack.ids,env)
             stack.up()
@@ -263,6 +263,8 @@ def deploy(env, apps, old=None, update=False, origin=None):
             except BaseException as err:
                 print('Recovery needs attention:',err,'Backup:',backup,file=sys.stderr)
             raise
+    if backup:
+        recovery.maintain(ROOT,backup)
     print('Running:',', '.join(stack.ids))
     print('Use connect to review application setup. A running container may still need first sign-in.')
 

@@ -14,7 +14,12 @@ import sys
 import time
 from contextlib import contextmanager
 
+import benchmark
 import engine
+import hardware
+import first_run
+import storage
+import vpncheck
 import integrations
 import recovery
 from settings import (ROOT, CLIENTS, EXCLUSIVE, PATHS, addresses, catalog, defaults, mount_ids,
@@ -22,12 +27,15 @@ from settings import (ROOT, CLIENTS, EXCLUSIVE, PATHS, addresses, catalog, defau
 
 ACTIONS = {
     'install':'Set up a new server', 'import':'Copy from a stopped legacy installation',
-    'status':'View containers and ports', 'edit':'Change services',
+    'setup':'Finish first-time setup', 'status':'View containers and ports', 'edit':'Change services',
     'settings':'Storage, network, Plex and credentials', 'connect':'Connect applications',
     'doctor':'Check configuration and storage', 'update':'Review and update images',
     'logs':'Recent service logs', 'backup':'Back up settings and apps',
     'restore':'Restore a verified backup', 'start':'Start services', 'stop':'Stop services',
     'restart':'Restart services', 'reset':'Remove containers, keep app data',
+    'drives':'List mounted media drives', 'backups':'Review space and automatic backups',
+    'benchmark':'Measure application performance', 'gpu-test':'Test the video encoder',
+    'vpn-check':'Check VPN routes and public addresses',
     'catalog':'Explore all services', 'quit':'Exit'}
 EXTRA = ['add','remove','replace','plan','rebuild','link']
 CONFIG = ROOT/'.env'
@@ -184,25 +192,34 @@ def configure(env,ids,apps,args,review=False):
         require(args.action in ('install','settings','plan'), 'Use --media-root with install, plan or settings.')
         env.update(library_paths(args.media_root))
     elif prompt:
-        layout = pick('Where is your media?',{
-            'keep':'Keep current paths' if args.action!='install' else 'Use the local content folder',
-            'single':'One folder containing movies, TV, music and downloads',
-            'custom':'Set each path separately (multiple disks)'})
-        if layout=='single':
-            env.update(library_paths(ask('Full path to library',str(ROOT/'content'))))
-        if layout=='custom':
-            labels={'DLDIR':'Downloads','TVDIR':'TV shows','MOVIEDIR':'Movies','MUSICDIR':'Music','MISCDIR':'Other media'}
-            for k in PATHS:
-                env[k]=str(Path(ask(labels[k]+' folder',env[k])).expanduser())
+        storage.choose(env,args.action=='install',pick,ask,library_paths)
     require(ip in lan,'Choose an IPv4 address on this host with --ip.')
     env.update(IP_ADDRESS=ip,CIDR_ADDRESS=lan[ip])
     env['MEDIABOX_SERVICES']=' '.join(ids)
+    players=[app for app in ids if app in hardware.PLAYERS]
     if args.gpu:
-        env['PLEX_GPU']=args.gpu
-    if 'plex' in ids and prompt and not args.gpu:
-        env['PLEX_GPU'] = pick('Plex transcoding',{'none':'Software','intel':'Intel Quick Sync','nvidia':'NVIDIA'},env['PLEX_GPU'])
-        if args.action=='settings':
+        require(players,'Select Plex or Jellyfin to configure an encoder.')
+        for player in players:
+            env[player.upper()+'_GPU']=args.gpu
+    if prompt:
+        detected=hardware.available()
+        labels={'none':'Software (no special hardware required)','intel':'Intel VA-API',
+                'amd':'AMD VA-API','nvidia':'NVIDIA NVENC'}
+        for player in players:
+            if not args.gpu and (detected or hardware.mode(env,player)!='none'):
+                options={k:labels[k] for k in ('none',*detected)}
+                if player=='plex' and 'amd' in options:
+                    options['amd']+=' (experimental in Plex)'
+                env[player.upper()+'_GPU']=pick(player.title()+' transcoding',options,hardware.mode(env,player))
+        if 'plex' in ids and args.action=='settings':
             env['PMSTAG'] = pick('Plex channel',{'latest':'Container release','public':'Public','beta':'Plex Pass beta'},env['PMSTAG'])
+    count=getattr(args,'keep_backups',None)
+    if count is not None:
+        require(args.action in ('install','settings','plan'), 'Use --keep-backups with install, plan or settings.')
+        env['BACKUP_KEEP']=str(count)
+    elif args.action=='settings' and prompt:
+        env['BACKUP_KEEP']=ask('Automatic backups to retain (1–100 or 0 for all)',env.get('BACKUP_KEEP','0'))
+    recovery.keep_count(env)
     keys = set()
     for name in ids:
         keys.update(apps[name].get('config_requires','').split(','))
@@ -275,6 +292,11 @@ def current(apps):
 def review_plan(env,ids,apps,old,args):
     before = old.ids if old else []
     print('\nProject',env['COMPOSE_PROJECT_NAME'],'on',env['IP_ADDRESS'])
+    keep=recovery.keep_count(env)
+    print('Automatic restore points to retain:',keep or 'all','· manual backups always kept')
+    for player in ids:
+        if player in hardware.PLAYERS:
+            print(player.title(),'encoder:',hardware.mode(env,player) if hardware.mode(env,player)!='none' else 'software')
     print('Add:',', '.join(s for s in ids if s not in before) or 'none')
     print('Remove:',', '.join(s for s in before if s not in ids) or 'none')
     for k in PATHS:
@@ -331,6 +353,8 @@ def change(args,apps,old):
         lan = addresses()
         ip = next(iter(lan))
         env = defaults(ROOT,ip,lan[ip])
+        if act in ('install','plan'):
+            env['BACKUP_KEEP']='3'
         if args.project:
             env['COMPOSE_PROJECT_NAME']=args.project
         if act=='import':
@@ -361,6 +385,8 @@ def change(args,apps,old):
                 ids.extend(args.items[len(drop):])
             require(not set(drop).intersection(resolve(ids,apps)), 'Another service requires this module.')
     ids = resolve(ids,apps)
+    if act in ('install','add','edit','replace') and 'jellyfin' in ids and not (ROOT/'jellyfin').exists():
+        env['JELLYFIN_NEW']='1'
     configure(env,ids,apps,args,not old or act=='settings')
     if old and env == old.env and act in ('edit','add','settings'):
         print('No changes.')
@@ -371,10 +397,20 @@ def change(args,apps,old):
         return
     approve(args,'Apply this plan?')
     engine.deploy(env,apps,old,act=='update',origin)
+    if act in ('install','add','import','update','replace','edit'):
+        benchmark.startup(current(apps),apps)
+    if act=='install' and not args.yes and sys.stdin.isatty():
+        if pick('Apps installed. Finish setting them up?',{
+                'now':'Walk me through sign-in and libraries',
+                'later':'Later · run ./mediabox.sh setup'})=='now':
+            finish_setup(current(apps),args,apps)
+            return
     show_links(env,ids,apps)
     if act in ('install','add','edit','replace','import','settings'):
         for line in integrations.next_steps(ids):
             print(line)
+    if act in ('install','import','add'):
+        print('Next time, run ./mediabox.sh setup for guided first-run steps.')
 
 
 def show_links(env,ids,apps):
@@ -406,8 +442,10 @@ def restore(args,apps,old):
     require(mount_ids(env,mounts)==mounts,'Backup disks have changed.')
     engine.check_project(env)
     target.model()
+    engine.check_hardware(env,target.ids)
     approve(args,f"Restore {path} and start {', '.join(target.ids)}?")
     if old:
+        recovery.check_space(ROOT,old.ids)
         engine.snapshot(old,restart=False)
         old.call('down')
     recovery.restore(ROOT,path)
@@ -440,6 +478,8 @@ def check_new_host(apps):
 
 def operate(args,apps):
     act = args.action
+    if act=='drives':
+        return storage.listing()
     if act=='catalog':
         show_catalog(apps)
         return
@@ -465,6 +505,20 @@ def operate(args,apps):
     require(old, 'Install or import first.')
     ids = old.ids
     require(set(args.items)<=set(ids),'Use an installed service name.')
+    if act=='backups':
+        return recovery.report(ROOT,ids)
+    if act=='benchmark':
+        benchmark.collect(old,apps,args.samples)
+        return
+    if act=='gpu-test':
+        return hardware.check(old,args.gpu)
+    if act=='vpn-check':
+        require(set(ids)&set(vpncheck.CLIENTS),'No VPN client is installed.')
+        approve(args,vpncheck.NOTICE)
+        return vpncheck.check(old,args.items)
+    if act=='setup':
+        engine.verify_mounts(old)
+        return finish_setup(old,args,apps)
     if act=='status':
         old.call('ps','-a')
         show_links(old.env,ids,apps)
@@ -473,16 +527,21 @@ def operate(args,apps):
     elif act=='stop':
         old.call('stop', *args.items)
     elif act=='backup':
+        recovery.check_space(ROOT,ids)
         approve(args,'Pause services and make a private local backup?')
         engine.snapshot(old)
     elif act=='reset':
         approve(args,'Back up and remove project containers? Settings, media and app data stay on disk.')
+        recovery.check_space(ROOT,ids)
         engine.snapshot(old,restart=False)
         old.call('down')
         location=ROOT/'backups'/('reset-'+str(time.time_ns()))
         location.mkdir(mode=0o700)
         for name in recovery.CONTROLS:
             (ROOT/name).rename(location/name)
+        history=location.parent/('.history-'+old.env['COMPOSE_PROJECT_NAME']+'.json')
+        if history.is_file() and not history.is_symlink():
+            history.rename(location/history.name)
         print('Containers removed. Settings archived in',location)
     else:
         engine.verify_mounts(old)
@@ -500,25 +559,68 @@ def operate(args,apps):
             old.call('ps','-a')
             running=set(old.call('ps','--status','running','--services',capture=True).split())
             require(set(ids)<=running,'Start missing services before checking connections.')
-            env=old.env.copy()
-            preview=integrations.connect(ROOT,ids,env)
-            for line in preview:
-                print(line)
-            if act=='connect' and any(line.startswith('Plan:') for line in preview):
-                approve(args,'Add missing supported connections without replacing existing ones?')
-                clients = [c for c in CLIENTS if c in ids and c!='sabnzbd' and
-                           any(line.startswith('Plan:') and f'to {c} ' in line for line in preview)]
-                if clients and sys.stdin.isatty():
-                    name=pick('Downloader to connect',{n:n for n in clients}) if len(clients)>1 else clients[0]
-                    env['CLIENT_ID']=name
-                    if name!='delugevpn':
-                        env['CLIENT_USER']=ask('Web UI username','admin')
-                    env['CLIENT_PASS']=getpass.getpass('Web UI password (session only): ')
-                preview=integrations.connect(ROOT,ids,env,apply=True)
-                for line in preview:
-                    print(line)
-            require(not any(line.startswith('Review:') for line in preview),
-                    'Review the connection errors above and rerun after correcting them.')
+            connections(old,args,act=='connect')
+
+
+def connections(old,args,apply):
+    ids=old.ids
+    env=old.env.copy()
+    preview=integrations.connect(ROOT,ids,env)
+    for line in preview:
+        print(line)
+    if apply and any(line.startswith('Plan:') for line in preview):
+        approve(args,'Add missing supported connections without replacing existing ones?')
+        clients = [c for c in CLIENTS if c in ids and c!='sabnzbd' and
+                   any(line.startswith('Plan:') and f'to {c} ' in line for line in preview)]
+        if clients and sys.stdin.isatty():
+            name=pick('Downloader to connect',{n:n for n in clients}) if len(clients)>1 else clients[0]
+            env['CLIENT_ID']=name
+            if name!='delugevpn':
+                env['CLIENT_USER']=ask('Web UI username','admin')
+            env['CLIENT_PASS']=getpass.getpass('Web UI password (session only): ')
+        preview=integrations.connect(ROOT,ids,env,apply=True)
+        for line in preview:
+            print(line)
+    require(not any(line.startswith('Review:') for line in preview),
+            'Review the connection errors above and rerun after correcting them.')
+
+
+def finish_setup(stack,args,apps):
+    ids=stack.ids
+    host=stack.env['IP_ADDRESS']
+    require(addresses().get(host)==stack.env['CIDR_ADDRESS'],'LAN changed. Review settings first.')
+    running=set(stack.call('ps','--status','running','--services',capture=True).split())
+    require(set(ids)<=running,'Start missing services before finishing setup.')
+    show_links(stack.env,ids,apps)
+    interactive=sys.stdin.isatty() and not args.yes
+    if 'jellyfin' in ids:
+        if interactive and stack.env.get('JELLYFIN_NEW')=='1':
+            # Only use the application's published endpoint for this local checkout.
+            port=stack.call('port','jellyfin','8096',capture=True).strip()
+            require(port==f'{host}:8096','Check the Jellyfin port mapping before starting the wizard.')
+            first_run.guide(host,pick,ask)
+        else:
+            print('Open Jellyfin in your browser to manage your administrator account and libraries.')
+    if 'plex' in ids:
+        print('Sign into Plex in the browser, claim this server and add the folders listed below.')
+    if 'emby' in ids:
+        print('Choose your Emby administrator and libraries in the browser.')
+    if set(ids)&set(vpncheck.CLIENTS):
+        print('Keep transfers paused until you verify your VPN. Run ./mediabox.sh vpn-check.')
+    for line in integrations.next_steps(ids):
+        if 'jellyfin' not in ids or not line.startswith('Next: jellyfin'):
+            print(line)
+    if set(ids)&{'sonarr','radarr'}:
+        print('Finish first sign-in for each app before linking them. Add provider credentials inside your downloader.')
+        if interactive and pick('Review library folders and supported connections?',{
+                'link':'Review and add missing connections','later':'Later · run ./mediabox.sh connect'})=='link':
+            connections(stack,args,True)
+        else:
+            print('Run ./mediabox.sh connect when ready.')
+    if set(ids)&{'plex','emby','jellyfin'}:
+        print('Check playback by opening a title from another device on your LAN.')
+
+
 
 
 @contextmanager
@@ -562,7 +664,9 @@ def main():
     parser.add_argument('--preset',choices=['essential','standard','family','custom'])
     parser.add_argument('--server',choices=['plex','jellyfin','emby'])
     parser.add_argument('--client',choices=CLIENTS)
-    parser.add_argument('--gpu',choices=['none','intel','nvidia'])
+    parser.add_argument('--gpu',choices=hardware.MODES)
+    parser.add_argument('--keep-backups',type=int,help='Retain 1–100 automatic backups, or 0 for all')
+    parser.add_argument('--samples',type=int,default=3,help='Number of benchmark samples (1–10)')
     parser.add_argument('--project')
     parser.add_argument('--ip',help='Local IPv4 address for published services')
     parser.add_argument('--media-root',metavar='PATH',help='Parent folder for media and downloads on install, plan or settings')
@@ -576,12 +680,18 @@ def main():
         return execute(args,apps)
     require(sys.stdin.isatty(), 'Specify an action or run interactively.')
     while True:
-        hide={'install','import'} if CONFIG.exists() else set(ACTIONS)-{'install','import','restore','catalog','doctor','quit'}
+        hide={'install','import'} if CONFIG.exists() else set(ACTIONS)-{'install','import','restore','catalog','doctor','drives','quit'}
         try:
             menu = {k:v for k,v in ACTIONS.items() if k not in hide}
             if 'install' in menu:
                 menu['doctor']='Check this computer before setup'
-            args.action = pick('Mediabox · choose an action',menu)
+            else:
+                selected=read_env(CONFIG).get('MEDIABOX_SERVICES','').split()
+                if not set(selected)&set(vpncheck.CLIENTS):
+                    menu.pop('vpn-check')
+                if not set(selected)&set(hardware.PLAYERS):
+                    menu.pop('gpu-test')
+            args.action = pick('Mediabox · choose an action',menu,'status' if 'status' in menu else 'install')
             if args.action=='quit':
                 break
             args.items=[ask('Legacy installation path')] if args.action=='import' else []
