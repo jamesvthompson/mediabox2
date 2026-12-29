@@ -3,6 +3,7 @@ import http.client
 import json
 import subprocess
 import sys
+import time
 
 auth='MediaBrowser Client="Mediabox", Device="Outside VM", DeviceId="ci-external", Version="1.0"'
 
@@ -22,6 +23,16 @@ def call(path,body=None,partial=False):
         con.close()
 
 
+# Probe an unauthenticated endpoint first. Never retry an account password.
+for attempt in range(30):
+    try:
+        if json.loads(call('/System/Info/Public'))['StartupWizardCompleted']:
+            break
+    except (OSError,http.client.HTTPException,AssertionError):
+        pass
+    time.sleep(1)
+else:
+    raise TimeoutError('Player unavailable through the forwarded port after backup')
 login=json.loads(call('/Users/AuthenticateByName',{'Username':'MediaboxFixture','Pw':sys.stdin.read().strip()}))
 auth+=', Token="'+login['AccessToken']+'"'
 items=json.loads(call('/Items?Recursive=true&IncludeItemTypes=Movie&UserId='+login['User']['Id']))['Items']

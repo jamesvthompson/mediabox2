@@ -95,6 +95,22 @@ class Stack:
         actual = set(self.call('ps','--status','running','--services',capture=True).split())
         require(set(self.ids) <= actual, 'Missing running services. Check mediabox status and logs.')
 
+    def wait_started(self, services):
+        # Compose start and restart may return while the player is still booting.
+        # Only wait for services that were requested. Respect intentionally stopped apps.
+        remaining=set(services)
+        deadline=time.monotonic()+180
+        while remaining:
+            output=self.call('ps','--all','--format','json',*sorted(services),capture=True).strip()
+            rows=json.loads(output) if output.startswith('[') else [
+                json.loads(line) for line in output.splitlines() if line.strip()]
+            remaining=set(services)-{row['Service'] for row in rows if row.get('State')=='running'
+                                     and row.get('Health') in ('healthy','',None)}
+            if remaining:
+                require(time.monotonic()<deadline,
+                        'Still waiting for '+', '.join(sorted(remaining))+'. Check status and logs.')
+                time.sleep(2)
+
     def lock_images(self, model, output, previous=None):
         # Preserve the deployed digests for unchanged services unless Update was requested.
         kept = {}
@@ -207,6 +223,7 @@ def snapshot(stack, restart=True, automatic=False):
         raise
     if running and restart:
         stack.call('start',*running)
+        stack.wait_started(running)
     return path
 
 

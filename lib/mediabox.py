@@ -560,6 +560,7 @@ def operate(args,apps):
                 old.up()
         elif act=='restart':
             old.call('restart',*args.items)
+            old.wait_started(args.items or old.ids)
         elif act in ('doctor','connect'):
             old.call('ps','-a')
             running=set(old.call('ps','--status','running','--services',capture=True).split())

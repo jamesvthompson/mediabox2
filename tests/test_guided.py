@@ -81,6 +81,25 @@ class Guided(unittest.TestCase):
         self.assertEqual(selected['MUSICDIR'],[str(second),'disk-2'])
         self.assertNotIn('DLDIR',selected)
 
+    def test_backup_waits_for_health(self):
+        stack=engine.Stack(self.env,settings.catalog())
+        starting={'Service':'jellyfin','State':'running','Health':'starting'}
+        healthy={**starting,'Health':'healthy'}
+        with patch.object(stack,'call',side_effect=['jellyfin','', '',
+             json.dumps([starting]),json.dumps(healthy)]) as cmd, \
+             patch.object(engine.recovery,'backup',return_value='snapshot'), \
+             patch.object(engine.time,'sleep') as sleep, redirect_stdout(StringIO()):
+            engine.snapshot(stack)
+        sleep.assert_called_once()
+        cmd.assert_called_with('ps','--all','--format','json','jellyfin',capture=True)
+
+    def test_health_timeout(self):
+        stack=engine.Stack(self.env,settings.catalog())
+        with patch.object(stack,'call',return_value='[]'), \
+             patch.object(engine.time,'monotonic',side_effect=[0,181]), \
+             self.assertRaisesRegex(ValueError,'jellyfin'):
+            stack.wait_started(['jellyfin'])
+
     def test_mount_lost_during_pull(self):
         with patch.object(engine,'ROOT',self.root),patch.object(engine,'Stack'), \
              patch.object(engine,'check_ports'),patch.object(engine,'check_project'), \

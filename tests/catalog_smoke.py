@@ -134,6 +134,9 @@ def main(app):
     cli('restart')
     ready(app,model)
     cli('backup','--yes')
+    for cid in running().values():
+        state=json.loads(docker('inspect',cid))[0]['State']
+        assert state['Running'] and state.get('Health',{}).get('Status','healthy')=='healthy'
     ready(app,model)
     checkpoint, = (ROOT/'backups').glob('*/manifest.json')
     cli('restore',str(checkpoint.parent),'--yes')
