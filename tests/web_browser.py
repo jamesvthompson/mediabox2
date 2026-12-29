@@ -232,8 +232,10 @@ def setup_choices(page):
     check_width(page)
     preset('custom')
     assert page.locator('#customize').evaluate('node => node.open')
-    assert not page.locator('[name=app]:checked, [name=app][value=overseerr], [name=app][value=minio]').count()
+    assert not page.locator('[name=app]:checked, [name=app][value=overseerr], [name=app][value=filebrowser]').count()
     assert proceed.is_disabled()
+    assert option('app', 'minio').get_attribute('aria-label') == 'Select Silo'
+    assert option('app', 'sickchill').is_visible()
     assert not page.locator('[name=player], [name=client]').count()
     assert not page.locator('#customize input[value=homer], #customize input[value=dashy]').count()
     stage('Resolving a simulated downloader port conflict using the newest release recommendation')

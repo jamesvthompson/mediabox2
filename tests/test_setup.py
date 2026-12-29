@@ -70,6 +70,19 @@ class Setup(unittest.TestCase):
                 engine.check_ports(model,model)
             engine.check_ports(model)
 
+    def test_optional_media_tools(self):
+        for name, port, hint in [('watchstate', 8087, 'one-way'), ('profilarr', 6868, 'Sonarr or Radarr')]:
+            with self.subTest(name=name):
+                self.configure(name)
+                row = worker.application(name, self.env, {})
+                self.assertEqual(row['url'], f"http://{self.env['IP_ADDRESS']}:{port}")
+                self.assertEqual(row['published'], [f'lan:{port}/tcp'])
+                self.assertEqual(row['depends'], [])
+                self.assertEqual(row['requires'], [])
+                self.assertEqual(row['folderKeys'], [])
+                self.assertFalse(row['shareable'])
+                self.assertIn(hint, row['tip'])
+
     def test_tdarr_worker_setup(self):
         self.assertIn('TDARR_ADMIN_PASS', worker.application('tdarr-node', self.env, {})['requires'])
         self.env['TDARR_ADMIN_PASS'] = 'fixture-only'

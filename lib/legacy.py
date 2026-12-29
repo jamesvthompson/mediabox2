@@ -12,12 +12,13 @@ else:
 
 # The upstream project used ./<service> for its configuration. Keep these
 # mappings independent of which templates are advertised for new installs.
+# SABnzbd was also documented for installations using ./sabnzbd.
 # Source layout at tom472/mediabox 4b411469fd6719c653761c03d60eb11facb222bc.
 TARGETS = frozenset("""
     bazarr couchpotato delugevpn dozzle duplicati emby filebrowser flaresolverr
     glances headphones jackett jellyfin lidarr maintainerr metube netdata
     nzbget nzbhydra2 ombi seerr plex portainer prowlarr radarr requestrr sickchill
-    sonarr speedtest sqlitebrowser tdarr tdarr-node tautulli tubesync watchtower
+    sabnzbd sonarr speedtest sqlitebrowser tdarr tdarr-node tautulli tubesync watchtower
 """.split())
 ALIASES = {"overseerr": "seerr", "jellyseerr": "seerr"}
 # Show these in the import review but never read or copy their folders. The

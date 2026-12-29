@@ -56,11 +56,21 @@ class Legacy(unittest.TestCase):
             f"  # {name}\n  {name}:\n    image: unused\n    environment:\n      - TEST=1\n\n"
             for name in names))
 
+    def test_optional_sabnzbd_import(self):
+        self.services(["sabnzbd", "homer"])
+        cfg = self.old / "sabnzbd" / "sabnzbd.ini"
+        cfg.parent.mkdir()
+        cfg.write_text("[misc]\n")
+        info = recovery.inspect_legacy(self.old)
+        self.assertEqual(info["targets"], ["sabnzbd"])
+        self.assertEqual(recovery.import_legacy(self.new, self.old), ["sabnzbd"])
+        self.assertEqual((self.new / "sabnzbd" / cfg.name).read_text(), cfg.read_text())
+
     def test_upstream_inventory_and_offline_copy(self):
         info = recovery.inspect_legacy(self.old)
         self.assertEqual(info["manual"], ["homer", "minio"])
         self.assertEqual(len(info["targets"]), 34)
-        self.assertEqual(set(info["targets"]), legacy.TARGETS)
+        self.assertEqual(set(info["targets"]), legacy.TARGETS - {"sabnzbd"})
         for name in info["services"]:
             if name not in legacy.NO_FOLDER:
                 folder = self.old / name

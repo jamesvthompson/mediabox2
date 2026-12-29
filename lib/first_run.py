@@ -128,6 +128,7 @@ TIPS = {
     'ombi':'Connect the player, then test a request with a separate user.',
     'overseerr':'Check existing Plex libraries and request history before enabling requests.',
     'portainer':'Create a strong administrator account and verify the local Docker environment.',
+    'profilarr':'Connect Sonarr or Radarr and review the quality profile changes before syncing.',
     'requestrr':'Connect your request service and test in a private channel.',
     'seerr':'Select the player and libraries, then choose manager profiles and request permissions.',
     'sickchill':'Check /tv and /data/completed before enabling imports.',
@@ -138,7 +139,8 @@ TIPS = {
     'tdarr-node':'Confirm this worker appears as connected in Tdarr.',
     'tubesync':'Configure an authorized source and verify its output under /downloads.',
     'uptimekuma':'Create the first account and add your first monitor.',
-    'watchtower':'Check Watchtower logs for available updates. Install updates manually.',
+    'watchstate':'Create an account, back up watch history and match users. Test one-way sync first.',
+    'watchtower':'Use Settings → Update stack for pinned Mediabox images. Watchtower has admin access to Docker.',
     'wizarr':'Verify the player connection and review permissions before sharing invites.',
 }
 

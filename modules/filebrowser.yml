@@ -6,7 +6,7 @@
 # port: 8008
 # display_name: FileBrowser
 # icon: filebrowser.png
-# risk: admin
+# risk: legacy
 
 services:
   filebrowser:

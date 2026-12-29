@@ -1,5 +1,5 @@
 # module: watchtower
-# description: Watchtower - Scoped update notifications (Docker admin)
+# description: Watchtower - Alerts for matching tagged containers. Use Update stack for Mediabox’s pinned images.
 # category: System & Monitoring
 # depends: (none)
 # config_requires:

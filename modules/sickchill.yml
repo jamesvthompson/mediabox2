@@ -1,22 +1,31 @@
 # module: sickchill
-# description: SickChill - TV downloader (legacy)
+# description: SickChill - Organize TV shows with the original project’s image. Opens on the server only.
 # category: Content Automation
 # depends: (none)
 # config_requires:
 # port: 8081
 # display_name: SickChill
 # icon: sickchill.png
-# risk: legacy
 
 services:
   sickchill:
-    image: lscr.io/linuxserver/sickchill:2024.3.1-ls259
+    image: sickchill/sickchill:latest
+    user: "${PUID}:${PGID}"
+    # Keep /config for imported databases and /data for the download queue.
+    working_dir: /config
+    command: ["sickchill", "--nolaunch", "--datadir", "/config", "--port", "8081"]
+    healthcheck:
+      test: ["CMD", "curl", "-sS", "-o", "/dev/null", "http://127.0.0.1:8081/"]
+      start_period: 20s
+      interval: 10s
+      timeout: 5s
+      retries: 8
     restart: unless-stopped
     ports:
       - '127.0.0.1:8081:8081'
     environment:
-      - PUID=${PUID}
-      - PGID=${PGID}
+      - HOME=/config
+      - TZ=${TZ}
     volumes:
       - '${DLDIR}/completed:/data/completed'
       - './sickchill:/config'

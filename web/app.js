@@ -738,6 +738,9 @@ const releaseSnapshot={
   radarr:['2026-12-20','https://github.com/Radarr/Radarr/releases/tag/v7.1.2.11103'],
   sabnzbd:['2026-12-14','https://github.com/sabnzbd/sabnzbd/releases/tag/5.2.0'],
   seerr:['2026-11-12','https://github.com/seerr-team/seerr/releases/tag/v3.5.2'],
+  sickchill:['2026-12-24','https://github.com/SickChill/sickchill/releases/tag/2026.12.24'],
+  watchstate:['2026-12-19','https://github.com/arabcoders/watchstate/releases/tag/v1.11.3'],
+  profilarr:['2026-10-21','https://github.com/Dictionarry-Hub/profilarr/releases/tag/v2.3.1'],
   sonarr:['2026-09-16','https://github.com/Sonarr/Sonarr/releases/tag/v4.0.20.3014'],
   tubesync:['2026-12-28','https://github.com/meeb/tubesync/releases/tag/v0.20.2']
 };
@@ -745,10 +748,8 @@ const releaseSnapshot={
 const retired={
   couchpotato:['This container image is no longer supported.','radarr','https://docs.linuxserver.io/deprecated_images/docker-couchpotato/'],
   headphones:['This container image is no longer supported.','lidarr','https://info.linuxserver.io/issues/2023-10-17-headphones/'],
-  sickchill:['This container image is archived.','sonarr','https://github.com/linuxserver/docker-sickchill'],
   overseerr:['Overseerr and Jellyseerr have merged into Seerr.','seerr','https://docs.seerr.dev/blog/seerr-release/'],
   jellyseerr:['Jellyseerr and Overseerr have merged into Seerr.','seerr','https://docs.seerr.dev/blog/seerr-release/'],
-  minio:['Original MinIO is archived. This template uses the Silo fork. Migrate objects separately.','','https://github.com/minio/minio'],
   filebrowser:['Upstream File Browser is archived and no longer receives security fixes.','','https://github.com/filebrowser/filebrowser']
 };
 const roles=[
@@ -798,6 +799,8 @@ function supportWarning(id) {
     return message+(alternative?` Consider ${nameOf(alternative)} for new setups.`:'');
   }
   if (info.archived) return 'The upstream repository is archived. Check for a supported replacement.';
+  if (id==='minio') return 'Silo uses separate storage on this host. Export old MinIO objects separately.';
+  if (id==='watchtower') return 'Docker access required. Use Settings → Update stack for pinned Mediabox apps.';
   if (info.date && Date.now()-Date.parse(info.date)>365*86400000)
     return `Last known ${info.kind==='image'?'image update':'release'} was ${info.date}. Check maintenance status before using this app.`;
   return '';
@@ -1311,7 +1314,7 @@ const secretLabels={
   PIAUNAME:'Private Internet Access username',PIAPASS:'Private Internet Access password',
   MB_REGION:'VPN region · for example us_chicago',DUPLICATI_KEY:'Duplicati encryption key',
   DUPLICATI_PASS:'Duplicati web password',SQLITE_PASS:'SQLite Browser password',
-  MINIO_PASS:'MinIO root password',SPEEDTEST_KEY:'Speedtest application key',
+  MINIO_PASS:'Silo root password (at least 8 characters)',SPEEDTEST_KEY:'Speedtest application key',
   TDARR_API_KEY:'Tdarr API key',TDARR_ADMIN_PASS:'Tdarr administrator password'
 };
 function credentialFields(keys) {

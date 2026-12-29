@@ -1,0 +1,22 @@
+# module: watchstate
+# description: WatchState - Sync watch progress across Plex, Jellyfin and Emby
+# category: Utilities
+# depends: (none)
+# config_requires:
+# port: 8087
+# display_name: WatchState
+# url: http://{host}:8087
+
+services:
+  watchstate:
+    image: ghcr.io/arabcoders/watchstate:latest
+    user: "${PUID}:${PGID}"
+    restart: unless-stopped
+    ports:
+      - '${IP_ADDRESS}:8087:8080'
+    environment:
+      - WS_TZ=${TZ}
+    volumes:
+      - './watchstate:/config'
+    labels:
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME}"

@@ -4,9 +4,8 @@
 # depends: (none)
 # config_requires: MINIO_PASS
 # port: 9001
-# display_name: MinIO
-# icon: minio.png
-# risk: legacy
+# display_name: Silo
+# risk: admin
 
 services:
   minio:
@@ -18,7 +17,7 @@ services:
       - '127.0.0.1:9001:9001'
     environment:
       - MINIO_ROOT_USER=minio
-      - MINIO_ROOT_PASSWORD=${MINIO_PASS:?Set MinIO password}
+      - MINIO_ROOT_PASSWORD=${MINIO_PASS:?Set Silo password}
     volumes:
       - './minio/silo-objects:/export'
     command: server --console-address ":9001" /export

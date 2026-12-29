@@ -1,0 +1,25 @@
+# module: profilarr
+# description: Profilarr - Manage quality profiles for Sonarr and Radarr
+# category: Content Automation
+# depends: (none)
+# config_requires:
+# port: 6868
+# display_name: Profilarr
+# url: http://{host}:6868
+
+services:
+  profilarr:
+    image: ghcr.io/dictionarry-hub/profilarr:latest
+    restart: unless-stopped
+    ports:
+      - '${IP_ADDRESS}:6868:6868'
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - UMASK=022
+      - AUTH=on
+    volumes:
+      - './profilarr:/config'
+    labels:
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME}"

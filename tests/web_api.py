@@ -1,16 +1,24 @@
 """End-to-end application lifecycle via the two containers, no credentials in logs."""
 import json
 import os
+from pathlib import Path
 import secrets
 import subprocess
+import sys
 from web_guest import Manager, ROOT
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'lib'))
+from settings import catalog
 
 assert os.getenv('GITHUB_ACTIONS')=='true' and os.getenv('RUNNER_ENVIRONMENT')=='github-hosted'
 api = Manager()
 password = secrets.token_urlsafe(24)
 api.request('pair',{'code':(ROOT/'web/pairing').read_text().strip(),'password':password})
 state = api.state()
-assert len(state['apps'])==49 and not state['installed'] and not state['issues'], state['issues']
+assert not state['installed'] and not state['issues'], state['issues']
+app_ids = [app['id'] for app in state['apps']]
+assert sorted(app_ids)==sorted(catalog()), app_ids
+assert {'watchstate','profilarr'} <= set(app_ids)
 for component in ('worker','web'):
     raw = subprocess.check_output(['docker','inspect','mediabox-management-'+component+'-1'])
     container = json.loads(raw)[0]
@@ -19,7 +27,7 @@ for component in ('worker','web'):
     assert not container['Config']['User'].startswith('0:')
 subprocess.run(['docker','exec','mediabox-management-worker-1','python3','-c',
                 "from pathlib import Path; assert not any(Path('/opt/mediabox/lib', name).exists() for name in ('mediabox.py','storage.py'))"], check=True)
-print('49 entries, pairing, socket isolation, non-root services and headless worker verified')
+print(f'{len(app_ids)} entries, pairing, socket isolation, non-root services and headless worker verified')
 subprocess.run(['docker','stats','--no-stream','--format','{{.Name}} {{.MemUsage}} {{.CPUPerc}}',
                 'mediabox-management-web-1','mediabox-management-worker-1'], check=True)
 cfg = state['config']
