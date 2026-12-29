@@ -466,7 +466,7 @@ function setupProgress() {
     `<li ${i===active?'aria-current="step"':i<active?'class="done"':''}><span>${i<active?icon('check'):i+1}</span>${label}</li>`).join('')}</ol>`;
 }
 function landscape(title,sub) {
-  return `<div class="panorama">${$('#landscape').innerHTML}<div>
+  return `<div class="panorama">${$('#landscape').innerHTML}<div class="hero-copy">
     <h1>${esc(title)}</h1>${sub?`<p>${esc(sub)}</p>`:''}
   </div></div>`;
 }
@@ -573,6 +573,12 @@ function mediaChecklist(ids) {
   const steps=['Open each player, finish account setup and scan your media folders. Play a title to check the library.'];
   if (ids.some(id=>['sabnzbd','nzbget'].includes(id))) steps.push('Enter your Usenet provider details in your downloader.');
   if (ids.some(id=>['qbittorrentvpn','delugevpn'].includes(id))) steps.push('Pause transfers and run Check VPN in Maintenance before downloading.');
+  if (ids.includes('watchstate')) steps.push('Back up watch history. Match users and library paths in WatchState, then test one-way sync first. Jellyfin uses /media and Plex and Emby use /data.');
+  if (ids.includes('profilarr')) steps.push('Link Sonarr or Radarr in Profilarr. Review your quality profile changes before syncing.');
+  if (ids.includes('sickchill')) steps.push('Open SickChill on the server at port 8081. Check /tv and /downloads before importing shows. Let only one organizer rename each folder.');
+  if (ids.includes('ombi')) steps.push('Link your player and library managers in Ombi. Try one request from a household account.');
+  if (ids.includes('jackett')||ids.includes('nzbhydra2')) steps.push('Set a password on your indexer tools and test a search before connecting other apps.');
+  if (ids.includes('requestrr')) steps.push('Connect Requestrr to your request service and test the Discord bot in a private channel.');
   if (ids.includes('prowlarr')) steps.push('Add your search sources in Prowlarr.');
   if (ids.some(id=>['sonarr','radarr'].includes(id))) steps.push('Check library connections, then use Connect apps in Maintenance to add missing links.');
   if (ids.includes('seerr')) steps.push('Connect Seerr to your player and library managers, then set who can request titles.');
@@ -648,6 +654,16 @@ function appDialog(id) {
     <div class="actions">${lastPlayer?'':btn('remove','Remove application','minus','danger',id)}${btn('close','Close')}</div>`);
   showAdvice($('#app-advice'),[id]);
 }
+// Maintained alternatives familiar to users of the original installer.
+const classicTools={
+  sickchill:'Manage TV series with SickChill. Open it on the server and check the download folders.',
+  ombi:'Collect requests from your household. Connect your player and library managers in Ombi.',
+  jackett:'Connect your existing tracker searches to compatible library apps.',
+  nzbhydra2:'Search several Usenet indexers together from a single page.',
+  nzbget:'Keep a familiar Usenet download queue. Requires a Usenet provider.',
+  requestrr:'Let friends send requests from Discord. Requires your own bot and request service.'
+};
+const isClassic=id=>Object.hasOwn(classicTools,id);
 const catalogApps=()=>state.apps.filter(a=>a.risk!=='legacy'||a.selected);
 function catalogCards(setup=false) {
   const ids=setup?draft.config.services:state.config.services;
@@ -656,8 +672,8 @@ function catalogCards(setup=false) {
   const rows=choices.map(a=>{
     const id=esc(a.id), included=ids.includes(a.id);
     const risk=a.risk==='legacy'?'Legacy':a.risk==='admin'?'Administrative':'';
-    const desc=a.description?.replace(a.name+' - ','');
-    return `<article class="app-card" data-filter="${esc([a.id,a.name,a.description].join(' ').toLowerCase())}" data-group="${esc(a.category)}" data-installed="${included}">
+    const desc=classicTools[a.id]||a.description?.replace(a.name+' - ','');
+    return `<article class="app-card" data-classic="${isClassic(a.id)}" data-filter="${esc([a.id,a.name,a.description,desc,isClassic(a.id)?'legacy classic original mediabox':''].join(' ').toLowerCase())}" data-group="${esc(a.category)}" data-installed="${included}">
       ${mark(a)}<div class="app-meta"><div class="inline"><b>${esc(a.name)}</b>${risk?`<small class="risk">${risk}</small>`:''}</div>
       <p>${esc(desc)}</p>${supportWarning(a.id)?`<small class="risk">${esc(supportWarning(a.id))}</small>`:''}${included&&!setup?appStatus(a):''}</div>
       ${setup?`<label class="check"><input type="checkbox" aria-label="Select ${esc(a.name)}" name="app" value="${id}" ${included?'checked':''}></label>`:
@@ -665,7 +681,7 @@ function catalogCards(setup=false) {
       </article>`;
   });
   return `<div class="filters"><label class="search">${icon('search')}<input id="search" type="search" aria-label="Search applications" placeholder="Search applications"></label>
-    <select id="category" aria-label="Filter by category">${options({'':'All categories',...Object.fromEntries(groups.map(g=>[g,g]))},'')}</select></div>
+    <select id="category" aria-label="Filter by category">${options({'':'All categories','classic':'Mediabox classics',...Object.fromEntries(groups.map(g=>[g,g]))},'')}</select></div>
     <div class="catalog">${rows.join('')}</div><p class="empty" id="no-results" hidden>No matching applications.</p>`;
 }
 function filterApps() {
@@ -674,7 +690,7 @@ function filterApps() {
   let found=0;
   for (const el of $$('.app-card')) {
     el.hidden=(page==='apps'&&filter==='installed'&&el.dataset.installed!=='true')||
-      !el.dataset.filter.includes(term) || !!(group&&el.dataset.group!==group);
+      !el.dataset.filter.includes(term) || !!(group==='classic'?el.dataset.classic!=='true':group&&el.dataset.group!==group);
     if (!el.hidden) found++;
   }
   $('#no-results').hidden=found!==0;
@@ -856,6 +872,8 @@ function showAdvice(slot,ids,mode='review') {
       if (reason) messages.push(`<div class="caution"><b>${esc(nameOf(id))}</b> · ${esc(reason)}
         ${sourceLink(retired[id]?.[2]||releaseInfo(id).source,'Source')}</div>`);
     }
+    if (ids.includes('sickchill')&&ids.includes('sonarr'))
+      messages.push('<div class="caution">Use one TV organizer per folder to avoid competing renames or imports.</div>');
     for (const [role,group] of roles) {
       const matching=ids.filter(id=>group.includes(id));
       if (matching.length<2 || conflicts.some(({a,b})=>matching.includes(a)&&matching.includes(b))) continue;
@@ -1032,7 +1050,9 @@ const clientChoices={
   delugevpn:'Use this if you prefer Deluge and have a Private Internet Access VPN account.'
 };
 const appRoles={
-  ...clientChoices,
+  ...clientChoices,...classicTools,
+  watchstate:'Keeps watched episodes and playback progress in sync across servers.',
+  profilarr:'Keeps quality profiles consistent in Sonarr and Radarr.',
   sonarr:'Tracks TV series and organizes episodes.',radarr:'Tracks movies and organizes movie files.',
   prowlarr:'Shares your search sources with Sonarr and Radarr.',seerr:'Collects requests for your approval.',
   bazarr:'Finds and saves subtitles for movies and shows.',uptimekuma:'Checks whether your apps are online and sends alerts.',
@@ -1169,6 +1189,14 @@ function playerStatus() {
   $('#step-note').textContent=ids.length?joinNames(ids):'Select at least one player.';
   showAdvice($('#advice'),ids);
 }
+function optionalTool(id,title,description) {
+  const app=idOf(id);
+  if (!app||app.risk==='legacy'||releaseInfo(id).archived) return '';
+  return `<label class="addon" data-tool="${id}">
+    <input type="checkbox" name="tool" value="${id}" ${draft.config.services.includes(id)?'checked':''}>
+    ${mark(app)}<span><b>${esc(title||app.name)}</b><span>${esc(description||classicTools[id])}</span>
+      ${title?`<small>${esc(app.name)}</small>`:''}</span></label>`;
+}
 function chooseFeatures() {
   const cards=Object.entries(features).map(([key,f])=>`<label class="addon">
     <input type="checkbox" name="feature" value="${key}" ${draft.features.includes(key)?'checked':''}>
@@ -1178,7 +1206,17 @@ function chooseFeatures() {
   const suggested=presets[draft.preset].features.length?`We’ve marked the features in ${presets[draft.preset].name}. Keep only what you’ll use.`:
     'Just playing your own files? You can leave everything off and add features later.';
   wizardShell('What else should your server do?',suggested,
-    `<div class="addons">${cards}</div><div id="feature-help" class="coach-note"></div>${nextBar('features','See my apps')}`,setupBack());
+    `<div class="addons">${cards}
+      ${optionalTool('watchstate','Sync my watch history','Keep your place when switching players. Match your users and folders after setup.')}
+      ${optionalTool('profilarr','Choose my video quality','Use the same quality preferences across Sonarr and Radarr. Review changes before syncing.')}
+    </div>
+    <div id="feature-help" class="coach-note"></div>
+    <details id="classics">
+      <summary>Mediabox classics</summary>
+      <p>Pick familiar tools from the original Mediabox. You’ll connect them yourself after setup. Leave similar features above unchecked if you only want these apps.</p>
+      <div class="addons">${Object.keys(classicTools).map(id=>optionalTool(id)).join('')}</div>
+    </details>
+    ${nextBar('features','See my apps')}`,setupBack());
   featureStatus();
 }
 function selectFeature(el) {
@@ -1193,13 +1231,23 @@ function featureStatus() {
   const automation=$('[name=feature][value=automation]');
   automation.disabled=requests;
   automation.checked=requests||draft.features.includes('automation');
-  const count=featureApps(draft.features).length;
+  const ids=draft.config.services;
+  const tools=ids.filter(id=>!playerApps.includes(id));
+  const multiple=ids.filter(id=>playerApps.includes(id)).length>1;
+  const managers=ids.includes('sonarr')||ids.includes('radarr');
+  for (const [id,eligible] of [['watchstate',multiple],['profilarr',managers]]) {
+    const card=$(`[data-tool="${id}"]`);
+    if (card) card.hidden=!eligible&&!ids.includes(id);
+  }
+  const count=tools.length;
   const notes=[];
+  if (ids.includes('watchstate')&&!multiple) notes.push('WatchState needs another server to sync with. You can also connect an existing server.');
+  if (ids.includes('profilarr')&&!managers) notes.push('Profilarr needs an existing Sonarr or Radarr server. Uncheck it if you don’t have one.');
   if (requests) notes.push('Requests include library automation. Deselect requests to change automation separately.');
   if (needsClient()) notes.push('Next, choose how to download files. You can skip downloads if you don’t have a provider.');
   else if (draft.features.includes('subtitles')) notes.push('Sonarr and Radarr tell Bazarr which shows and movies you own. You can use them without downloads.');
   $('#feature-help').textContent=notes.join(' ');
-  $('#step-note').textContent=count?`${count} supporting app${count===1?'':'s'} · ${joinNames(featureApps(draft.features))}`:'Playback only';
+  $('#step-note').textContent=count?`${count} supporting app${count===1?'':'s'} · ${joinNames(tools)}`:'Playback only';
   $('#continue-features').innerHTML=(needsClient()?'Choose downloader':'See my apps')+' '+icon('right');
 }
 function chooseClient() {
@@ -1218,9 +1266,9 @@ function clientStatus() {
 }
 function projectSummary(ids) {
   const groups=[
-    ['Playback',playerApps],
-    ['Library & downloads',['sonarr','radarr','prowlarr',...Object.keys(clientChoices)]],
-    ['Requests & subtitles',['seerr','bazarr']],
+    ['Playback',[...playerApps,'watchstate']],
+    ['Library & downloads',['sonarr','sickchill','radarr','profilarr','prowlarr','jackett','nzbhydra2',...Object.keys(clientChoices)]],
+    ['Requests & subtitles',['seerr','ombi','requestrr','bazarr']],
     ['Music & books',['navidrome','audiobookshelf']],
     ['Monitoring',['uptimekuma','dozzle']]
   ];
@@ -1297,6 +1345,7 @@ function selectApps(el) {
   if (el.name==='player') return playerStatus();
   if (el.name==='client') return clientStatus();
   if (!services.has(draft.client)) draft.client=draft.config.services.find(id=>Object.hasOwn(clientChoices,id))||'';
+  if (el.name==='tool') return featureStatus();
   for (const input of $$('[name=app]')) input.checked=services.has(input.value);
   countSelected();
 }
@@ -1724,6 +1773,11 @@ document.addEventListener('click',event=>{
     event.preventDefault();
     return focusMain();
   }
+  const surprise=event.target.closest('.lake button');
+  if (surprise) {
+    surprise.setAttribute('aria-pressed',String(surprise.getAttribute('aria-pressed')!=='true'));
+    return;
+  }
   const control=event.target.closest('[data-do]');
   if (control) perform(()=>handleClick(control));
 });
@@ -1746,7 +1800,7 @@ document.addEventListener('change',event=>{
     for (const input of $$('.path-input input,.path-input button,textarea',el.closest('.path'))) input.disabled=!el.checked;
   }
   if (el.name==='feature') selectFeature(el);
-  if (['app','player','client'].includes(el.name)) selectApps(el);
+  if (['app','player','client','tool'].includes(el.name)) selectApps(el);
   if (el.matches('#stack-name input')) $('#stack-name summary span').textContent=el.value;
 });
 dialog.addEventListener('cancel',event=>{

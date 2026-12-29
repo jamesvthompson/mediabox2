@@ -18,6 +18,11 @@ For Plex, Emby or manual Jellyfin setup, choose the folders **inside the player*
 
 Additional read-only folders use numbered paths such as `/media/movies-2` in Jellyfin or `/data/movies-2` in Plex and Emby. If you add folders later, update the libraries in your player. Play a title from a second device. For playback alone, you can stop here.
 
+## Optional media tools
+
+- **WatchState** runs on 8087. Create its account and back up each player's watch history. Connect the servers, match the users and verify that the same title matches across the different paths in the player table above. Test [one-way sync](https://github.com/arabcoders/watchstate/blob/master/guides/one-way-sync.md) from the server with the history you want to keep. Check a few titles before enabling two-way changes. No library folder access is required.
+- **Profilarr** runs on 6868. Sign in, link Sonarr or Radarr using that app's API key and review changes to a single profile before applying it. The [optional parser](https://github.com/Dictionarry-Hub/profilarr#installation) for testing custom formats and quality profiles is outside this template. Linking and profile sync work independently.
+
 ## Set download and import paths
 
 Choose the column that matches **Storage → Advanced storage → Use a shared parent folder for hardlinks**. The player paths above stay the same.

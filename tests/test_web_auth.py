@@ -50,6 +50,7 @@ class Web(unittest.TestCase):
         cls.context = ssl.create_default_context(cafile=str(cls.home/'cert.pem'))
         (cls.home/'index.html').write_text('<main>test</main>')
         (cls.home/'movie.png').write_bytes(b'fixture')
+        (cls.home/'lake.webp').write_bytes(b'lake')
         worker = str(cls.home/'app.sock')
         try:
             cls.backend = socketserver.UnixStreamServer(worker,Fixture)
@@ -121,6 +122,7 @@ class Web(unittest.TestCase):
         self.assertTrue(self.req('/api/health')['ok'])
         self.assertIn(b'test',self.req('/'))
         self.assertEqual(self.req('/icons/movie.png'),b'fixture')
+        self.assertEqual(self.req('/lake.webp'), b'lake')
         self.req('/icons/../auth.json',expected=404)
         self.req('/api/state',expected=401)
         self.req('/api/stacks',expected=401)

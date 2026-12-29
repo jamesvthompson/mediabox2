@@ -26,6 +26,7 @@ ASSETS = {
     '/index.html': ('index.html', 'text/html'),
     '/app.js': ('app.js', 'application/javascript'),
     '/style.css': ('style.css', 'text/css'),
+    '/lake.webp': ('lake.webp', 'image/webp'),
 }
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; "
           "img-src 'self' data:; font-src 'self'; connect-src 'self'; "
@@ -294,7 +295,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not post:
             if path.path in ASSETS:
                 name, mime = ASSETS[path.path]
-                return self.send(200, (server.site / name).read_bytes(), mime+'; charset=utf-8')
+                if not mime.startswith('image/'):
+                    mime += '; charset=utf-8'
+                return self.send(200, (server.site / name).read_bytes(), mime)
             if re.fullmatch(r'/icons/[A-Za-z0-9_.-]+\.png', path.path):
                 file = server.icons / path.path[7:]
                 check(file.is_file() and not file.is_symlink(), 404, 'Missing icon.')

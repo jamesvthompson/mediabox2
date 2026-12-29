@@ -25,10 +25,27 @@ Every add-on is optional. Media templates preselect suggested features. Clear th
 | Service alerts | Uptime Kuma checks availability and sends alerts you configure. |
 | Music | Navidrome streams your music collection. |
 | Audiobooks | Audiobookshelf streams your audiobooks. |
+| Watch history | [WatchState](https://github.com/arabcoders/watchstate) appears with multiple players. Match accounts before you sync. |
+| Video quality | [Profilarr](https://github.com/Dictionarry-Hub/profilarr) appears with Sonarr or Radarr. Review profiles before you apply them. |
 
-Only downloads and requests take you to the download client screen. Choose SABnzbd or NZBGet for Usenet, or a [PIA VPN](ovpn/README.md) client for torrents. No player or client is preselected. If you lack a provider, skip downloads and requests. Review your apps by purpose and use **Customize apps** for individual changes before choosing folders and reviewing the final plan.
+Only the guided download and request features take you to the download client screen. Choose SABnzbd or NZBGet for Usenet, or a [PIA VPN](ovpn/README.md) client for torrents. No player or client is preselected. If you lack a provider, skip downloads and requests. Review your apps by purpose and use **Customize apps** for individual changes before choosing folders and reviewing the final plan.
 
-After installation, open apps from **Your apps**. Use **Settings → Add apps** to expand a stack later. To replace a media server, add its replacement before removing the last one. The catalog contains 49 service templates, including six compatibility entries hidden from fresh selections.
+After installation, open apps from **Your apps**. Use **Settings → Add apps** to expand a stack later. To replace a media server, add its replacement before removing the last one. The catalog contains 51 templates, including five compatibility entries hidden from fresh selections.
+
+## Mediabox classics
+
+Expand **Mediabox classics** in Add-ons or select that filter in **Customize apps** or **Settings → Add apps**. These individual choices keep their own settings. Use **Import Mediabox** to bring existing data over. The installer flags overlapping roles and shows available release dates.
+
+| Original tool | When to choose it |
+| --- | --- |
+| [SickChill](https://github.com/SickChill/sickchill/releases) | Keep an existing TV workflow. The project publishes its own image. The [old LinuxServer image](https://github.com/linuxserver/docker-sickchill) is archived. Open port 8081 on the server. Check the copied settings, TV root and queue paths before turning on automation. Give each folder one organizer. |
+| [Ombi](https://github.com/Ombi-app/Ombi/releases) | Keep a familiar request portal. Set up its library connections manually. |
+| [Requestrr](https://github.com/thomst08/requestrr) | Handle requests in Discord after setting up your own bot. |
+| [Jackett](https://github.com/Jackett/Jackett/releases) | Keep existing tracker searches. |
+| [NZBHydra2](https://github.com/theotherp/nzbhydra2/releases) | Search several Usenet sources together. |
+| [NZBGet](https://docs.linuxserver.io/images/docker-nzbget/) | Use the maintained download client with a Usenet account. |
+
+These are fresh installations unless you use the importer. If you choose individual tools, configure them in their own interfaces. The guided automation feature still uses Sonarr, Radarr and Prowlarr. The guided request feature uses Seerr.
 
 ## Conflicts and maintenance
 
@@ -55,12 +72,12 @@ Review elevated permissions and build contexts. The worker has Docker access. A 
 
 ## Administration and private data
 
-Local administrative interfaces bind to `127.0.0.1`. Access them on the host or through a trusted tunnel. Portainer uses HTTPS on 9443 and SQLite Browser uses HTTPS on 3000. The SQLite username is `mediabox`. Work on database copies under `sqlitebrowser/copies`. File Browser sees `filebrowser/shared`. These paths are relative to the selected catalog stack.
+Local administrative interfaces bind to `127.0.0.1`. Access them on the host or through a trusted tunnel. Portainer uses HTTPS on 9443 and SQLite Browser uses HTTPS on 3000. The SQLite username is `mediabox`. Work on database copies under `sqlitebrowser/copies`. Imported File Browser instances see `filebrowser/shared`. These paths are relative to the selected catalog stack.
 
 Duplicati has a settings encryption key and separate login. Stage files under `duplicati/sources` and use an independent backup destination. Its local destination is `duplicati/backups`. Speedtest Tracker uses a separate `speedtest/current` directory. Keep earlier history and keys until you verify migration.
 
-Portainer, Dozzle, Watchtower, Netdata and Glances can access the Docker daemon, even with a read-only socket mount. Watchtower defaults to reporting. Use the manager to update catalog images so the recorded digests stay current.
+Portainer, Dozzle, Watchtower, Netdata and Glances can access the Docker daemon, even with a read-only socket mount. Watchtower only monitors matching containers. Use **Settings → Update stack** for catalog images pinned by digest.
 
 ## Compatibility entries
 
-CouchPotato, Headphones, SickChill, Overseerr, Jellyseerr and MinIO are hidden from fresh selections. Existing users can evaluate Radarr, Lidarr and Sonarr as replacements for their older library managers. The importer maps Overseerr or Jellyseerr to Seerr and requires one unambiguous source database. MinIO objects require independent export and transfer to a chosen destination. Keep the old installation intact until you verify your data.
+CouchPotato, Headphones, [File Browser](https://github.com/filebrowser/filebrowser), Overseerr and Jellyseerr are hidden from fresh selections. File Browser is archived and receives no security updates. Existing users can evaluate Radarr, Lidarr and Sonarr as replacements for their older library managers. The importer maps Overseerr or Jellyseerr to Seerr and requires one unambiguous source database. For fresh S3 storage, [Silo](https://github.com/pgsty/silo) is a maintained independent fork. The server-only console uses port 9001 and the username `minio`. The internal module ID stays `minio` for compatibility. Its storage is separate under `minio/silo-objects`. MinIO objects require independent export and transfer to a chosen destination. Keep the old installation intact until you verify your data.

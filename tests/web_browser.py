@@ -45,6 +45,27 @@ def open_page(browser, profile, errors):
     return page
 
 
+def check_scene(page):
+    stage('Checking the lake illustration and both hidden controls with reduced motion')
+    page.emulate_media(reduced_motion='reduce')
+    page.wait_for_function("document.querySelector('.lake img')?.naturalWidth > 1000")
+    image = page.locator('.lake img').bounding_box()
+    assert image['height'] > 90 and abs(image['width'] / image['height'] - 3) < .02
+    for trigger, target in [('sky-switch', 'secret-star'), ('cabin-switch', 'cabin-lights')]:
+        button = page.locator('.' + trigger)
+        effect = page.locator('.' + target)
+        assert button.get_attribute('aria-pressed') == 'false'
+        assert effect.evaluate('el => getComputedStyle(el).opacity') == '0'
+        button.click()
+        assert button.get_attribute('aria-pressed') == 'true'
+        assert effect.evaluate('el => getComputedStyle(el).opacity') == '1'
+        assert not page.locator('.lake').evaluate('el => el.getAnimations({subtree:true}).length')
+        button.press('Enter')
+        assert button.get_attribute('aria-pressed') == 'false'
+    page.emulate_media(reduced_motion='no-preference')
+    check_width(page)
+
+
 def check_width(page):
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'), 'Horizontal overflow'
     assert not page.locator('#error').count(), 'Manager reported an error'
@@ -141,6 +162,7 @@ def setup_choices(page):
         assert choices('feature') == expected
 
     guide.wait_for()
+    check_scene(page)
     assert browse.is_visible()
     assert page.locator('#stack-name [name=stack]').input_value() == 'my-stack'
     assert not page.locator('#stack-name [name=stack]').is_visible()
@@ -166,11 +188,29 @@ def setup_choices(page):
     stage('Building the complete media stack from requests, subtitles and alerts')
     assert page.locator('input[type=checkbox][name=feature]').count() == 6
     assert not choices('feature') and not page.locator('[name=client]').count()
+    assert not choices('tool')
+    assert not option('tool', 'watchstate').is_visible()
+    assert not option('tool', 'profilarr').is_visible()
+    page.locator('#classics > summary').click()
+    assert set(page.locator('#classics input').evaluate_all('items => items.map(x => x.value)')) == {
+        'sickchill', 'ombi', 'jackett', 'nzbhydra2', 'nzbget', 'requestrr'}
+    option('tool', 'sickchill').check()
+    option('tool', 'ombi').check()
+    features.click()
+    assert choices() == {'jellyfin', 'sickchill', 'ombi'}
+    assert not page.locator('[name=client]').count()
+    back.click()
+    page.locator('#classics > summary').click()
+    assert choices('tool') == {'sickchill', 'ombi'}
+    for name in ('sickchill', 'ombi'):
+        option('tool', name).uncheck()
     # Requests alone should pull in the automation tools.
     for name in ('requests', 'subtitles', 'monitoring'):
         option('feature', name).check()
     assert option('feature', 'automation').is_checked()
     assert option('feature', 'automation').is_disabled()
+    assert option('tool', 'profilarr').is_visible()
+    option('tool', 'profilarr').check()
     check_width(page)
     features.click()
     assert page.locator('input[type=radio][name=client]').count() == 4
@@ -181,7 +221,7 @@ def setup_choices(page):
     automation = {'sonarr', 'radarr', 'prowlarr'}
     family = automation | {'seerr'}
     complete = family | {'bazarr', 'uptimekuma'}
-    assert choices() == complete | {'jellyfin', 'sabnzbd'}
+    assert choices() == complete | {'jellyfin', 'sabnzbd', 'profilarr'}
     assert not page.locator('[name=player], [name=client]').count()
     summary = page.locator('#project-summary').inner_text()
     assert all(name in summary for name in ('Jellyfin', 'Seerr', 'SABnzbd', 'Bazarr'))
@@ -315,10 +355,13 @@ def setup_choices(page):
     check_width(page)
     players.click()
     assert family_features | {'subtitles'} <= choices('feature')
+    assert option('tool', 'watchstate').is_visible()
+    assert not choices('tool')
+    option('tool', 'watchstate').check()
     features.click()
     assert choices('client') == {'nzbget'}
     client.click()
-    assert choices() == complete | {'emby', 'jellyfin', 'plex', 'nzbget'}
+    assert choices() == complete | {'emby', 'jellyfin', 'plex', 'nzbget', 'watchstate'}
     assert proceed.is_enabled()
     check_width(page)
     proceed.click()
@@ -333,6 +376,8 @@ def setup_choices(page):
     assert players.is_disabled()
     option('player', 'plex').check()
     players.click()
+    assert option('tool', 'watchstate').is_checked()
+    option('tool', 'watchstate').uncheck()
     option('feature', 'subtitles').uncheck()
     features.click()
     client.click()
@@ -404,6 +449,7 @@ def launcher(page):
     stage('Returning to app links and reviewing updates from Settings')
     page.locator(LAUNCH).wait_for()
     assert page.url == URL+'/#home/my-stack'
+    check_scene(page)
     menu = page.locator('#launcher-settings > summary')
     assert not page.locator('[data-do=update-all]').is_visible()
     menu.click()
@@ -416,6 +462,10 @@ def launcher(page):
     menu.click()
     page.locator('[data-do=catalog]').click()
     page.locator('[data-do=add][data-key=uptimekuma]').wait_for()
+    page.locator('#category').select_option('classic')
+    assert page.locator('.app-card:visible').count() == 6
+    assert page.locator('[data-do=add][data-key=jackett]').is_visible()
+    assert not page.locator('[data-do=add][data-key=filebrowser]').count()
     check_width(page)
     page.goto(URL)
     page.locator(LAUNCH).wait_for()

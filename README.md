@@ -28,8 +28,12 @@ To install from a checkout, run `bash install.sh` in the repository. A standalon
 1. Choose **Guide me → Watch movies and TV** or pick a media setup under **Browse stacks**. [Server monitoring and individual apps](ECOSYSTEM.md) work independently without a player.
 2. Choose one or more players from Plex, Jellyfin and Emby. None is preselected. Open **Help me choose** to compare them. They can share the same media folders.
 3. Select optional **Add-ons** for downloads, household requests, subtitles, alerts, music or audiobooks. Ready-made stacks suggest features here. Clear all the boxes for playback alone.
-4. Downloads and household requests require a download client. Choose one on the next screen, or skip both features if you don't have a provider.
+4. The guided download and household request features require a download client. Choose one on the next screen, or skip both features if you don't have a provider.
 5. Review the apps by purpose and use **Customize apps** to adjust them. Confirm any requested folders and credentials, then check the final plan, ports, permissions and warnings before installing.
+
+Choose **Mediabox classics** on the add-ons screen for individual tools from the original project. You can also filter **Customize apps** or **Settings → Add apps** by that name. To bring over existing settings, start with **Import Mediabox** instead.
+
+**Sync my watch history** appears when you select multiple players. **Choose my video quality** appears with Sonarr or Radarr. Both are optional and require setup in the app. See [application connections](INTEGRATIONS.md).
 
 ## Open and manage your apps
 
