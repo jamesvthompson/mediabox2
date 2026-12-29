@@ -21,7 +21,11 @@ services:
       - TZ=${TZ}
       - PUID=${PUID}
       - PGID=${PGID}
-      - UMASK_SET=002
+      - UMASK=002
+      - inContainer=true
+      - auth=true
+      - seededApiKey=${TDARR_API_KEY:-}
+      - seededAdminPassword=${TDARR_ADMIN_PASS:-}
       - serverIP=0.0.0.0
       - serverPort=8266
       - webUIPort=8265

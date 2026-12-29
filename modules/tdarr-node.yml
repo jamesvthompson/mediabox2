@@ -10,20 +10,21 @@ services:
   tdarr-node:
     image: haveagitgat/tdarr_node:latest
     restart: unless-stopped
-    network_mode: service:tdarr
+    depends_on:
+      tdarr:
+        condition: service_healthy
     environment:
       - TZ=${TZ}
       - PUID=${PUID}
       - PGID=${PGID}
-      - UMASK_SET=002
-      - nodeID=Node_01
-      - nodeIP=127.0.0.1
-      - nodePort=8267
-      - serverIP=127.0.0.1
-      - serverPort=8266
+      - UMASK=002
+      - inContainer=true
+      - nodeName=MediaboxWorker
+      - serverURL=http://tdarr:8266
+      - apiKey=${TDARR_API_KEY:-}
     volumes:
-      - './tdarr/configs:/app/configs'
-      - './tdarr/logs:/app/logs'
+      - './tdarr/worker/configs:/app/configs'
+      - './tdarr/worker/logs:/app/logs'
       - './tdarr/transcode_cache:/temp'
       - '${MISCDIR}:/data/misc'
       - '${MOVIEDIR}:/data/movies'

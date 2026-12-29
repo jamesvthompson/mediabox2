@@ -37,11 +37,11 @@ getpass.getpass=lambda prompt: secrets.token_hex(18)
 runpy.run_path('lib/mediabox.py',run_name='__main__')
 """
     cmd = ([sys.executable, '-c', code] if args[0] == 'install' and
-           args[1] in ('minio','duplicati','sqlitebrowser') else [str(ROOT/'mediabox.sh')])
+           args[1] in ('minio','duplicati','sqlitebrowser','tdarr-node') else [str(ROOT/'mediabox.sh')])
     p = subprocess.run(cmd+list(args), stdin=subprocess.DEVNULL, timeout=420, cwd=ROOT,
                        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if p.returncode:
-        print(p.stdout[-1400:])
+        print(p.stdout[-2000:])
         raise RuntimeError(f'{args[0]} exited {p.returncode}')
 
 
@@ -61,7 +61,8 @@ def ready(app, model):
         assert app == 'watchtower'
         time.sleep(6)
     else:
-        port = ports[0]
+        main_port = '9000' if app=='minio' else settings.catalog()[ui]['port']
+        port = next(p for p in ports if str(p['published'])==main_port and p['protocol']=='tcp')
         host, number = port['host_ip'], int(port['published'])
         path = PATHS.get(app, '/')
         last = 'not yet listening'
@@ -96,7 +97,39 @@ def ready(app, model):
             if service == 'watchtower':
                 assert b'schedul' in logs and b'level=fatal' not in logs
             else:
-                assert b'node' in logs
+                deadline = time.monotonic()+110
+                while time.monotonic()<deadline:
+                    if docker('inspect','--format','{{.State.Health.Status}}',cid)=='healthy':
+                        print('Tdarr reports a connected worker')
+                        break
+                    time.sleep(3)
+                else:
+                    raise TimeoutError('Tdarr worker did not register')
+
+
+def offline_client(app, image, port):
+    """Exercise only the client UI on loopback, in a separate container without a NIC."""
+    cid = docker('run','-d','--network','none','-e','VPN_ENABLED=no','-e','ENABLE_PRIVOXY=no',
+                 '-e',f'PUID={os.getuid()}','-e',f'PGID={os.getgid()}',image)
+    try:
+        state = json.loads(docker('inspect',cid))[0]
+        assert state['HostConfig']['NetworkMode']=='none' and not state['HostConfig']['PortBindings']
+        for attempt in range(2):
+            if attempt:
+                docker('restart',cid)
+            deadline=time.monotonic()+60
+            while time.monotonic()<deadline:
+                p=subprocess.run(['docker','exec',cid,'curl','-s','-o','/dev/null','-w','%{http_code}',
+                                  '--max-time','3',f'http://127.0.0.1:{port}/'],
+                                 text=True,capture_output=True,timeout=8)
+                if p.returncode==0 and p.stdout in ('200','301','302','303','307','401'):
+                    print("OFFLINE",app,"HTTP",p.stdout,"after",('restart' if attempt else 'startup'))
+                    break
+                time.sleep(2)
+            else:
+                raise TimeoutError(f'{app} did not answer on isolated loopback')
+    finally:
+        docker('rm','-f','-v',cid)
 
 
 def vpn(app, apps):
@@ -119,27 +152,36 @@ def vpn(app, apps):
     time.sleep(8)
     data = json.loads(docker('inspect',running()[app]))[0]
     assert data['State']['StartedAt'].startswith('20')
-    print('LIMITED',app,'credential refusal and isolated VPN image startup only',
-          data['State']['Status'], data['RestartCount'])
+    assert data['RestartCount'] or not data['State']['Running'], 'Expected rejection without profile'
+    print('VPN guard',app,'did not remain up without a provider profile',data['State']['Status'])
+    stack.call('down')
+    offline_client(app, data['Image'], apps[app]['port'])
+    print('LIMITED',app,'credential refusal and client-only startup/restart. No live tunnel.')
 
 
 def main(app):
     apps = settings.catalog()
     assert app in apps and not running() and not (ROOT/'.env').exists()
+    cli('plan',app)
     if app in ('delugevpn','qbittorrentvpn'):
         return vpn(app,apps)
+    assert not (ROOT/'.env').exists() and not running()
     cli('install',app,'--yes','--allow-risk')
     env = settings.read_env(ROOT/'.env')
     assert env['MEDIABOX_SERVICES'].split() == settings.resolve([app],apps)
     model = engine.Stack(env,apps,ROOT/'.images.json').model()
     ready(app,model)
     cli('status')
+    cli('doctor')
     cli('restart')
     ready(app,model)
     cli('backup','--yes')
     ready(app,model)
-    assert list((ROOT/'backups').glob('*/manifest.json'))
-    print('PASS',app,'install, readiness, status, restart, verified backup and return to service')
+    checkpoint, = (ROOT/'backups').glob('*/manifest.json')
+    cli('restore',str(checkpoint.parent),'--yes')
+    assert settings.read_env(ROOT/'.env')==env
+    ready(app,model)
+    print('PASS',app,'plan, install, readiness, status, doctor, restart, backup and restore')
 
 
 if __name__ == '__main__':

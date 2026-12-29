@@ -15,7 +15,8 @@ CLIENTS = ('qbittorrentvpn', 'delugevpn', 'sabnzbd', 'nzbget')
 EXCLUSIVE = (('dashy','homer'), ('seerr','overseerr'))
 KEYS = set(PATHS) | set(('IP_ADDRESS CIDR_ADDRESS PUID PGID DOCKERGRP HOSTNAME TZ PMSTAG PLEX_GPU '
                         'PIAUNAME PIAPASS MEDIABOX_VERSION MEDIABOX_SERVICES COMPOSE_PROJECT_NAME '
-                        'DUPLICATI_KEY DUPLICATI_PASS SQLITE_PASS SPEEDTEST_KEY MINIO_PASS').split())
+                        'DUPLICATI_KEY DUPLICATI_PASS SQLITE_PASS SPEEDTEST_KEY MINIO_PASS '
+                        'TDARR_API_KEY TDARR_ADMIN_PASS').split())
 
 
 def require(condition, message):

@@ -20,6 +20,10 @@ services:
       - TZ=${TZ}
       - PUID=${PUID}
       - PGID=${PGID}
+    # Legacy entrypoint forcibly assigns root ownership to these empty hook directories.
+    tmpfs:
+      - '/config/custom-cont-init.d:mode=0755'
+      - '/config/custom-services.d:mode=0755'
     volumes:
       - '${DLDIR}/completed:/data/completed'
       - './couchpotato:/config'

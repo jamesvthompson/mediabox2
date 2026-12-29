@@ -206,6 +206,20 @@ def configure(env,ids,apps,args,review=False):
     keys = set()
     for name in ids:
         keys.update(apps[name].get('config_requires','').split(','))
+    if 'tdarr-node' in ids:
+        if not env.get('TDARR_API_KEY'):
+            env['TDARR_API_KEY']='tapi_'+secrets.token_hex(24)
+        if not env.get('TDARR_ADMIN_PASS'):
+            if args.action=='plan':
+                env['TDARR_ADMIN_PASS']='placeholder-for-plan'
+            else:
+                require(sys.stdin.isatty(), 'Set the first Tdarr admin password in a terminal.')
+                password=getpass.getpass('Choose a Tdarr admin password (existing accounts stay unchanged): ')
+                require(password and password.isprintable(), 'Enter a non-empty Tdarr password.')
+                env['TDARR_ADMIN_PASS']=password
+    else:
+        env.pop('TDARR_API_KEY',None)
+        env.pop('TDARR_ADMIN_PASS',None)
     if 'SPEEDTEST_KEY' in keys and not env.get('SPEEDTEST_KEY'):
         data = ROOT/'speedtest/current'
         if args.action!='plan' and data.is_dir() and any(data.iterdir()):
