@@ -1,0 +1,30 @@
+# module: immich-db
+# description: Immich database - Stores photo metadata and search vectors in PostgreSQL.
+# category: Utilities
+# depends: (none)
+# internal: immich
+# config_requires:
+# port:
+# display_name: Immich database
+
+services:
+  immich-db:
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+    user: "${PUID}:${PGID}"
+    restart: unless-stopped
+    networks: [immich-private]
+    stop_grace_period: 90s
+    shm_size: 128mb
+    environment:
+      - POSTGRES_USER=immich
+      - POSTGRES_DB=immich
+      - POSTGRES_PASSWORD=${IMMICH_DB_PASS:?Missing database password}
+      - POSTGRES_INITDB_ARGS=--data-checksums
+    volumes:
+      - './immich-db:/var/lib/postgresql'
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "immich", "-d", "immich"]
+      interval: 5s
+      timeout: 5s
+      start_period: 45s
+      retries: 12

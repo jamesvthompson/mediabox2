@@ -1,0 +1,45 @@
+# module: tailscale
+# description: Tailscale - Open selected apps over HTTPS on your private Tailscale network.
+# category: Utilities
+# depends: (none)
+# config_requires: TS_APPS
+# display_name: Tailscale
+# port:
+
+services:
+  tailscale:
+    image: tailscale/tailscale:v1.106.7
+    user: "${PUID}:${PGID}"
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      - HOME=/tmp
+      - TS_HOSTNAME=${COMPOSE_PROJECT_NAME}
+      - TS_USERSPACE=true
+      - TS_ACCEPT_DNS=false
+      - TS_AUTH_ONCE=true
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_SOCKET=/tmp/tailscaled.sock
+      - TS_ENABLE_HEALTH_CHECK=true
+      - TS_LOCAL_ADDR_PORT=127.0.0.1:9002
+      - TS_SERVE_CONFIG=/tmp/serve.json
+      - MB_SERVE_JSON=${TS_SERVE_JSON:?Choose apps to share}
+    volumes:
+      - './tailscale:/var/lib/tailscale'
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        TS_HOSTNAME="$$(printf '%s' "$$TS_HOSTNAME" | tr '_' '-' | sed 's/-*$$//')"
+        printf '%s\n' "$$MB_SERVE_JSON" > "$$TS_SERVE_CONFIG"
+        if [ -s /var/lib/tailscale/.mb-enroll ]; then
+          export TS_AUTHKEY=file:/var/lib/tailscale/.mb-enroll
+        fi
+        exec /usr/local/bin/containerboot
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9002/readyz"]
+      interval: 5s
+      timeout: 4s
+      start_period: 20s
+      retries: 24

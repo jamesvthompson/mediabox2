@@ -1,0 +1,24 @@
+# module: unpackerr
+# description: Unpackerr - Extract archives from completed downloads
+# category: Content Automation
+# depends: (none)
+# config_requires: UNPACKERR_PASS
+# port: 5656
+# display_name: Unpackerr
+# url: http://{host}:5656
+
+services:
+  unpackerr:
+    image: golift/unpackerr:latest
+    restart: unless-stopped
+    user: "${PUID}:${PGID}"
+    ports:
+      - '${IP_ADDRESS}:5656:5656'
+    environment:
+      - TZ=${TZ}
+      - UN_WEBSERVER_LISTEN_ADDR=0.0.0.0:5656
+      - UN_WEBSERVER_UI_PASSWORD=admin:${UNPACKERR_PASS:?Set the Unpackerr admin password}
+    volumes:
+      - './unpackerr:/config'
+      - '${DLDIR}/completed:/data/completed'
+      - '${DLDIR}/completed:/downloads/completed'

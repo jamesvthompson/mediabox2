@@ -1,0 +1,23 @@
+# module: paperless-cache
+# description: Paperless-ngx queue - Coordinates background jobs for Paperless-ngx.
+# category: Utilities
+# depends: (none)
+# internal: paperless
+# config_requires:
+# port:
+# display_name: Paperless-ngx queue
+
+services:
+  paperless-cache:
+    image: valkey/valkey:9-alpine
+    user: "${PUID}:${PGID}"
+    restart: unless-stopped
+    networks: [paperless-private]
+    volumes:
+      - './paperless-cache:/data'
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      start_period: 15s
+      retries: 12

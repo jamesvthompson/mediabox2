@@ -9,6 +9,16 @@ import time
 # Public upstream and, where available, the catalog image tag on Docker Hub.
 # Jellyseerr's former repository now points to Seerr, a different application.
 SOURCES = {
+    'tracearr': ('connorgallopo/Tracearr', ''),
+    'dispatcharr': ('Dispatcharr/Dispatcharr', ''),
+    'unpackerr': ('Unpackerr/unpackerr', ''),
+    'gluetun': ('qdm12/gluetun', ''),
+    'scrutiny': ('AnalogJ/scrutiny', ''),
+    'gotify': ('gotify/server', ''),
+    'tailscale': ('tailscale/tailscale', ''),
+    'filebrowser-quantum': ('gtsteffaniak/filebrowser', ''),
+    'immich': ('immich-app/immich', ''),
+    'paperless': ('paperless-ngx/paperless-ngx', ''),
     'audiobookshelf': ('audiobookshelf/audiobookshelf', ''),
     'autobrr': ('autobrr/autobrr', ''),
     'bazarr': ('morpheus65535/bazarr', 'linuxserver/bazarr:latest'),

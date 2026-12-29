@@ -1,0 +1,47 @@
+# module: dispatcharr
+# description: Dispatcharr - Organize IPTV playlists and program guides
+# category: Media Servers
+# depends: (none)
+# config_requires:
+# generated: DISPATCHARR_DB_PASS
+# port: 9191
+# display_name: Dispatcharr
+# url: http://{host}:9191
+
+services:
+  dispatcharr:
+    image: ghcr.io/dispatcharr/dispatcharr:latest
+    restart: unless-stopped
+    shm_size: 256mb
+    stop_grace_period: 60s
+    ports:
+      - '${IP_ADDRESS}:9191:9191'
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - DISPATCHARR_ENV=aio
+      - POSTGRES_PASSWORD=${DISPATCHARR_DB_PASS:?Missing Dispatcharr database password}
+      - REDIS_HOST=localhost
+      - CELERY_BROKER_URL=redis://localhost:6379/0
+    volumes:
+      - './dispatcharr:/data'
+    # Upstream creates these as root before dropping privileges. Keep backups user-owned.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        python3 -I - <<'PY'
+        import os, secrets
+        from pathlib import Path
+        os.setgroups([])
+        os.setgid(int(os.environ['PGID']))
+        os.setuid(int(os.environ['PUID']))
+        os.umask(0o077)
+        Path('/data/uploads').mkdir(exist_ok=True)
+        key = Path('/data/jwt')
+        if not key.exists():
+            with key.open('x') as f:
+                print(secrets.token_urlsafe(64), file=f)
+        PY
+        exec /app/docker/entrypoint.sh

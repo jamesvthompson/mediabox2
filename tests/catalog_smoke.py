@@ -19,11 +19,16 @@ PATHS = {
     'prowlarr': '/ping', 'lidarr': '/ping', 'filebrowser': '/filebrowser/',
     'minio': '/minio/health/live',
     'portainer': '/api/status', 'tdarr-node': '/', 'byparr': '/docs',
+    'gotify': '/health', 'scrutiny': '/api/health', 'filebrowser-quantum': '/health',
+    'immich': '/api/server/ping', 'tracearr': '/health',
 }
+POSTGRES = {'paperless', 'tracearr', 'immich'}
+GUEST_APPS = POSTGRES | {'gotify', 'scrutiny', 'filebrowser-quantum', 'dispatcharr', 'unpackerr'}
+DOCKER = ['docker']
 
 
 def docker(*args):
-    return subprocess.check_output(['docker', *args], text=True, timeout=45).strip()
+    return subprocess.check_output([*DOCKER, *args], text=True, timeout=45).strip()
 
 
 PROJECT = 'mediabox'  # Only the offline VPN fixture runs standalone.
@@ -33,6 +38,14 @@ def running():
     out = docker('ps','-a','--filter','label=com.docker.compose.project='+PROJECT,
                  '--format','{{.Label "com.docker.compose.service"}} {{.ID}}')
     return dict(row.split() for row in out.splitlines())
+
+
+def postgres(app, sql):
+    # Use the private service's own environment. Never put its password in the command.
+    return docker('exec', running()[app+'-db'], 'sh', '-ec',
+                  'export PGPASSWORD="$POSTGRES_PASSWORD"; '
+                  'exec psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 '
+                  '-U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$1"', 'psql', sql)
 
 
 def ready(app, model):
@@ -91,18 +104,21 @@ def ready(app, model):
                     raise TimeoutError('Tdarr worker did not register')
 
 
-def manager_test(app):
+def manager_test(app, guest=False):
     """Exercise the real Docker management boundary, one completely new host per selection."""
     global PROJECT
     import secrets
-    from web_guest import Manager, ROOT as management
+    from web_guest import Manager, ROOT as management, wait_for
     apps = settings.catalog()
-    assert app in apps and not running()
-    subprocess.run(['bash','install.sh'],check=True,stdout=subprocess.DEVNULL,timeout=420)
+    assert app in settings.public(apps) and not running()
+    if not guest:
+        subprocess.run(['bash','install.sh'],check=True,stdout=subprocess.DEVNULL,timeout=420)
     api = Manager()
+    wait_for(lambda: api.request('health')['ok'], 'HTTPS manager')
     api.request('pair',dict(code=(management/'web/pairing').read_text().strip(),
                             password=secrets.token_urlsafe(24)))
     state = api.state()
+    assert all(not apps[a['id']].get('internal') for a in state['apps'])
     cfg = state['config']
     cfg['services'] = [app]
     fields = next(a['requires'] for a in state['apps'] if a['id']==app)
@@ -117,13 +133,19 @@ def manager_test(app):
     assert PROJECT and not running()
     credentials = {k:secrets.token_hex(18) for k in fields}
     plan = api.request('plan',dict(config=cfg,secrets=credentials))
-    assert plan['services']==settings.resolve([app],apps) and not api.state()['installed']
+    selected = settings.resolve([app], apps)
+    private = {name for name in selected if apps[name].get('internal')}
+    assert plan['services']==selected and not api.state()['installed']
+    assert set(plan['companions']) == private
     print('Reviewed plan for',app)
     api.job('apply',dict(id=plan['id']))
     data = management/'appdata'
     env = settings.read_env(data/'.env')
-    assert env['MEDIABOX_SERVICES'].split()==settings.resolve([app],apps)
+    assert env['MEDIABOX_SERVICES'].split()==selected
     assert env['BACKUP_KEEP']=='3'
+    generated = [env[key] for key in settings.GENERATED if key in env]
+    assert len(generated) == len(set(generated))
+    assert all(len(secret) >= 32 for secret in generated)
     # The test process starts in the source checkout. Its independent Compose
     # render must use the manager's appdata directory, including folder checks.
     context = settings.PROJECT.set(data)
@@ -132,9 +154,21 @@ def manager_test(app):
     finally:
         settings.PROJECT.reset(context)
     ready(app,model)
+    assert not any(model[name].get('ports') for name in private)
+    if app == 'scrutiny':
+        collector = model['scrutiny-collector']
+        assert not collector.get('devices') and not collector.get('cap_add')
+        assert not collector.get('privileged') and not collector.get('volumes')
     state = api.state()
     assert not state['issues'] and next(a['tip'] for a in state['apps'] if a['id']==app)
-    assert not any(v in json.dumps(state) for v in credentials.values())
+    assert set(state['config']['services']) == set(selected) - private
+    public = json.dumps([state, plan])
+    assert not any(v in public for v in [*credentials.values(), *generated])
+    if app in POSTGRES:
+        postgres(app, "CREATE TABLE mb_restore_test (val text); INSERT INTO mb_restore_test VALUES ('before')")
+    elif app in GUEST_APPS:
+        marker = data / app / '.mb-restore-test'
+        marker.write_text('before')
     for op in ('doctor','benchmark','restart','backup'):
         print('Checking',op)
         api.job('action',dict(action=op))
@@ -150,15 +184,35 @@ def manager_test(app):
             ready(app,model)
         assert len(api.state()['backups'])==3
         print('Verified three consecutive backup and resume cycles')
+    if app in POSTGRES:
+        postgres(app, "UPDATE mb_restore_test SET val='after'")
+        assert postgres(app, 'SELECT val FROM mb_restore_test') == 'after'
+    elif app in GUEST_APPS:
+        marker.write_text('after')
     api.job('action',dict(action='restore',snapshot=snapshot['id']))
     assert settings.read_env(data/'.env')==env and not api.state()['issues']
     ready(app,model)
+    if app in POSTGRES:
+        assert postgres(app, 'SELECT val FROM mb_restore_test') == 'before'
+    elif app in GUEST_APPS:
+        assert marker.read_text() == 'before'
     print('PASS',app,'HTTPS install, readiness, diagnostics, restart, backup and restore')
 
 
 if __name__ == '__main__':
-    if (os.getenv('GITHUB_ACTIONS') != 'true' or os.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
-            or os.getenv('DOCKER_HOST') or docker('context','show') != 'default'):
+    app = sys.argv[1]
+    guest = sys.argv[2:] == ['--guest']
+    if guest:
+        if (app not in GUEST_APPS or os.getenv('MB_FRESH_GUEST') != '1' or os.getuid() == 0
+                or Path('/var/lib/cloud/data/instance-id').read_text().strip() != 'mediabox-web-test'):
+            raise SystemExit('Disposable Ubuntu test VM required.')
+        DOCKER = ['sudo', '-n', 'docker']
+    elif os.getenv('GITHUB_ACTIONS') != 'true' or os.getenv('RUNNER_ENVIRONMENT') != 'github-hosted':
+        raise SystemExit('Disposable hosted runner required.')
+    if os.getenv('DOCKER_HOST') or docker('context','show') != 'default':
         raise SystemExit('Disposable hosted runner with local Docker required.')
     os.umask(0o077)
-    manager_test(sys.argv[1])
+    if app in ('gluetun', 'tailscale'):
+        subprocess.run([sys.executable, '-u', str(ROOT/'tests/network_smoke.py'), app], check=True)
+    else:
+        manager_test(app, guest)

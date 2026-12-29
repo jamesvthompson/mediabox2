@@ -8,8 +8,10 @@ from contextlib import contextmanager
 from pathlib import Path
 
 if __package__:
+    from . import advanced
     from .settings import CLIENTS, PATHS, ROOT, project_root, SOURCE, require
 else:
+    import advanced
     from settings import CLIENTS, PATHS, ROOT, project_root, SOURCE, require
 
 HOSTINFO = Path('/host/mountinfo')
@@ -201,8 +203,10 @@ def override(env, ids):
     if 'MB_STORAGE' not in env:
         return ''
     rows = []
+    extra = advanced.overlays(env,ids)
     for name, binds in _Plan(env, ids).services.items():
-        rows.append(f"  {name}:\n    restart: 'no'\n    volumes: !override {json.dumps(binds)}\n")
+        rows.append(f"  {name}:\n    restart: 'no'\n    volumes: !override {json.dumps(binds)}\n"+extra.pop(name,''))
+    rows.extend(f"  {name}:\n{data}" for name,data in extra.items())
     return 'services:\n' + ''.join(rows) if rows else ''
 
 

@@ -14,6 +14,50 @@ MEDIA = Path('/mnt/media-test')
 PATHS = {'MOVIEDIR': str(MEDIA/'Movies'), 'TVDIR': str(MEDIA/'TVShows'), 'MUSICDIR': str(MEDIA/'MP3')}
 ADMIN = Path.home() / '.ci-admin'
 PLAYER = Path.home() / '.ci-playback'
+OLD = Path.home() / 'old-media'
+LEGACY_PATHS = dict(PATHS, DLDIR=str(MEDIA), MISCDIR=str(MEDIA/'misc'))
+
+
+def legacy_files():
+    # tom472/mediabox writes plain .env entries and a Compose file without a state marker.
+    return {
+        '.env': 'PMSTAG=public\nCIDR_ADDRESS=192.168.1.0/24\nPIAPASS=old-vpn-fixture\n'
+                + ''.join(f'{key}={value}\n' for key, value in LEGACY_PATHS.items()),
+        'docker-compose.yml': """services:
+  sonarr:
+    image: lscr.io/linuxserver/sonarr
+    container_name: sonarr
+    volumes:
+      - './sonarr:/config'
+      - '${DLDIR}/completed:/data/completed'
+      - '${TVDIR}:/tv'
+  radarr:
+    image: lscr.io/linuxserver/radarr
+    volumes:
+      - './radarr:/config'
+      - '${MOVIEDIR}:/movies'
+  homer:
+    image: b4bz/homer:latest
+    volumes:
+      - './homer:/www/assets'
+""",
+        'sonarr/marker': 'original TV settings',
+        'radarr/marker': 'unselected movie settings',
+        'homer/config.yml': 'title: old-dashboard-fixture\n',
+    }
+
+
+def create_fixture():
+    assert MEDIA.is_mount() and not ROOT.exists()
+    OLD.mkdir()
+    for name, value in legacy_files().items():
+        path = OLD/name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(value)
+    for subdir in ('misc', 'completed', 'incomplete'):
+        (MEDIA/subdir).mkdir()
+    (MEDIA/'TVShows/existing.txt').write_text('keep TV library')
+    print('Prepared a stopped legacy project and separate media disk before installing Docker')
 
 
 def wait_for(probe, label, seconds=180):
@@ -146,10 +190,42 @@ def missing(api):
     print('Missing disk blocked startup and left the unmounted folder empty')
 
 
+def import_legacy(api):
+    name = 'imported-tv'
+    destination = ROOT/'appdata/projects'/name
+    state = api.request('state?stack='+name)
+    info = state['legacyInfo']
+    assert not state['installed'] and not info['issue']
+    assert info['targets'] == ['sonarr', 'radarr'] and info['manual'] == ['homer']
+    plan = api.request('plan', dict(stack=name, config=state['config'], legacy=str(OLD),
+                                    legacyServices=['sonarr']))
+    assert plan['add'] == ['sonarr']
+    assert plan['paths'] == {key: LEGACY_PATHS[key] for key in ('DLDIR', 'TVDIR')}
+    assert all(app in ' '.join(plan['warnings']) for app in ('radarr', 'homer'))
+    assert not (destination/'sonarr').exists()
+    api.job('apply', {'id': plan['id']})
+    installed = api.request('state?stack='+name)
+    assert installed['installed'] and installed['project'] == name
+    assert installed['config']['services'] == ['sonarr']
+    assert installed['config']['paths'] == LEGACY_PATHS
+    assert next(a for a in installed['apps'] if a['id'] == 'sonarr')['status'] == 'running'
+    assert (destination/'sonarr/marker').read_text() == legacy_files()['sonarr/marker']
+    assert not any((destination/app).exists() for app in ('radarr', 'homer'))
+    for value in ('old-vpn-fixture', 'old-dashboard-fixture'):
+        assert value not in json.dumps([state, plan, installed]) and value not in (destination/'.env').read_text()
+    assert {str(p.relative_to(OLD)): p.read_text() for p in OLD.rglob('*') if p.is_file()} == legacy_files()
+    assert (MEDIA/'TVShows/existing.txt').read_text() == 'keep TV library'
+    assert api.state()['config']['services'] == ['jellyfin']
+    print('Imported only Sonarr into a separate stack and verified source files, paths and isolation')
+
+
 def main(stage):
-    assert stage in ('install', 'reboot', 'missing', 'recovered')
+    assert stage in ('fixture', 'install', 'reboot', 'missing', 'recovered')
     assert os.getuid() != 0 and Path('/var/lib/cloud/data/instance-id').read_text().strip() == 'mediabox-web-test'
     os.umask(0o077)
+    if stage == 'fixture':
+        create_fixture()
+        return
     api = Manager()
     wait_for(lambda: api.request('health')['ok'], 'HTTPS manager')
     if stage == 'install':
@@ -172,6 +248,7 @@ def main(stage):
     assert (ROOT/'appdata/jellyfin').is_dir()
     check_playback(api.host, stage == 'install')
     if stage == 'recovered':
+        import_legacy(api)
         ADMIN.unlink()
 
 

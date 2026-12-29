@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import secrets
 
+import advanced
+import network_tools
 import engine
 import legacy
 import recovery
@@ -67,6 +69,8 @@ def finish_config(env, ids, apps, root, action):
         require(env.get(k) and env[k].isprintable(), f'Enter the missing application credential ({k}).')
     if 'MINIO_PASS' in keys:
         require(len(env['MINIO_PASS']) >= 8, 'MinIO requires at least 8 characters.')
+    advanced.configure(env,ids,apps,root)
+    network_tools.configure(env,ids,root)
     validate(env, apps)
 
 

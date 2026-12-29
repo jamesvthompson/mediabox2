@@ -8,7 +8,7 @@ import sys
 from web_guest import Manager, ROOT
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'lib'))
-from settings import catalog
+from settings import catalog, public
 
 assert os.getenv('GITHUB_ACTIONS')=='true' and os.getenv('RUNNER_ENVIRONMENT')=='github-hosted'
 api = Manager()
@@ -17,7 +17,7 @@ api.request('pair',{'code':(ROOT/'web/pairing').read_text().strip(),'password':p
 state = api.state()
 assert not state['installed'] and not state['issues'], state['issues']
 app_ids = [app['id'] for app in state['apps']]
-assert sorted(app_ids)==sorted(catalog()), app_ids
+assert sorted(app_ids)==sorted(public(catalog())), app_ids
 assert {'watchstate','profilarr'} <= set(app_ids)
 for component in ('worker','web'):
     raw = subprocess.check_output(['docker','inspect','mediabox-management-'+component+'-1'])

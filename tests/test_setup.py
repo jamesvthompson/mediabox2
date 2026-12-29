@@ -17,7 +17,7 @@ class Setup(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
+        self.root = Path(folder.name).resolve()
         self.apps = settings.catalog()
         self.env = settings.defaults(self.root, '192.0.2.33', '192.0.2.0/24')
         self.env['MB_STORAGE'] = '{}'
@@ -48,7 +48,7 @@ class Setup(unittest.TestCase):
         for name, meta in self.apps.items():
             row = worker.application(name, self.env, {})
             with self.subTest(name=name):
-                if '127.0.0.1:' in (settings.SOURCE/'modules'/f'{name}.yml').read_text():
+                if meta['port'] and f"'127.0.0.1:{meta['port']}:" in (settings.SOURCE/'modules'/f'{name}.yml').read_text():
                     self.assertIn('127.0.0.1:'+meta['port'], row['url'])
                     self.assertTrue(row['local'])
                     self.assertFalse(row['shareable'])

@@ -6,7 +6,9 @@ from pathlib import Path
 import re
 
 import engine
-from settings import PROJECT, ROOT, read_env, require
+from settings import PROJECT, ROOT, read_env, require, catalog, public
+
+PUBLIC = public(catalog())
 
 DEFAULT = 'my-stack'
 MANAGER = 'mediabox-management'
@@ -103,7 +105,7 @@ def catalog_summary(name, path, groups):
     try:
         env = read_env(path/'.env')
         require(env['COMPOSE_PROJECT_NAME']==name,'Project name mismatch.')
-        return summary(name,'catalog',path,env['MEDIABOX_SERVICES'].split(),groups)
+        return summary(name,'catalog',path,[s for s in env['MEDIABOX_SERVICES'].split() if s in PUBLIC],groups)
     except (ValueError,KeyError,OSError):
         return summary(name,'catalog',path,[],groups,issue='Check the private settings or restore a backup.')
 

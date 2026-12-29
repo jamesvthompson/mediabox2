@@ -17,6 +17,8 @@ import time
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlsplit
 
+import advanced
+import network_tools
 import benchmark
 import compose
 import stacks
@@ -29,14 +31,15 @@ import recovery
 import releases
 import volumes
 import vpncheck
-from settings import (ROOT, project_root, SOURCE, PATHS, EXCLUSIVE, addresses, atomic, catalog, defaults,
+from settings import (ADMIN_KEYS, GENERATED, children, public, ROOT, project_root, SOURCE, PATHS, EXCLUSIVE, addresses, atomic, catalog, defaults,
                       encode, mount_ids, read_env, require, resolve)
 
 HOST = os.environ.get('MB_HOST','')
 LEGACY = os.environ.get('MB_LEGACY','')
 PRIVATE = Path('/state')
 APPS = catalog()
-SECRETS = {'PIAUNAME','PIAPASS','SQLITE_PASS','MINIO_PASS','DUPLICATI_PASS',
+PUBLIC = public(APPS)
+SECRETS = ADMIN_KEYS | network_tools.INPUTS | {'MB_DISKS','PIAUNAME','PIAPASS','SQLITE_PASS','MINIO_PASS','DUPLICATI_PASS',
            'DUPLICATI_KEY','SPEEDTEST_KEY','TDARR_ADMIN_PASS','TDARR_API_KEY','MB_REGION'}
 SHAREABLE = {'jellyfin','plex','emby','audiobookshelf','navidrome',
              'seerr','overseerr','komga','jellyseerr','ombi'}
@@ -72,7 +75,7 @@ def config(env):
     data.update(json.loads(env.get('MB_STORAGE','{}')))
     ids = env.get('MEDIABOX_SERVICES','').split()
     revision = hashlib.blake2s(json.dumps(env,sort_keys=True).encode(),key=REVISION_KEY).hexdigest()
-    return dict(revision=revision,services=ids, paths={k:env[k] for k in PATHS}, keep=recovery.keep_count(env),
+    return dict(revision=revision,services=[s for s in ids if s in PUBLIC], paths={k:env[k] for k in PATHS}, keep=recovery.keep_count(env),
                 gpu=next((hardware.mode(env,s) for s in ids if s in hardware.PLAYERS),'none'),
                 channel=env['PMSTAG'], shared=json.loads(env.get('MB_SHARED','[]')),**data)
 
@@ -103,6 +106,13 @@ def application(name, env, states, household=False):
         suffix = '/filebrowser/' if name=='filebrowser' else '/'
         url = scheme+'://127.0.0.1:'+meta['port']+suffix if local else ''
     status_, health = states.get(name,('missing',''))
+    companions = children(name, APPS)
+    if status_=='running' and any(states.get(s,('missing',''))[0]!='running' or
+                                 states[s][1]=='unhealthy' for s in companions):
+        health = 'unhealthy'
+    moved = json.loads(env.get('MB_PORTS','{}')).get(name)
+    if moved:
+        url = url.replace(':'+meta['port'],':'+str(moved),1)
     icon = Path(meta.get('icon','')).name
     row = dict(id=name,name=meta.get('display_name') or meta['description'].split(' - ')[0],
                selected=name in env.get('MEDIABOX_SERVICES','').split(),url=url,
@@ -117,17 +127,23 @@ def application(name, env, states, household=False):
         needs.discard('DUPLICATI_KEY')
     if name in ('delugevpn','qbittorrentvpn'):
         needs.add('MB_REGION')
+    if name in ('gluetun','tailscale'):
+        needs.update(network_tools.required(name,env,project_root(ROOT)))
     if name=='tdarr-node':
         needs.add('TDARR_ADMIN_PASS')
     module = (SOURCE/'modules'/(name+'.yml')).read_text()
     ports = re.findall(r"""^\s*-\s*['"]?(\$\{IP_ADDRESS\}|127\.0\.0\.1):(\d+):\d+(?:/(udp|tcp))?['"]?\s*$""",
                        module, re.M)
-    published = [('local' if host=='127.0.0.1' else 'lan')+':'+port+'/'+(protocol or 'tcp')
+    published = [('local' if host=='127.0.0.1' else 'lan') +':'+str(moved or port)+'/'+(protocol or 'tcp')
                  for host,port,protocol in ports]
-    return dict(**row,published=published,category=meta.get('category','Other'),description=meta['description'],
+    for dep in companions:
+        module += (SOURCE/'modules'/(dep+'.yml')).read_text()
+    return dict(**row,published=published,flexible=name in advanced.FLEXIBLE,
+                companions=[dict(id=s,name=APPS[s].get('display_name',APPS[s]['description'].split(' - ')[0])) for s in companions],
+                category=meta.get('category','Other'),description=meta['description'],
                 folderKeys=sorted(set(re.findall(r'\$\{([A-Z]+DIR)\}',module))),
                 local=local,requires=sorted(k for k in needs if not env.get(k)),
-                depends=resolve([name],APPS)[1:],tip=first_run.setup_tip(name,env) if row['selected'] else '',
+                depends=[s for s in resolve([name],APPS)[1:] if s in PUBLIC],tip=first_run.setup_tip(name,env) if row['selected'] else '',
                 risk=meta.get('risk',''),shareable=bool(name in SHAREABLE and url and not local))
 
 
@@ -187,7 +203,11 @@ def state(household=False):
         except (OSError,ValueError,RuntimeError) as err:
             legacy_info['issue'] = str(err)
     return dict(installed=bool(old), legacyInfo=legacy_info, host=HOST, project=env['COMPOSE_PROJECT_NAME'],
-                apps=[application(s,env,states) for s in APPS],config=settings,issues=issues,exclusive=EXCLUSIVE,
+                apps=[application(s,env,states) for s in PUBLIC],
+                disks=sorted(advanced.devices()),monitored=advanced.disk_names(env),
+                privateApps=env.get('TS_APPS','').split(',') if env.get('TS_APPS') else [],
+                remotePorts={s:p[1] for s,p in network_tools.TARGETS.items()},
+                vpnProvider=env.get('GLUETUN_PROVIDER',''),config=settings,issues=issues,exclusive=EXCLUSIVE,
                 drives=drives,gpus=hardware.available(),backups=backups(),jobs=history,
                 legacy=[LEGACY] if LEGACY else [],version=os.getenv('MB_VERSION','development'),
                 jellyfinNew=bool(old and 'jellyfin' in old.ids and env.get('JELLYFIN_NEW')=='1'),
@@ -243,11 +263,11 @@ def review(body):
             warnings.append('Check Tdarr node credentials after the import.')
         warnings.append('Copies stopped application data. Media stays in place. MinIO objects require separate export. Check all paths.')
     else:
-        selected = array(cfg['services'],APPS)
+        selected = array(cfg['services'],PUBLIC)
         collection = body.get('collection','custom')
-        require(collection in ('custom','monitoring','essential','standard','family'),
+        require(collection in ('custom','monitoring','essential','standard','family','live'),
                 'Choose an application collection.')
-        if collection in ('essential','standard','family') or volumes.PLAYERS.intersection(before):
+        if collection in ('essential','standard','family','live') or volumes.PLAYERS.intersection(before):
             require(volumes.PLAYERS.intersection(selected),
                     'Choose Plex, Jellyfin or Emby. Add a replacement before removing the last media server.')
         ids = resolve(selected,APPS)
@@ -258,7 +278,7 @@ def review(body):
         env['PMSTAG'] = cfg['channel']
     require(type(cfg['keep']) is int and 0<=cfg['keep']<=100, 'Keep 0 through 100 automatic backups.')
     require(cfg['gpu'] in hardware.MODES, 'Unknown encoder.')
-    shared = [s for s in array(cfg['shared'],APPS) if s in ids and s in SHAREABLE]
+    shared = [s for s in array(cfg['shared'],PUBLIC) if s in ids and s in SHAREABLE]
     env['MB_SHARED'] = json.dumps(shared)
     env['MB_STORAGE'] = json.dumps({k:cfg[k] for k in STORAGE},sort_keys=True)
     env['BACKUP_KEEP'] = str(cfg['keep'])
@@ -269,7 +289,9 @@ def review(body):
     for key,value in credentials.items():
         require(isinstance(value,str) and len(value)<=1024 and (not value or value.isprintable()),
                 'Check the application credentials.')
-        if value:
+        if key in ADMIN_KEYS:
+            require(not env.get(key) or env[key]==value, 'Change an existing password inside the application.')
+        if value or key in ('MB_DISKS','TS_APPS'):
             env[key] = value
     lan = addresses()
     require(HOST in lan, 'LAN address missing. Rerun install.sh with --ip.')
@@ -278,12 +300,26 @@ def review(body):
         for name in set(ids) & set(hardware.PLAYERS):
             env[name.upper()+'_GPU'] = cfg['gpu']
     project.finish_config(env,ids,APPS,project_root(ROOT),'import' if origin else 'settings' if old else 'install')
-    refresh = array(body.get('update',[]),set(before)&set(ids))
+    requested = array(body.get('update',[]),set(before)&set(ids)&PUBLIC.keys())
+    refresh = [s for s in ids if s in requested or APPS[s].get('internal') in requested]
+    advanced.allocate(env,ids,before,warnings)
+    if 'scrutiny' in ids:
+        names = advanced.disk_names(env)
+        if names:
+            warnings.append('Disk monitoring grants raw read access to '+', '.join(names)+'.')
+            if any(d.startswith('nvme') for d in names):
+                warnings.append('NVMe monitoring also grants the collector the powerful SYS_ADMIN capability.')
+        else:
+            warnings.append('Scrutiny has no disks selected. Add a disk in Settings to start monitoring.')
+    if 'tailscale' in ids:
+        warnings.append('Private HTTPS access through Tailscale for '+env['TS_APPS']+'. Check your tailnet access rules.')
+    budget = advanced.resources(ids,APPS,project_root(ROOT),warnings)
     saved = json.loads((project_root(ROOT)/'.mounts.json').read_text()) if old else None
     mounts = mount_ids(env,saved)
     candidate = engine.Stack(env,APPS)
     engine.check_project(env,new=not old)
     model = candidate.model()
+    advanced.compatibility(model,APPS,project_root(ROOT))
     previous = old.model() if old else {}
     engine.check_ports(model,previous)
     if old:
@@ -322,7 +358,8 @@ def review(body):
             if folder in mounts:
                 paths[f'{PATHS[key].title()} · {index}'] = folder
     return dict(id='' if same else token,add=added,remove=removed,change=changed,services=ids,
-                paths=paths,ports=ports,access=access,
+                paths=paths,ports=ports,access=access,resources=budget,
+                companions=[s for s in ids if s not in PUBLIC],updates=requested,
                 unchanged=same,warnings=warnings,summary='No changes needed.' if same else
                 'Save settings without restarting applications.' if metadata else
                 'Start the new apps without stopping your existing services.' if incremental else
@@ -426,8 +463,8 @@ def action(body):
     require(old,'Install or import a server first.')
     engine.check_project(old.env)
     app = body.get('app')
-    require(not app or app in old.ids, 'Choose an installed application.')
-    names = [app] if app else old.ids
+    require(not app or (app in old.ids and app in PUBLIC), 'Choose an installed application.')
+    names = [app,*children(app,APPS)] if app else old.ids
     if op=='stop':
         old.call('stop',*names)
         save_pause(stopped() | set(names))
@@ -516,7 +553,7 @@ def run_catalog(op,payload,sensitive):
         if (project_root(ROOT)/'.env').is_file() and op!='restore':
             env = dict(read_env(project_root(ROOT)/'.env'),**env)
             require(env['COMPOSE_PROJECT_NAME']==stacks.selected(),'Wrong catalog project.')
-        sensitive.extend(env.get(k) for k in SECRETS)
+        sensitive.extend(env.get(k) for k in (SECRETS | GENERATED))
         if op=='apply':
             apply(payload)
         else:

@@ -1,0 +1,30 @@
+# module: filebrowser-quantum
+# description: FileBrowser Quantum - Manage files in a dedicated shared folder
+# category: Utilities
+# depends: (none)
+# config_requires: QUANTUM_PASS
+# port: 8011
+# display_name: FileBrowser Quantum
+# risk: admin
+
+services:
+  filebrowser-quantum:
+    image: ghcr.io/gtsteffaniak/filebrowser:stable
+    restart: unless-stopped
+    user: "${PUID}:${PGID}"
+    ports:
+      - '127.0.0.1:8011:80'
+    environment:
+      - TZ=${TZ}
+      - FILEBROWSER_ADMIN_PASSWORD=${QUANTUM_PASS:?Set the initial Quantum admin password}
+    volumes:
+      - './filebrowser-quantum/data:/home/filebrowser/data'
+      - './filebrowser-quantum/shared:/srv'
+    # Seed the empty bind once. Passing the password again resets the admin on every boot.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ ! -f data/config.yaml ]; then cp config.yaml data/config.yaml; fi
+        if [ -s data/database.sqlite ]; then unset FILEBROWSER_ADMIN_PASSWORD; fi
+        exec ./filebrowser

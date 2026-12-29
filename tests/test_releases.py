@@ -18,7 +18,7 @@ class ReleaseChecks(TestCase):
         self.enterContext(patch.dict(releases.ARCHIVE_CHECKS, clear=True))
 
     def test_admin_catalog_only(self):
-        self.assertEqual(set(releases.SOURCES), set(worker.APPS))
+        self.assertEqual(set(releases.SOURCES), set(worker.PUBLIC))
         with patch.object(releases, 'statuses', return_value={}) as status:
             for role, args in [('household', 'apps=plex'), (None, 'apps=plex'),
                                ('admin', 'apps=plex&stack=other'), ('admin', 'apps=plex&apps=emby'),

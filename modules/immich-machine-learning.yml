@@ -1,0 +1,25 @@
+# module: immich-machine-learning
+# description: Immich machine learning - Runs local face recognition and smart search.
+# category: Utilities
+# depends: (none)
+# internal: immich
+# config_requires:
+# port:
+# display_name: Immich machine learning
+
+services:
+  immich-machine-learning:
+    image: ghcr.io/immich-app/immich-machine-learning:v4.0.1
+    user: "${PUID}:${PGID}"
+    restart: unless-stopped
+    networks: [immich-inference]
+    environment:
+      - HOME=/tmp
+    volumes:
+      - './immich-machine-learning:/cache'
+    healthcheck:
+      test: ["CMD", "python3", "healthcheck.py"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 12

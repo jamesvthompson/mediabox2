@@ -13,6 +13,10 @@ on:
       - 'lib/engine.py'
       - 'tests/catalog_smoke.py'
       - 'tests/vpn_smoke.py'
+      - 'tests/network_smoke.py'
+      - 'tests/web_fresh.sh'
+      - 'lib/network_tools.py'
+      - 'lib/advanced.py'
       - '.github/workflows/catalog.yml'
 permissions:
   contents: read
@@ -32,8 +36,10 @@ jobs:
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os, subprocess
-          from lib.settings import catalog, resolve
+          from lib.settings import catalog, resolve, public
           apps = catalog()
+          advanced = {'gluetun','tailscale','immich','paperless','tracearr','scrutiny','dispatcharr',
+                      'unpackerr','gotify','filebrowser-quantum'}
           selected = set()
           before = os.getenv('BEFORE')
           if before and not subprocess.call(['git','cat-file','-e',before],stderr=subprocess.DEVNULL):
@@ -43,11 +49,16 @@ jobs:
               if not set(changed) & full_suite:
                   if 'tests/vpn_smoke.py' in changed:
                       selected.update({'delugevpn','qbittorrentvpn'})
-                  for app in apps:
+                  if set(changed) & {'tests/network_smoke.py','lib/network_tools.py'}:
+                      selected.update({'gluetun','tailscale'})
+                  if set(changed) & {'tests/web_fresh.sh','lib/advanced.py'}:
+                      selected.update(advanced)
+                  for app in public(apps):
                       if any(f'modules/{name}.yml' in changed for name in resolve([app],apps)):
                           selected.add(app)
           priority = {'tdarr-node','delugevpn','qbittorrentvpn','couchpotato','headphones','emby','jackett','netdata','speedtest','minio','watchtower'}
-          print("names="+json.dumps(sorted(selected or apps, key=lambda app:(app not in priority,app))))
+          names = sorted(selected or public(apps),key=lambda app:(app not in advanced, app not in priority,app))
+          print("names="+json.dumps([dict(app=a,guest=a in advanced) for a in names]))
           PY
   test:
     needs: list
@@ -55,14 +66,20 @@ jobs:
       fail-fast: false
       max-parallel: 15
       matrix:
-        app: ${{ fromJSON(needs.list.outputs.apps) }}
+        include: ${{ fromJSON(needs.list.outputs.apps) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Test a clean Ubuntu guest without Docker
+        if: matrix.guest
+        run: bash tests/web_fresh.sh
+        env:
+          MB_GUEST_APP: ${{ matrix.app }}
       - name: Test a fresh installation
+        if: ${{ !matrix.guest }}
         run: python3 -u tests/catalog_smoke.py "$APP"
         env:
           APP: ${{ matrix.app }}

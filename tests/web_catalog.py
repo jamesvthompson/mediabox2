@@ -44,6 +44,9 @@ def main(base):
         for key in ('PIAUNAME','PIAPASS','DUPLICATI_KEY','DUPLICATI_PASS','SQLITE_PASS',
                     'SPEEDTEST_KEY','MINIO_PASS','TDARR_API_KEY','TDARR_ADMIN_PASS'):
             env[key] = 'disposable-ci-value'
+        env.update({k:'1'*64 for k in settings.GENERATED | settings.ADMIN_KEYS})
+        env.update(GLUETUN_PROVIDER='protonvpn', GLUETUN_BACKEND='protonvpn',
+                   GLUETUN_PROTOCOL='openvpn', TS_APPS='jellyfin', TS_SERVE_JSON='{}')
         env.update(paths or {}, MEDIABOX_SERVICES=' '.join(selected), MB_STORAGE=json.dumps(options))
         stack = engine.Stack(env, apps)
         planned = settings.mount_ids(env)
@@ -69,7 +72,7 @@ def main(base):
         assert all(Path(path).is_dir() for path in planned)
         return targets
 
-    for name in apps:
+    for name in settings.public(apps):
         paths = {key: str(storage/name/sub) for key,sub in settings.PATHS.items()}
         render([name], paths)
         print('PASS', name, 'worker Compose model and paths', flush=True)
@@ -91,7 +94,7 @@ def main(base):
     for name in ('sonarr','radarr','lidarr'):
         assert model[name]['/data'] == (str(root/'content'),False)
         assert '/data/completed' not in model[name]
-    print(f'PASS {len(apps)} individual worker configurations and 2 multi-app storage layouts')
+    print(f'PASS {len(settings.public(apps))} individual worker configurations and 2 multi-app storage layouts')
 
 
 if __name__ == '__main__':

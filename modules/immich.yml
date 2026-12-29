@@ -1,0 +1,47 @@
+# module: immich
+# description: Immich - Back up photos and videos from your phone and search them by face or place.
+# category: Utilities
+# depends: immich-db,immich-cache,immich-machine-learning
+# generated: IMMICH_DB_PASS
+# config_requires:
+# port: 2283
+# display_name: Immich
+# url: http://{host}:2283
+
+services:
+  immich:
+    image: ghcr.io/immich-app/immich-server:v4.0.1
+    user: "${PUID}:${PGID}"
+    restart: unless-stopped
+    ports:
+      - '${IP_ADDRESS}:2283:2283'
+    networks: [default, immich-private, immich-inference]
+    depends_on:
+      immich-db:
+        condition: service_healthy
+      immich-cache:
+        condition: service_healthy
+      immich-machine-learning:
+        condition: service_healthy
+    environment:
+      - TZ=${TZ}
+      - HOME=/tmp
+      - DB_HOSTNAME=immich-db
+      - DB_DATABASE_NAME=immich
+      - DB_USERNAME=immich
+      - DB_PASSWORD=${IMMICH_DB_PASS:?Missing database password}
+      - REDIS_HOSTNAME=immich-cache
+    volumes:
+      - './immich/data:/data'
+      - './immich/cache:/cache'
+    healthcheck:
+      test: ["CMD", "immich-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 12
+
+networks:
+  immich-private:
+    internal: true
+  immich-inference: {}

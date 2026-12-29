@@ -1,0 +1,29 @@
+# module: paperless-db
+# description: Paperless-ngx database - Stores document metadata and accounts in PostgreSQL.
+# category: Utilities
+# depends: (none)
+# internal: paperless
+# config_requires:
+# port:
+# display_name: Paperless-ngx database
+
+services:
+  paperless-db:
+    image: postgres:18
+    user: "${PUID}:${PGID}"
+    restart: unless-stopped
+    networks: [paperless-private]
+    stop_grace_period: 90s
+    shm_size: 128mb
+    environment:
+      - POSTGRES_USER=paperless
+      - POSTGRES_DB=paperless
+      - POSTGRES_PASSWORD=${PAPERLESS_DB_PASS:?Missing database password}
+    volumes:
+      - './paperless-db:/var/lib/postgresql'
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "paperless", "-d", "paperless"]
+      interval: 5s
+      timeout: 5s
+      start_period: 45s
+      retries: 12

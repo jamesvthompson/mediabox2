@@ -24,7 +24,7 @@ class Guided(unittest.TestCase):
         self.env.update(MEDIABOX_SERVICES='jellyfin', MB_STORAGE='{}')
 
     def test_first_steps_cover_catalog(self):
-        self.assertEqual(set(first_run.TIPS),set(settings.catalog()))
+        self.assertEqual(set(first_run.TIPS),set(settings.public(settings.catalog())))
 
     def test_already_configured(self):
         api=first_run.Jellyfin('127.0.0.1')

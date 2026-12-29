@@ -1,0 +1,24 @@
+# module: tracearr-cache
+# description: Tracearr queue - Coordinates background jobs for Tracearr.
+# category: System & Monitoring
+# depends: (none)
+# internal: tracearr
+# config_requires:
+# port:
+# display_name: Tracearr queue
+
+services:
+  tracearr-cache:
+    image: redis:8-alpine
+    user: "${PUID}:${PGID}"
+    restart: unless-stopped
+    networks: [tracearr-private]
+    command: redis-server --appendonly yes
+    volumes:
+      - './tracearr-cache:/data'
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      start_period: 15s
+      retries: 12

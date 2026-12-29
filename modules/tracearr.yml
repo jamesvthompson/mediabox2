@@ -1,0 +1,44 @@
+# module: tracearr
+# description: Tracearr - Track playback and account activity across Plex, Jellyfin and Emby.
+# category: System & Monitoring
+# depends: tracearr-db,tracearr-cache
+# generated: TRACEARR_DB_PASS,TRACEARR_JWT,TRACEARR_COOKIE
+# config_requires:
+# port: 3010
+# display_name: Tracearr
+# url: http://{host}:3010
+
+services:
+  tracearr:
+    image: ghcr.io/connorgallopo/tracearr:3.5.0
+    user: "${PUID}:${PGID}"
+    restart: unless-stopped
+    ports:
+      - '${IP_ADDRESS}:3010:3000'
+    networks: [default, tracearr-private]
+    depends_on:
+      tracearr-db:
+        condition: service_healthy
+      tracearr-cache:
+        condition: service_healthy
+    environment:
+      - NODE_ENV=production
+      - HOST=0.0.0.0
+      - TZ=${TZ}
+      - DATABASE_URL=postgres://tracearr:${TRACEARR_DB_PASS:?Missing database password}@tracearr-db:5432/tracearr
+      - REDIS_URL=redis://tracearr-cache:6379
+      - JWT_SECRET=${TRACEARR_JWT:?Missing signing key}
+      - COOKIE_SECRET=${TRACEARR_COOKIE:?Missing cookie key}
+    volumes:
+      - './tracearr/backup:/data/backup'
+      - './tracearr/image-cache:/data/tracearr/image-cache'
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 12
+
+networks:
+  tracearr-private:
+    internal: true

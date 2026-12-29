@@ -1,0 +1,23 @@
+# module: scrutiny-collector
+# description: Sends SMART readings from the drives you select to Scrutiny
+# category: System & Monitoring
+# internal: scrutiny
+# depends: (none)
+# config_requires:
+# port:
+# display_name: Scrutiny collector
+
+services:
+  scrutiny-collector:
+    image: ghcr.io/analogj/scrutiny:latest-collector
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ}
+      - COLLECTOR_API_ENDPOINT=http://scrutiny:8080
+      - COLLECTOR_HOST_ID=${HOSTNAME}
+      - COLLECTOR_RUN_STARTUP=false
+    networks: [scrutiny-monitor]
+    depends_on:
+      scrutiny:
+        condition: service_healthy
+    # The installer adds devices and permissions here only for selected drives.

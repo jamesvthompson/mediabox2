@@ -91,6 +91,16 @@ class Jellyfin:
 
 # One first action for each enabled app. Keep authentication with its owner.
 TIPS = {
+    'tracearr': 'Create your account, then connect each player you want to monitor.',
+    'dispatcharr': 'Add an authorized M3U source and program guide, then connect the tuner to your player.',
+    'unpackerr': 'Sign in and add the address and API key of each library manager that uses your downloads.',
+    'gluetun': 'Verify the VPN connection before queuing downloads. Open the protected qBittorrent web interface.',
+    'scrutiny': 'Review monitored disks and configure alerts. Only disks selected in Settings are passed through.',
+    'gotify': 'Sign in as admin with the password you chose. Create an application token for each alert source.',
+    'tailscale': 'Check the device in your tailnet. Use the device HTTPS address and the selected service port.',
+    'filebrowser-quantum': 'Sign in as admin with your chosen password. Only the dedicated shared folder is available.',
+    'immich': 'Create the first administrator and connect your phone. Back up original photos off this server too.',
+    'paperless': 'Create the administrator, then upload a document to check text recognition.',
     'jellyfin':'Check Movies at /media/movies, TV at /media/tv and Music at /media/music.',
     'plex':'Sign in, claim the server and add /data/movies, /data/tvshows or /data/music.',
     'emby':'Create the administrator and add /data/movies, /data/tvshows or /data/music.',
@@ -161,7 +171,7 @@ def setup_tip(name, env):
         kind = 'series' if name == 'sonarr' else 'movie'
         return f'Set up sign-in and choose {path} as the {kind} root.'
     tip = TIPS.get(name, '')
-    if name in volumes.CLIENTS:
+    if name in volumes.CLIENTS or name == 'gluetun':
         root = volumes.queue_root(env)
         return f'{tip} Set completed downloads to {root}/completed and temporary files to {root}/incomplete.'
     if name in {'headphones','sickchill','couchpotato'}:

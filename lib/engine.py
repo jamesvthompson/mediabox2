@@ -10,6 +10,8 @@ import tempfile
 import time
 from pathlib import Path
 from settings import ROOT, project_root, SOURCE, atomic, encode, require, mount_ids, validate
+import advanced
+import network_tools
 import hardware
 import recovery
 
@@ -87,7 +89,9 @@ class Stack:
         for f in self.files:
             cmd.extend(['-f',str(f)])
         child = {k:v for k,v in os.environ.items() if not k.startswith('COMPOSE_')}
-        child.update(self.env)
+        for key in network_tools.SENSITIVE:
+            child.pop(key,None)
+        child.update({k:v for k,v in self.env.items() if k not in network_tools.SENSITIVE})
         child.update(self.gpu)
         if 'MB_STORAGE' in self.env:
             import volumes
@@ -173,6 +177,9 @@ class Stack:
 
 def check_hardware(env, ids, setup=False, profile_root=None):
     profile_root = profile_root or project_root(ROOT)
+    advanced.check_devices(env)
+    if 'gluetun' in ids:
+        require(Path('/dev/net/tun').exists(), 'Gluetun requires the host VPN tunnel device.')
     hardware.preflight(env, ids, lambda: json.loads(
         run(['docker','info','--format','{{json .Runtimes}}'], capture=True)))
     for name in set(ids) & {'qbittorrentvpn','delugevpn'}:
@@ -234,6 +241,8 @@ def prepare_paths(model, env):
             if vol.get('type') != 'bind':
                 continue
             path = Path(vol['source'])
+            if name=='scrutiny-collector' and str(path)=='/run/udev' and vol.get('read_only'):
+                continue  # Validated by Docker on the host, with create_host_path disabled.
             if path.is_relative_to(project_root(ROOT)):
                 require(path.resolve()==path and path != project_root(ROOT), f'Unsafe bind for {name}')
                 path.mkdir(parents=True,exist_ok=True)
@@ -272,7 +281,7 @@ def verify_mounts(stack):
 
 def independent_additions(old, candidate, apps, model, refresh=()):
     """Only skip the pause when old app configuration and dependencies are unchanged."""
-    if (not old or 'MB_STORAGE' not in candidate.env or refresh
+    if (not old or 'MB_STORAGE' not in candidate.env or refresh or network_tools.SENSITIVE.intersection(candidate.env)
             or not set(old.ids) < set(candidate.ids)):
         return []
     added = [s for s in candidate.ids if s not in old.ids]
@@ -285,6 +294,7 @@ def independent_additions(old, candidate, apps, model, refresh=()):
 def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh=()):
     candidate = Stack(env,apps)
     model = candidate.model()
+    advanced.compatibility(model,apps,project_root(ROOT))
     check_project(env,new=old is None)
     check_ports(model,old.model() if old else None)
     recorded = json.loads((project_root(ROOT)/'.mounts.json').read_text()) if old else None
@@ -320,16 +330,20 @@ def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh
         backup = snapshot(old,restart=False,automatic=True) if old and not independent else None
         try:
             require(mounts == mount_ids(env,mounts), 'Storage changed before starting services.')
-            if independent:
-                stack.call('up','-d','--wait','--wait-timeout','180','--no-deps',*independent)
-            else:
-                stack.up()
+            advanced.check_devices(env)
+            advanced.pending_keys(project_root(ROOT),env,apps,old.env if old else {})
+            with network_tools.enrollment(env,project_root(ROOT)):
+                if independent:
+                    stack.call('up','-d','--wait','--wait-timeout','180','--no-deps',*independent)
+                else:
+                    stack.up()
             removed = sorted(set(old.ids)-set(stack.ids)) if old else []
             if removed:
                 old.call('rm','-s','-f',*removed)
             atomic(project_root(ROOT)/'.mounts.json',json.dumps(mounts)+'\n')
             atomic(project_root(ROOT)/'.images.json',lock.read_text())
             atomic(project_root(ROOT)/'.env',encode(env))
+            advanced.pending_keys(project_root(ROOT),env,apps,old.env if old else {},done=True)
         except BaseException:
             print('Deployment failed. Attempting recovery.',file=sys.stderr)
             try:

@@ -21,7 +21,7 @@ def project_root(default):
 
 
 PATHS = dict(DLDIR='downloads', TVDIR='tv', MOVIEDIR='movies', MUSICDIR='music', MISCDIR='misc')
-CLIENTS = ('qbittorrentvpn', 'delugevpn', 'sabnzbd', 'nzbget')
+CLIENTS = ('qbittorrentvpn', 'delugevpn', 'sabnzbd', 'nzbget', 'gluetun-qbit')
 EXCLUSIVE = (('seerr','overseerr'),)
 KEYS = set(PATHS) | set(('IP_ADDRESS CIDR_ADDRESS PUID PGID DOCKERGRP HOSTNAME TZ PMSTAG PLEX_GPU '
                         'PIAUNAME PIAPASS MEDIABOX_VERSION MEDIABOX_SERVICES COMPOSE_PROJECT_NAME '
@@ -84,6 +84,20 @@ def catalog(root=SOURCE):
     return result
 
 
+def public(apps):
+    return {name: meta for name,meta in apps.items() if not meta.get('internal')}
+
+
+def children(owner, apps):
+    return [name for name,meta in apps.items() if meta.get('internal') == owner]
+
+
+GENERATED = {key for meta in catalog().values() for key in meta.get('generated','').split(',') if key}
+ADMIN_KEYS = {'GOTIFY_PASS','QUANTUM_PASS','UNPACKERR_PASS'}
+KEYS.update(GENERATED, ADMIN_KEYS, {'MB_PORTS','MB_DISKS','MB_DEVICE_IDS',
+            'GLUETUN_PROVIDER','GLUETUN_BACKEND','GLUETUN_PROTOCOL','TS_APPS','TS_SERVE_JSON'})
+
+
 def resolve(selected, apps):
     out = list(dict.fromkeys(selected))
     require(out, 'Select at least one service.')
@@ -144,7 +158,9 @@ def validate(env, apps):
     for key in ['PUID','PGID','DOCKERGRP']:
         require(env[key].isdigit(), 'Invalid system identifier')
     for name in selected:
-        for key in re.findall(r'[A-Z][A-Z0-9_]+', apps[name].get('config_requires','')):
+        owner = apps[name].get('internal')
+        require(not owner or (owner in selected and name in resolve([owner],apps)), 'A helper needs its owning app.')
+        for key in re.findall(r'[A-Z][A-Z0-9_]+', apps[name].get('config_requires','')+','+apps[name].get('generated','')):
             require(env.get(key), f'{name} needs {key}')
     for key in PATHS:
         p = Path(env[key])

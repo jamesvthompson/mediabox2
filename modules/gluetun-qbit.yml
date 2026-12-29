@@ -1,0 +1,25 @@
+# module: gluetun-qbit
+# internal: gluetun
+# description: qBittorrent - Download client sharing Gluetun's network.
+# category: Download Clients
+# depends: (none)
+# config_requires:
+# port:
+
+services:
+  gluetun-qbit:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    restart: 'no'
+    network_mode: service:gluetun
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    environment:
+      - TZ=${TZ}
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - WEBUI_PORT=8090
+    volumes:
+      - './gluetun-qbit:/config'
+      - '${DLDIR}:/data'

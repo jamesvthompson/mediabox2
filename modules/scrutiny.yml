@@ -1,0 +1,39 @@
+# module: scrutiny
+# description: Scrutiny - Track drive health and SMART history
+# category: System & Monitoring
+# depends: scrutiny-db,scrutiny-collector
+# generated: SCRUTINY_DB_PASS,SCRUTINY_DB_TOKEN
+# config_requires:
+# port: 8091
+# display_name: Scrutiny
+# risk: admin
+
+services:
+  scrutiny:
+    image: ghcr.io/analogj/scrutiny:latest-web
+    restart: unless-stopped
+    user: "${PUID}:${PGID}"
+    ports:
+      - '127.0.0.1:8091:8080'
+    environment:
+      - TZ=${TZ}
+      - SCRUTINY_WEB_INFLUXDB_HOST=scrutiny-db
+      - SCRUTINY_WEB_INFLUXDB_INIT_PASSWORD=${SCRUTINY_DB_PASS:?Missing Scrutiny database password}
+      - SCRUTINY_WEB_INFLUXDB_TOKEN=${SCRUTINY_DB_TOKEN:?Missing Scrutiny database token}
+    volumes:
+      - './scrutiny:/opt/scrutiny/config'
+    networks: [scrutiny-monitor, scrutiny-storage]
+    depends_on:
+      scrutiny-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+networks:
+  scrutiny-monitor: {}
+  scrutiny-storage:
+    internal: true

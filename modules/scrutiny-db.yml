@@ -1,0 +1,26 @@
+# module: scrutiny-db
+# description: Stores Scrutiny drive metrics
+# category: System & Monitoring
+# internal: scrutiny
+# depends: (none)
+# config_requires:
+# port:
+# display_name: Scrutiny InfluxDB
+
+services:
+  scrutiny-db:
+    image: influxdb:2.8
+    restart: unless-stopped
+    user: "${PUID}:${PGID}"
+    environment:
+      - TZ=${TZ}
+      - INFLUXD_REPORTING_DISABLED=true
+    volumes:
+      - './scrutiny-db/data:/var/lib/influxdb2'
+      - './scrutiny-db/config:/etc/influxdb2'
+    networks: [scrutiny-storage]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8086/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
