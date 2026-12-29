@@ -20,9 +20,20 @@ The tests use temporary fixtures and injected failures for service resolution, c
 - **Standard** starts Jellyfin, Sonarr, Radarr, Prowlarr and SABnzbd. It verifies the same completed file from three containers, exercises the API integrations twice, then checks a local backup.
 - **Family** starts Plex and Seerr with the same four automation services, checks first-run availability and takes a backup. It does not use a Plex account.
 - **Migration** checks a separate synthetic installation with local media paths, copies a settings marker into a fresh Jellyfin installation and checks both the original and new paths.
-- **Registry** resolves the default manifest for each module. Alternative Plex tags, platform-specific images and all optional apps still require individual runtime testing. An unavailable image or registry timeout fails this job.
+- **Registry** resolves the default manifest for each module. Alternative Plex tags and platform-specific images still require separate testing. An unavailable image or registry timeout fails this job.
 
 The startup statistics in the logs are snapshots on fresh hosts. They do not measure idle consumption, simultaneous playback or transcoding. No job connects to a personal server. Use a disposable checkout with no personal keys. The lifecycle scripts intentionally refuse to run outside hosted CI.
+
+## Testing one application at a time
+
+Use [Individual app checks](https://github.com/jamesvthompson/mediabox2/actions/workflows/catalog.yml) on the rebuild branch. The workflow can run the entire catalog on separate Ubuntu 24.04 machines. Pushing changes to individual modules selects those modules and any dependent apps. Updating the catalog test itself requests the full matrix. Check the job list for the scope of a particular run.
+
+Each job previews one selection. For the 49 selections without a VPN, the test runs install, checks the published web endpoint or service process, runs status and doctor, restarts, makes a verified backup, restores it and checks availability again. It checks that the recovered settings match. Required passwords are generated inside the disposable job. The tests never submit real household information.
+
+- A successful web check accepts an initial page, redirect or authentication prompt. It cannot validate all controls behind a login. The Plex and Jellyfin preset jobs check specific responses. The Jellyfin playback job also indexes and streams a synthetic clip.
+- Tdarr Node includes the required server. Its own image health check must report the worker connected. Watchtower has no web UI. The test checks for the running scheduler.
+- The two VPN jobs verify that missing credentials block installation. They exercise the VPN images with no provider profile in an isolated network. An independent client-only test uses a separate container with no external network or published ports to check the local interface before and after restart. The shipped services always require VPN. These jobs cannot verify a tunnel, public exit address, kill switch, live transfers or a provider-authenticated backup.
+- The main workflow also checks a fresh host, drives the text menu to a cancelled install and tests a noninteractive preview against an existing library containing spaces and mixed-case folder names.
 
 ## Before rolling out to an existing library
 

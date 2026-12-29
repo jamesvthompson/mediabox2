@@ -103,3 +103,29 @@ class Setup(unittest.TestCase):
                 engine.check_ports(model,model)
             engine.check_ports(model)
 
+    def test_preinstall_check(self):
+        with patch('mediabox.shutil.which',return_value=None), self.assertRaisesRegex(ValueError,'docker, ip, findmnt'):
+            mediabox.check_new_host(self.apps)
+        out = StringIO()
+        with patch('mediabox.shutil.which',return_value='/bin/fixture'),patch.object(engine,'local_docker') as docker, \
+                patch.object(mediabox,'addresses',return_value=self.lan),redirect_stdout(out):
+            mediabox.check_new_host(self.apps)
+        docker.assert_called_once_with()
+        self.assertIn('192.0.2.33',out.getvalue())
+        self.assertIn('GiB free',out.getvalue())
+
+    def test_tdarr_worker_setup(self):
+        self.args.action='install'
+        self.args.yes=True
+        with patch('sys.stdin.isatty',return_value=True),patch('getpass.getpass',return_value='fixture') as ask:
+            self.configure('tdarr-node','tdarr')
+            secret=self.env['TDARR_API_KEY']
+            self.assertRegex(secret,r'^tapi_[a-f0-9]{48}$')
+            self.assertNotEqual(secret,self.env['TDARR_ADMIN_PASS'])
+            self.configure('tdarr-node','tdarr')
+            self.assertEqual(secret,self.env['TDARR_API_KEY'])
+            ask.assert_called_once()
+            self.configure('tdarr')
+            self.assertNotIn('TDARR_API_KEY',self.env)
+            self.assertNotIn('TDARR_ADMIN_PASS',self.env)
+

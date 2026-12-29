@@ -25,7 +25,7 @@ Run `./mediabox.sh doctor` for a read-only preview. Use `./mediabox.sh connect` 
 | **OK** | A check passed or no automatic connection is available. Existing connections are checked by destination and enabled status. Test changed credentials in the app. |
 | **Plan** | Review the proposed change. Connect will ask for confirmation unless you supplied `--yes`. |
 | **Next** | Follow the relevant instruction in the app. These reminders can recur because Mediabox does not track manual setup. |
-| **Review** | Check the named app and retry. Read these messages even if the command exits successfully. |
+| **Review** | Check the named app and retry. Unresolved errors return a nonzero exit status. |
 
 | Link | What Mediabox does |
 | --- | --- |
@@ -46,6 +46,12 @@ Mediabox does not change Web UI passwords. Enter the download client’s existin
 2. For household requests in Seerr, select your server and libraries, then add the managers and choose profiles and roots. Use `sonarr:8989` with `/tv` and `radarr:7878` with `/movies`. Use these same manager addresses for Bazarr.
 3. Set up optional library apps directly. Lidarr needs `/music`, indexers and a download client. Navidrome reads `/music`, Komga reads `/data`, and Audiobookshelf uses `/audiobooks` and `/podcasts`.
 4. Verify with an authorized sample. Confirm it reaches the selected client, imports once, appears after a scan and plays from another device.
+
+## Optional Tdarr worker
+
+Select `tdarr` for the server or `tdarr-node` to include the dedicated worker and its required server. For a new worker installation, choose a first admin password at the terminal. Sign in as `admin`. Existing accounts retain their passwords. Mediabox generates a separate service key and keeps both settings in the private `.env`. Docker administrators can also inspect container environment values.
+
+Check for **MediaboxWorker** under Nodes before scheduling jobs. The worker talks to `http://tdarr:8266` and uses its own configuration and logs under `tdarr/worker`. The server and worker see matching media and cache paths. A previous shared configuration stays under `tdarr/configs`. Review any custom worker settings before processing real files. Remove retired API keys in Tdarr after removing a worker. See [authentication](https://docs.tdarr.io/docs/other/authentication/) and [container health checks](https://docs.tdarr.io/docs/installation/docker/run-compose/).
 
 ## Dashboard privacy
 

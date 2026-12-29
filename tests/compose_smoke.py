@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import pty
 import shutil
 import subprocess
 import sys
@@ -84,6 +85,31 @@ def stats(containers):
                     *containers.values()],check=True,timeout=30)
 
 
+def menu_preview(root):
+    """Use the Bash launcher and the interactive text editor up to final approval."""
+    master, slave = pty.openpty()
+    try:
+        host = next(iter(settings.addresses()))
+        answers = ['install','custom','Media Servers','jellyfin','done','apply','keep','n','','quit']
+        os.write(master, ('\n'.join(answers)+'\n').encode())
+        out = subprocess.check_output([str(root/'mediabox.sh'),'--ip',host],cwd=root.parent,
+                                      stdin=slave,env={**os.environ,'TERM':'dumb'},text=True,timeout=30)
+        assert 'Add: jellyfin' in out and 'Cancelled.' in out
+    finally:
+        os.close(master)
+        os.close(slave)
+    library = root.parent/'Existing Library'
+    for name in ('Movies','TVShows','MP3'):
+        (library/name).mkdir(parents=True)
+    out = subprocess.check_output([str(root/'mediabox.sh'),'plan','--preset','essential',
+                                   '--server','plex','--media-root',str(library)],
+                                  cwd=root.parent,stdin=subprocess.DEVNULL,text=True,timeout=30)
+    for name in ('Movies','TVShows','MP3'):
+        assert str(library/name) in out
+    assert not (library/'downloads').exists()
+    print('Menu cancellation and existing library preview passed',flush=True)
+
+
 def lifecycle(root):
     def cli(*args):
         print("Running", *args, flush=True)
@@ -99,6 +125,10 @@ def lifecycle(root):
 
     assert not containers(), "A previous Mediabox project exists on this runner"
     try:
+        cli("doctor")
+        if not os.environ.get("MEDIA_TIER"):
+            menu_preview(root)
+        assert not containers() and not (root/".env").exists()
         if os.environ.get("MEDIA_TIER")=="migration":
             source=root.parent/"older"
             source.mkdir()
@@ -206,7 +236,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         root = Path(temp) / "mediabox"
         root.mkdir()
-        for folder in ("modules", "lib", "homer_assets"):
+        for folder in ("modules", "lib", "homer_assets", "ovpn"):
             shutil.copytree(SOURCE / folder, root / folder)
         for file in ["compose.base.yml", *[f.name for f in SOURCE.glob("*.sh")]]:
             shutil.copy2(SOURCE / file, root / file)

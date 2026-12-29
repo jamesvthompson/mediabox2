@@ -2,6 +2,14 @@
 
 Use a local Docker host and the same Linux account that owns the installation. Start from the rebuild checkout. The original installation stays where it is.
 
+## Upgrading an earlier rebuild
+
+Back up and verify ownership before switching revisions. The new container user settings apply on startup. They do not change ownership of old files. If a backup reports an unexpected owner, retain the original tree and review the named app in isolation. Never change ownership recursively across the media library or the full checkout.
+
+- **MeTube** now keeps its [queue, history and cookies](https://github.com/alexta69/metube) in the private `metube` directory. Before starting an updated instance, stop the old app and check for an existing `.metube` inside the miscellaneous media folder. Preserve a private backup. Copy the contents into the new empty `metube` folder with the correct owner. Reconcile any existing state separately. After verifying the new instance, remove any sensitive copies from shared storage.
+- **Speedtest Tracker** requires its original `SPEEDTEST_KEY` when reusing stored data after a reset. Use the archived private settings or restore the verified backup. Keep the original Duplicati settings key too.
+- **SQLite Browser** keeps desktop session files in memory. Save database copies under `/copies`. **Tdarr** regenerates its runtime ownership markers. The legacy **CouchPotato** image uses temporary, empty initialization hook directories. If you previously depended on custom hooks, review them separately before changing versions. Historical files remain on the host.
+
 ## Move from a legacy installation
 
 1. **Inspect first.** Run `./legacy-migration-prep.sh --check-only /path/to/old`. This standalone script needs Bash, Python 3 and Docker access. Without a directory it checks `~/mediabox`. Every invocation is read-only. Prior archive and force flags are rejected. It reads local settings and service headings as text, then checks running Docker project labels. No legacy code or Compose configuration is executed.

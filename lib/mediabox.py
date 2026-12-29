@@ -176,7 +176,7 @@ def configure(env,ids,apps,args,review=False):
     lan = addresses()
     ip = args.ip or env.get('IP_ADDRESS',next(iter(lan)))
     prompt = review and not args.yes and args.action != 'plan'
-    if not args.ip and len(lan)>1 and args.action=='install' and args.yes:
+    if not args.ip and len(lan)>1 and args.action in ('install','import') and args.yes:
         raise ValueError('Multiple interfaces found. Use --ip with one of '+', '.join(lan))
     if prompt and not args.ip and (len(lan)>1 or ip not in lan or args.action=='settings'):
         ip = pick('LAN address for media services',lan,ip if ip in lan else None)
@@ -417,6 +417,27 @@ def restore(args,apps,old):
     print('Restore verified. Check playback and application databases.')
 
 
+def check_new_host(apps):
+    """An optional first-run check. Never install packages, pull or start containers."""
+    missing = [name for name in ('docker','ip','findmnt') if not shutil.which(name)]
+    require(not missing, 'Missing commands: '+', '.join(missing)+
+            '. See New installation in README.md for Docker, iproute2 and util-linux.')
+    try:
+        engine.local_docker()
+    except (OSError, RuntimeError, ValueError) as error:
+        raise ValueError('Check docker info and docker compose version as this user. '+str(error)) from None
+    lan = addresses()
+    print('Local Docker Engine and Compose are available.')
+    print('Available addresses:', ', '.join(lan))
+    if len(lan)>1:
+        print('Choose the LAN address during setup or specify --ip.')
+    print('Local storage:', ROOT/'content', f'({shutil.disk_usage(ROOT).free//2**30} GiB free on this disk)')
+    print('Menu:', 'Whiptail or text' if shutil.which('whiptail') else 'text')
+    if not (shutil.which('openssl') and Path('/dev/net/tun').exists()):
+        print('Optional VPN clients require OpenSSL and /dev/net/tun.')
+    print(f'{len(apps)} apps available. Run ./mediabox.sh install to choose your services.')
+
+
 def operate(args,apps):
     act = args.action
     if act=='catalog':
@@ -430,6 +451,9 @@ def operate(args,apps):
         print('Linked',link,'— include ~/.local/bin on PATH.')
         return
     require(os.geteuid()!=0, 'Run Mediabox as your regular Docker user.')
+    if act=='doctor' and not CONFIG.exists():
+        current(apps)  # Report partial or legacy installations before suggesting install.
+        return check_new_host(apps)
     engine.local_docker()
     old = current(apps) if act!='restore' or CONFIG.exists() else None
     if old:
@@ -532,7 +556,7 @@ def execute(args,apps):
 
 
 def main():
-    parser=argparse.ArgumentParser(description='Mediabox · run without arguments for the menu.')
+    parser=argparse.ArgumentParser(prog='mediabox.sh',description='Mediabox · run without arguments for the menu.')
     parser.add_argument('action',nargs='?',choices=[k for k in ACTIONS if k!='quit']+EXTRA)
     parser.add_argument('items',nargs='*',help='services or snapshot/legacy directory')
     parser.add_argument('--preset',choices=['essential','standard','family','custom'])
@@ -552,9 +576,12 @@ def main():
         return execute(args,apps)
     require(sys.stdin.isatty(), 'Specify an action or run interactively.')
     while True:
-        hide={'install','import'} if CONFIG.exists() else set(ACTIONS)-{'install','import','restore','catalog','quit'}
+        hide={'install','import'} if CONFIG.exists() else set(ACTIONS)-{'install','import','restore','catalog','doctor','quit'}
         try:
-            args.action = pick('Mediabox · choose an action',{k:v for k,v in ACTIONS.items() if k not in hide})
+            menu = {k:v for k,v in ACTIONS.items() if k not in hide}
+            if 'install' in menu:
+                menu['doctor']='Check this computer before setup'
+            args.action = pick('Mediabox · choose an action',menu)
             if args.action=='quit':
                 break
             args.items=[ask('Legacy installation path')] if args.action=='import' else []

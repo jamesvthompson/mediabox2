@@ -20,20 +20,32 @@ SABnzbd and NZBGet support Usenet. qBittorrent VPN and Deluge VPN require PIA an
 Use an Ubuntu 24.04 host with local [Docker Engine and the Compose plugin](https://docs.docker.com/engine/install/ubuntu/). Choose a regular account with trusted Docker access. Access to the Docker daemon is administrator-level. The installer will not replace your Docker packages. Use a trusted LAN. Keep published ports off the public internet.
 
 ```bash
-docker info
-docker compose version
 sudo apt install git python3 whiptail iproute2 util-linux openssl
 git clone --branch rebuild --single-branch https://github.com/jamesvthompson/mediabox2.git mediabox-rebuild
 cd mediabox-rebuild
+./mediabox.sh doctor
 ./mediabox.sh
 ```
 
-1. Choose **Set up a new server**. For playback alone, pick Essential.
-2. Confirm the LAN interface, storage paths and any service-specific settings. The default content directories are local to this checkout. Enter existing absolute paths if your media is already on disk. Check the detected drives before continuing.
+1. Run **Check this computer before setup** or use `doctor` as above. Check Docker access, LAN addresses, optional VPN prerequisites and local free space. Choose **Set up a new server**. For playback alone, pick Essential.
+2. Confirm your LAN interface and storage. Choose **Use the local content folder** for an empty library, **One folder** for an existing parent directory, or **Set each path separately** if your library or download folder spans disks. The installer shows the selected paths before you commit.
 3. Review the changes. Cancel leaves your previous settings intact. The installer validates native Compose output, pulls images and records the selected image digests.
 4. Finish first sign-in in your player. Use **Connect applications** for library roots, Prowlarr and supported downloaders. Verify an authorized sample end to end using [the setup guide](INTEGRATIONS.md).
 
 Run `./mediabox.sh link` to add a user-owned shortcut at `~/.local/bin/mediabox`. With that directory on your PATH you can run `mediabox` from anywhere. A plain terminal menu is available without Whiptail. Use `:q` in ordinary text prompts or Ctrl+C to cancel.
+
+### Already have a library?
+
+For one library root, preview the folders before installing. For example, if your movies, TV shows, music and downloads all live under `/media/library`, use the following commands in a fresh checkout. Substitute your actual mounted directory.
+
+```bash
+./mediabox.sh plan --preset essential --server plex --media-root /media/library
+./mediabox.sh install --preset essential --server plex --media-root /media/library
+```
+
+The installer recognizes existing `movies`, `tv`, `music`, `downloads` and `misc` directories regardless of capitalization. It also recognizes `TVShows`, `TV Shows` and `MP3`. Missing folders use the lowercase defaults. If more than one name matches, choose individual paths in the menu. The preview does not create folders. No existing library is moved. To keep existing server settings and watched history, use the [migration guide](RECOVERY.md).
+
+The final screen shows browser links and library paths inside each player. An address marked **server only** opens on the Docker host. For a headless server, use a trusted SSH tunnel. For example, `ssh -L 9443:127.0.0.1:9443 user@server` forwards Portainer to `https://127.0.0.1:9443` on the client. Keep the SSH session open while using it.
 
 ## Everyday commands
 
@@ -62,7 +74,7 @@ These are separate examples. Run install only on a clean checkout. Changing a se
 - **Start and stop** with `start`, `stop` or `restart`, optionally followed by selected services. Use `rebuild` to reapply definitions at saved image versions. Use `update` to pull new images. Neither updates Git source.
 - **Protect data.** Changes to an installed stack pause services for a verified local backup. Allow space for the entire app data copy. Snapshots are not automatically pruned. Keep off-host copies. Media libraries need independent backups. Use `restore /path/to/snapshot` to recover. Reset backs up and removes project containers and archives the settings. It retains bind-mounted data.
 - **Automation.** Use `--yes` only with a reviewed selection. Adding legacy or admin modules without prompts also requires `--allow-risk`. Enter new passwords interactively. Do not put credentials in command arguments. Use `--project` for a new distinct Compose project and `--ip` for a specific local address. Check port conflicts when multiple projects share a host.
-- **Troubleshooting.** Run `status`, `doctor` and `logs SERVICE`. The local install.log records operations. Debug mode prints command structure. Application logs can contain sensitive values. Redact them before sharing.
+- **Troubleshooting.** Run `status`, `doctor` and `logs SERVICE`. The installer checks new port bindings before pulling images. If a port is busy, identify the existing owner before making changes. On a host with several IPv4 addresses, include `--ip` for unattended installation or import. The local install.log records operations. Debug mode prints command structure. Application logs can contain sensitive values. Redact them before sharing.
 
 ## How it works
 
