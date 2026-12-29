@@ -192,6 +192,12 @@ def manager_test(app):
         if op in ('backup','restart'):
             ready(app,model)
     snapshot, = api.state()['backups']
+    if app=='minio':
+        for _ in range(2):
+            api.job('action',dict(action='backup'))
+            ready(app,model)
+        assert len(api.state()['backups'])==3
+        print('Verified three consecutive backup and resume cycles')
     api.job('action',dict(action='restore',snapshot=snapshot['id']))
     assert settings.read_env(data/'.env')==env and not api.state()['issues']
     ready(app,model)

@@ -79,6 +79,26 @@ class Manager(TestCase):
                 engine.snapshot(self.old)
             self.assertFalse(any(c.args[0]=='start' for c in self.old.call.call_args_list))
 
+    def test_one_retry_only_for_previously_running_clean_exit(self):
+        stack = engine.Stack(self.env,worker.APPS)
+        def row(state,code):
+            return json.dumps(dict(Service='jellyfin',State=state,ExitCode=code))
+        responses = [row('exited',0),row('exited',0),'',row('exited',0),
+                     row('exited',0),row('running',0)]
+        with patch.object(stack,'call',side_effect=responses) as call, patch.object(engine.time,'sleep'):
+            stack.wait_started(['jellyfin'],after_backup=True)
+        starts = [c.args for c in call.call_args_list if c.args[0]=='up']
+        self.assertEqual(starts,[('up','-d','--no-deps','--no-recreate','jellyfin')])
+        engine.verify_mounts.assert_called_once_with(stack)
+
+    def test_failed_process_never_retried(self):
+        stack = engine.Stack(self.env,worker.APPS)
+        error = json.dumps(dict(Service='jellyfin',State='exited',ExitCode=1))
+        with patch.object(stack,'call',return_value=error) as call,patch.object(engine.time,'sleep'), \
+                patch.object(engine.time,'monotonic',side_effect=[0,1,2,181]),self.assertRaisesRegex(ValueError,'waiting'):
+            stack.wait_started(['jellyfin'],after_backup=True)
+        self.assertTrue(all(c.args[0]=='ps' for c in call.call_args_list))
+
     def test_recovery_path(self):
         for item in ('../old', '/root', '', 'auto-20261012-120000-12345678'):
             with self.assertRaises(ValueError):

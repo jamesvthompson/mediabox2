@@ -116,10 +116,11 @@ class Stack:
         actual = set(self.call('ps','--status','running','--services',capture=True).split())
         require(set(self.ids) <= actual, 'Missing running services. Check mediabox status and logs.')
 
-    def wait_started(self, services):
+    def wait_started(self, services, *, after_backup=False):
         # Compose start and restart may return while the player is still booting.
         # Only wait for services that were requested. Respect intentionally stopped apps.
         remaining=set(services)
+        observed, retried = set(), set()
         deadline=time.monotonic()+180
         while remaining:
             output=self.call('ps','--all','--format','json',*sorted(services),capture=True).strip()
@@ -127,6 +128,18 @@ class Stack:
                 json.loads(line) for line in output.splitlines() if line.strip()]
             remaining=set(services)-{row['Service'] for row in rows if row.get('State')=='running'
                                      and row.get('Health') in ('healthy','',None)}
+            if remaining and after_backup:
+                # A rapid stop/start can leave a service cleanly exited even when
+                # Compose reported success. Confirm twice before one bounded retry.
+                clean = {row['Service'] for row in rows if row.get('Service') in remaining
+                         and row.get('State')=='exited' and str(row.get('ExitCode'))=='0'}
+                retry = (clean & observed) - retried
+                if retry:
+                    verify_mounts(self)
+                    print('Retrying a clean exit after backup:',', '.join(sorted(retry)))
+                    self.call('up','-d','--no-deps','--no-recreate',*sorted(retry))
+                    retried.update(retry)
+                observed = clean
             if remaining:
                 require(time.monotonic()<deadline,
                         'Still waiting for '+', '.join(sorted(remaining))+'. Check status and logs.')
@@ -257,7 +270,7 @@ def snapshot(stack, restart=True, automatic=False):
         if 'MB_STORAGE' in stack.env:
             verify_mounts(stack)
         stack.call('start',*running)
-        stack.wait_started(running)
+        stack.wait_started(running,after_backup='MB_STORAGE' in stack.env)
     return path
 
 
