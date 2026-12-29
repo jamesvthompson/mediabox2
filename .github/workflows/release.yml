@@ -1,0 +1,32 @@
+name: Manager release rehearsal
+on:
+  workflow_dispatch:
+  push:
+    branches: [web-manager, main]
+    tags: ['v*']
+    paths:
+      - 'install.sh'
+      - 'manager/**'
+      - 'lib/manager_upgrade.py'
+      - 'lib/worker.py'
+      - 'tests/release_smoke.sh'
+      - 'tests/test_manager_upgrade.py'
+      - 'tests/web_fresh.sh'
+      - '.github/workflows/release.yml'
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check version for a live release
+        if: startsWith(github.ref, 'refs/tags/') && github.repository == 'mediaboxstack/Mediabox'
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(sed -n 's/^release=//p' install.sh)"
+          echo 'MB_GUEST_PRODUCTION=1' >> "$GITHUB_ENV"
+      - name: Install on fresh Ubuntu and test staging, rollback, failure and storage retirement
+        run: MB_GUEST_APP=release bash tests/web_fresh.sh

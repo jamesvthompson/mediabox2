@@ -12,7 +12,7 @@ SOURCES = {
     'syncthing': ('syncthing/syncthing', ''),
     'calibre-web-automated': ('crocodilestick/Calibre-Web-Automated', ''),
     'mealie': ('mealie-recipes/mealie', ''),
-    'paperless-office': ('apache/tika', ''),
+    'paperless-office': ('apache/tika', 'apache/tika:3.3.1.0'),
     'tracearr': ('connorgallopo/Tracearr', ''),
     'dispatcharr': ('Dispatcharr/Dispatcharr', ''),
     'unpackerr': ('Unpackerr/unpackerr', ''),

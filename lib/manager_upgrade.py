@@ -125,7 +125,11 @@ def check_retirement(data, roots, remove):
             require(not row['issue'], row['issue'])
             require(not row['stacks'], 'Move storage first in ' + ', '.join(row['stacks']) + '.')
     # Also check actual mounts, including stopped containers and other Compose projects.
-    ids = docker('ps', '-aq').split()
+    check_binds(remove, stopped=True)
+
+
+def check_binds(paths, stopped):
+    ids = docker('ps', '-aq' if stopped else '-q').split()
     if ids:
         fmt = '{{json (index .Config.Labels "com.docker.compose.project")}}\t{{json .Mounts}}'
         for line in docker('inspect', '--type', 'container', '--format', fmt, *ids).splitlines():
@@ -133,8 +137,25 @@ def check_retirement(data, roots, remove):
             if project != PROJECT_NAME:
                 for mount in mounts or ():
                     if mount['Type'] == 'bind':
-                        require(not any(overlaps(Path(mount['Source']), Path(r)) for r in remove),
-                                'A Docker container still uses this directory. Move its bind mount first.')
+                        require(not any(overlaps(Path(mount['Source']), Path(r)) for r in paths),
+                                'A Docker container still uses this directory. ' +
+                                ('Move its bind mount first.' if stopped else 'Stop it before copying.'))
+
+
+def copy_storage(roots, source, target, image):
+    old, new = volumes._path(source), volumes._path(target)
+    approved = list(map(Path, roots))
+    require(any(old.is_relative_to(r) for r in approved) and any(new.is_relative_to(r) for r in approved)
+            and not any(old.is_relative_to(r) and new.is_relative_to(r) for r in approved)
+            and not overlaps(old, new) and not any(',' in p for p in (source, target)),
+            'Choose folders on two separate approved roots.')
+    check_binds([source, target], stopped=False)
+    print(docker('run', '--rm', '--pull=never', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}',
+                 '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+                 '--mount', 'type=bind,source=/proc/1/mountinfo,target=/host/mountinfo,readonly',
+                 '--mount', f'type=bind,source={source},target={source},readonly',
+                 '--mount', f'type=bind,source={target},target={target}',
+                 image, '/opt/mediabox/lib/copy_storage.py', source, target))
 
 
 def images(version, release):
@@ -249,6 +270,9 @@ def change(base, op, args):
     settings = read(base/'installation.json')
     current = current_pair(config) if config else None
     require(current or op == 'install', 'Install the manager before making changes.')
+    if op == 'copy-storage':
+        copy_storage(settings['roots'], *args, current['worker'])
+        return
     if op == 'prepare':
         candidate = images(*args)
         require(candidate != current, 'This manager build is already installed.')

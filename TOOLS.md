@@ -34,6 +34,8 @@ In Gotify, create one application token for each sender. For example, add a Goti
 
 ## Shared files
 
-Quantum can read, change and delete files inside `filebrowser-quantum/shared` in the selected stack. It sees that directory as `/srv`. It cannot browse the stack’s other application data or the host’s media folders. Upload a test file and download it again before sharing access.
+Quantum can read, change and delete files inside `filebrowser-quantum/shared` in the selected stack. It sees that directory as `/srv`. Upload a test file and download it again before sharing access.
+
+When [Syncthing](EXTRAS.md#personal-cloud) runs in the same stack, Quantum also sees `syncthing/Shared` as `/srv/Shared`. Only this dedicated folder is shared. Syncthing can propagate deletions made in Quantum to paired devices. Keep independent backups and review folder permissions before pairing.
 
 The original FileBrowser and Quantum use separate databases and directories. If you import FileBrowser, keep the original intact and copy only the files you want from `filebrowser/shared` into Quantum’s shared folder. Recreate accounts and permissions in Quantum. You can change your initial password there. The installer uses it only when creating the database.

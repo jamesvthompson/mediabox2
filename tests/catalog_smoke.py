@@ -143,8 +143,9 @@ def manager_test(app, guest=False):
     state = api.state()
     assert all(not apps[a['id']].get('internal') for a in state['apps'])
     cfg = state['config']
-    cfg['services'] = [app]
-    fields = next(a['requires'] for a in state['apps'] if a['id']==app)
+    # Exercise the actual two-app personal cloud, including the shared folder.
+    cfg['services'] = [app, 'filebrowser-quantum'] if app == 'syncthing' else [app]
+    fields = {field for a in state['apps'] if a['id'] in cfg['services'] for field in a['requires']}
     if app in ('delugevpn','qbittorrentvpn'):
         assert {'PIAUNAME','PIAPASS','MB_REGION'}<=set(fields)
         error = api.request('plan',dict(config=cfg),expected=(400,))['error']
@@ -156,7 +157,7 @@ def manager_test(app, guest=False):
     assert PROJECT and not running()
     credentials = {k:secrets.token_hex(18) for k in fields}
     plan = api.request('plan',dict(config=cfg,secrets=credentials))
-    selected = settings.resolve([app], apps)
+    selected = settings.resolve(cfg['services'], apps)
     private = {name for name in selected if apps[name].get('internal')}
     assert plan['services']==selected and not api.state()['installed']
     assert set(plan['companions']) == private
@@ -178,6 +179,19 @@ def manager_test(app, guest=False):
         settings.PROJECT.reset(context)
     ready(app,model)
     assert not any(model[name].get('ports') for name in private)
+    if app == 'paperless-office':
+        # Validate real extraction and PDF conversion from the private network.
+        docker('exec', running()['paperless'], 'sh', '-ec', r"""
+            work=$(mktemp -d)
+            trap 'rm -rf "$work"' EXIT
+            printf '%s' '{\rtf1\ansi MediaboxTestDocument\par}' >"$work/test.rtf"
+            curl -fsS --max-time 15 -T "$work/test.rtf" -H 'Content-Type: application/rtf' \
+                -H 'Accept: text/plain' "$PAPERLESS_TIKA_ENDPOINT/tika" | grep -q MediaboxTestDocument
+            curl -fsS --max-time 25 -F "files=@$work/test.rtf" -o "$work/test.pdf" \
+                "$PAPERLESS_TIKA_GOTENBERG_ENDPOINT/forms/libreoffice/convert"
+            test "$(head -c 5 "$work/test.pdf")" = '%PDF-'
+        """)
+        print('Verified text extraction and PDF conversion for an Office document')
     if app == 'scrutiny':
         collector = model['scrutiny-collector']
         assert not collector.get('devices') and not collector.get('cap_add')
@@ -202,8 +216,17 @@ def manager_test(app, guest=False):
     if db in POSTGRES:
         postgres(db, "CREATE TABLE mb_restore_test (val text); INSERT INTO mb_restore_test VALUES ('before')")
     elif app in GUEST_APPS:
-        marker = data / app / '.mb-restore-test'
+        folder = data / app
+        if app == 'syncthing':
+            from xml.etree import ElementTree
+            gui = ElementTree.parse(folder/'config/config.xml').find('gui')
+            assert gui.findtext('user') == 'admin'
+            assert gui.findtext('password') and gui.findtext('password') != credentials['SYNCTHING_PASS']
+            folder /= 'Shared'
+        marker = folder / '.mb-restore-test'
         marker.write_text('before')
+        if app == 'syncthing':
+            assert docker('exec', running()['filebrowser-quantum'], 'cat', '/srv/Shared/.mb-restore-test') == 'before'
     for op in ('doctor','benchmark','restart','backup'):
         print('Checking',op)
         api.job('action',dict(action=op))
@@ -231,6 +254,8 @@ def manager_test(app, guest=False):
         assert postgres(db, 'SELECT val FROM mb_restore_test') == 'before'
     elif app in GUEST_APPS:
         assert marker.read_text() == 'before'
+        if app == 'syncthing':
+            assert docker('exec', running()['filebrowser-quantum'], 'cat', '/srv/Shared/.mb-restore-test') == 'before'
     if app == 'paperless-office':
         cfg = api.state()['config']
         cfg['services'] = ['paperless']

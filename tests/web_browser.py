@@ -281,7 +281,7 @@ def setup_choices(page):
     stage('Checking advanced projects, managed services and resource estimates')
     def bundle(key):
         page.locator('#advanced-stacks > summary').click()
-        assert page.locator('[data-do=bundle]').count()==5
+        assert page.locator('[data-do=bundle]').count()==10
         page.locator(f'[data-do=bundle][data-key={key}]').click()
     for key, app in [('photos','immich'), ('documents','paperless')]:
         bundle(key)
@@ -293,6 +293,33 @@ def setup_choices(page):
         assert 'Estimated RAM' in page.locator('.budget').inner_text()
         check_width(page)
         page.locator('#dialog [data-do=close]').first.click()
+        back.click()
+    for key, apps, extra in [
+        ('cloud',{'syncthing','filebrowser-quantum'},'tailscale'),
+        ('books',{'calibre-web-automated','komga','audiobookshelf'},None),
+        ('organizer',{'mealie'},'immich'),
+        ('protection',{'duplicati','scrutiny','gotify','uptimekuma'},None),
+        ('office',{'paperless','syncthing'},'paperless-office'),
+    ]:
+        bundle(key)
+        assert choices()==apps
+        assert not page.locator('[name=player]').count()
+        if extra:
+            assert not option('option',extra).is_checked()
+            option('option',extra).check()
+            assert choices()==apps|{extra}
+            if key=='office':
+                proceed.click()
+                page.locator('[name=SYNCTHING_PASS]').fill('temporary-syncthing-password')
+                page.locator('#secrets button[type=submit]').click()
+                page.locator('#apply').wait_for()
+                assert 'Gotenberg' in page.locator('.managed').inner_text()
+                assert 'Ports checked' in page.locator('.budget').inner_text()
+                assert 'temporary-syncthing-password' not in page.locator('#dialog').inner_text()
+                page.locator('#dialog [data-do=close]').first.click()
+            option('option',extra).uncheck()
+            assert choices()==apps
+        check_width(page)
         back.click()
     bundle('live')
     check_player_step()
@@ -623,6 +650,15 @@ def controls(page):
     stage('Creating a manual backup')
     page.locator('#launcher-settings > summary').click()
     page.locator('nav a[href="#maintenance/my-stack"]').click()
+    page.locator('[data-do=schedule]').click()
+    page.locator('[name=frequency]').select_option('weekly')
+    page.locator('#backup-settings [name=time]').fill('03:30')
+    job(page, '#backup-settings button[type=submit]')
+    page.get_by_text('Sunday backup',exact=True).wait_for()
+    with page.expect_download() as downloaded:
+        page.locator('[data-do=diagnostics]').click()
+    report=json.loads(downloaded.value.path().read_text())
+    assert report['installed'] and 'config' not in report and 'output' not in json.dumps(report)
     for action in ('stop','start'):
         page.locator(f'[data-do={action}][data-key=""]').click()
         page.locator('#dialog-title').filter(has_text='all services in my-stack').wait_for()

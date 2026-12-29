@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import sys
 import tempfile
 import time
@@ -93,7 +92,10 @@ def _publish(root, policy, snapshot=None):
     """Only expose a complete verified copy. Never mount live data or backup history."""
     latest = _share(root)
     if latest.exists():
-        require(policy['published'] and {p.name for p in latest.iterdir()} == {'manifest.json', 'data'},
+        marker = latest / 'snapshot-id.txt'
+        require(policy['published'] and marker.is_file() and not marker.is_symlink()
+                and marker.read_text().strip() == policy['published']
+                and {p.name for p in latest.iterdir()} == {'manifest.json', 'data', marker.name},
                 'Unknown export. Move it aside before publishing another backup.')
         recovery.snapshot_meta(latest)
     with tempfile.TemporaryDirectory(prefix='.publish-', dir=root) as temp:
@@ -103,6 +105,7 @@ def _publish(root, policy, snapshot=None):
             meta, paths = recovery._load(snapshot)
             (stage / 'data').mkdir(mode=0o700, parents=True)
             recovery._copy(paths, stage / 'data', meta['records'])
+            atomic(stage / 'snapshot-id.txt', snapshot.name + '\n')
             atomic(stage / 'manifest.json', json.dumps(meta, sort_keys=True) + '\n')
         if latest.exists():
             latest.rename(previous)
@@ -129,6 +132,21 @@ def configure(stack, body):
     data['next'] = _next(data, _now())
     _save(root, data)
     print('Backup settings saved. Next backup:', data['next'] or 'manual only')
+
+
+def revoke_removed(old, env):
+    if not old or 'duplicati' not in old.ids or 'duplicati' in env['MEDIABOX_SERVICES'].split():
+        return
+    try:
+        root = project_root(ROOT)
+        data = _read(root)
+        if data['export']:
+            if data['published']:
+                _publish(root, data)
+            data['export'] = False
+            _save(root, data)
+    except Exception:
+        print('Duplicati removed. Check the backup policy and export directory before adding it again.')
 
 
 def _run(root, data, stack=None, apps=None):

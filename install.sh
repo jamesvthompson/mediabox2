@@ -5,6 +5,7 @@ umask 077
 die(){ echo "$*" >&2; exit 1; }
 usage(){
     echo 'Usage: bash install.sh [--dir PATH] [--ip LAN_IP] [--port 8443] [--storage PATH]...'
+    echo '       [--copy-storage SOURCE EMPTY_DESTINATION]'
     echo '       [--remove-storage PATH]... [--prepare-update | --rollback]'
     echo '       [--project COMPOSE_DIR]... [--remove-project COMPOSE_DIR]...'
     echo '       [--legacy OLD_PATH] [--detach-legacy] [--revision SHA] [--accept-host-setup] [--repair-code]'
@@ -27,6 +28,11 @@ while (( $# )); do
         --remove-project) remove_projects+=("${2:?missing Compose directory}"); shift 2 ;;
         --storage) roots+=("${2:?missing storage root}"); shift 2 ;;
         --remove-storage) remove_storage+=("${2:?missing storage root}"); shift 2 ;;
+        --copy-storage)
+            [[ $operation == install ]] || die 'Choose only one manager operation.'
+            operation=copy-storage
+            copy_paths=("${2:?missing source}" "${3:?missing empty destination}")
+            shift 3 ;;
         --prepare-update|--rollback)
             [[ $operation == install ]] || die 'Choose only one manager operation.'
             if [[ $1 == --prepare-update ]]; then operation=prepare; else operation=manager-rollback; fi
@@ -51,7 +57,7 @@ if [[ $operation != install ]]; then
     [[ -z $legacy$host$port && $repair == no && $detach == no &&
        ${#roots[@]} == 0 && ${#projects[@]} == 0 && ${#remove_projects[@]} == 0 &&
        ${#remove_storage[@]} == 0 ]] || die 'Change manager settings separately.'
-    [[ $operation == prepare || -z $revision ]] || die 'Rollback uses the saved images.'
+    [[ $operation == prepare || -z $revision ]] || die 'This operation uses the installed tools.'
 fi
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
     source /etc/os-release
@@ -86,10 +92,17 @@ manager_change() {
         --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock \
         "$image" /opt/mediabox/lib/manager_upgrade.py "$base" "$operation" "$@"
 }
-if [[ $operation == manager-rollback ]]; then
+if [[ $operation == manager-rollback || $operation == copy-storage ]]; then
     [[ -f "$base/.manager-tool" && ! -L "$base/.manager-tool" ]] || die 'No verified local manager tool.'
     tool=$(<"$base/.manager-tool")
     [[ $tool =~ ^sha256:[a-f0-9]{64}$ ]] || die 'Check the local manager tool.'
+    if [[ $operation == copy-storage ]]; then
+        for dir in "${copy_paths[@]}"; do
+            [[ -d $dir && $dir == /* && $dir != / && $(realpath -- "$dir") == "$dir" ]] || die 'Choose existing absolute folders without links.'
+        done
+        manager_change "$tool" "${copy_paths[@]}"
+        exit 0
+    fi
     manager_change "$tool"
     echo 'Previous manager build restored and healthy.'
     exit 0

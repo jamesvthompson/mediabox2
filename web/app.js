@@ -260,6 +260,9 @@ function shell(title,subtitle,body,actions='',top='') {
 
 
 const actionNames = {
+  'manager-update':'Update manager','manager-rollback':'Roll back manager','retire-storage':'Retire storage',
+  'backup-policy':'Backup schedule','scheduled-backup':'Scheduled backup',recover:'Recover stack',
+  'scan-updates':'Check for updates','setup-task':'Setup progress',
   start:'Start',stop:'Stop',restart:'Restart',logs:'View logs',doctor:'Run diagnostics',
   benchmark:'Measure performance',backup:'Create backup',backups:'Check backup space',restore:'Restore backup',
   'gpu-test':'Test encoder','vpn-check':'Check VPN',connect:'Connect apps',probe:'Check connections',
@@ -347,7 +350,7 @@ async function enqueue(path, data) {
   await navigate();
   if (state && pending(latest())) notice('Task started. You can close this window.');
 }
-const appGlyphs={immich:'photo',paperless:'document',dispatcharr:'channels',unpackerr:'unpack',
+const appGlyphs={syncthing:'route','calibre-web-automated':'book',mealie:'household','paperless-office':'document',immich:'photo',paperless:'document',dispatcharr:'channels',unpackerr:'unpack',
   scrutiny:'storage',gotify:'alert',gluetun:'shield',tailscale:'route',tracearr:'activity','filebrowser-quantum':'folder'};
 function mark(a) {
   const hue=[...a.id].reduce((v,ch)=>v+ch.charCodeAt(0),0)%7;
@@ -388,6 +391,7 @@ function launcherSettings(apps) {
       <a href="${href('apps')}">${icon('apps')}Manage apps <small>${running}/${apps.length} running</small></a>
       <a href="${href('storage')}">${icon('storage')}Storage <small>${esc(bytes(state.space?.free))} free</small></a>
       <a href="${href('maintenance')}">${icon('maintenance')}Maintenance <small>${backups} backup${backups===1?'':'s'}</small></a>
+      ${btn('checklist','Setup checklist','check')}
       <a href="${href('settings')}">${icon('settings')}Server settings</a>
     </nav>
   </details>`;
@@ -455,6 +459,7 @@ function stacks() {
     <p>Optional. Use lowercase letters, numbers, hyphens or underscores.</p>${nameInput(name)}
   </details>
   <details id="advanced"><summary>Advanced</summary>
+    <p>To recover a stack on a replacement server, put its verified snapshot in the matching stack’s backups folder. Open that stack and choose Restore from a backup.</p>
     <p>Already have a Docker Compose project? Register its folder to manage the stack using your existing files.</p>
     ${btn('new-compose','Use Docker Compose','layers')}${discovered}
   </details>`;
@@ -575,30 +580,34 @@ function compose() {
     `<div class="inline">${btn('update-compose','Update','refresh')}${btn('deploy','Deploy','play','primary')}</div>`,
     live()?'<small class="status up">Live</small>':'');
 }
-function mediaChecklist(ids) {
-  if (!ids.some(id=>playerApps.includes(id))) return '';
-  const steps=['Open each player, finish account setup and scan your media folders. Play a title to check the library.'];
-  if (ids.some(id=>['sabnzbd','nzbget'].includes(id))) steps.push('Enter your Usenet provider details in your downloader.');
-  if (ids.some(id=>['qbittorrentvpn','delugevpn'].includes(id))) steps.push('Pause transfers and run Check VPN in Maintenance before downloading.');
-  if (ids.includes('tracearr')) steps.push('Connect each player to Tracearr to see playback activity.');
-  if (ids.includes('unpackerr')) steps.push('Add Sonarr and Radarr in Unpackerr using their API keys.');
-  if (ids.includes('gluetun')) steps.push('Verify your VPN exit address and set a permanent password in qBittorrent before using downloads.');
-  if (ids.includes('dispatcharr')) steps.push('Add your authorized playlist and guide in Dispatcharr and connect the tuner to your player.');
-  if (ids.includes('tunarr')) steps.push('Choose a library and schedule at least one channel in Tunarr.');
-  if (ids.includes('watchstate')) steps.push('Back up watch history. Match users and library paths in WatchState, then test one-way sync first. Jellyfin uses /media and Plex and Emby use /data.');
-  if (ids.includes('profilarr')) steps.push('Link Sonarr or Radarr in Profilarr. Review your quality profile changes before syncing.');
-  if (ids.includes('sickchill')) steps.push('Open SickChill on the server at port 8081. Check /tv and /downloads before importing shows. Let only one organizer rename each folder.');
-  if (ids.includes('ombi')) steps.push('Link your player and library managers in Ombi. Try one request from a household account.');
-  if (ids.includes('jackett')||ids.includes('nzbhydra2')) steps.push('Set a password on your indexer tools and test a search before connecting other apps.');
-  if (ids.includes('requestrr')) steps.push('Connect Requestrr to your request service and test the Discord bot in a private channel.');
-  if (ids.includes('prowlarr')) steps.push('Add your search sources in Prowlarr.');
-  if (ids.some(id=>['sonarr','radarr'].includes(id))) steps.push('Check library connections, then use Connect apps in Maintenance to add missing links.');
-  if (ids.includes('seerr')) steps.push('Connect Seerr to your player and library managers, then set who can request titles.');
-  if (ids.includes('bazarr')) steps.push('Connect Bazarr to Sonarr and Radarr and select subtitle languages and providers.');
-  if (ids.includes('navidrome')) steps.push('Create your first Navidrome account and check that your music appears.');
-  if (ids.includes('audiobookshelf')) steps.push('Create your audiobook and podcast libraries in Audiobookshelf.');
-  if (ids.includes('uptimekuma')) steps.push('Add the apps you want to monitor in Uptime Kuma and test a notification.');
-  return '<details id="media-checklist"><summary>Finish setting up your apps</summary><ol>'+lines(steps)+'</ol></details>';
+function setupSteps(all=false) {
+  return Object.entries(state.setup||{}).map(([id,done])=>{
+    if (done&&!all) return '';
+    const a=idOf(id), links=id==='connections';
+    const name=links?'Library connections':a?.name;
+    if (!name) return '';
+    const player=playerApps.includes(id)?'Finish sign-in, scan your media folders and play a title. ':'';
+    const tip=links?'Check the links between your apps. Add missing connections or enter a downloader password if needed.':
+      player+(a.tip||'Open the app and confirm it is ready.');
+    const target=id==='paperless-office'?idOf('paperless'):a;
+    const url=target&&launchUrl(target);
+    const setup=links?btn('action','Test','activity','','probe')+btn('action','Connect apps','route','','connect'):
+      id==='jellyfin'&&state.jellyfinNew?btn('jellyfin','Set up','right'):
+      url&&healthy(target)?`<a class="button" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Set up ${icon('external')}</a>`:
+      btn('app',target.local?'How to open':'View app','right','',target.id);
+    return `<div class="setup-row"><div><b>${esc(name)}</b> ${links?'':appStatus(a)}<p>${esc(tip)}</p></div>
+      <div class="buttons">${done?'':setup}${btn('toggle-task',done?'Reopen':'Done',done?'refresh':'check','',id)}</div></div>`;
+  }).join('');
+}
+function mediaChecklist() {
+  const steps=setupSteps();
+  const count=Object.values(state.setup||{}).filter(done=>!done).length;
+  return steps?`<details id="media-checklist"><summary>Finish setting up your apps · ${count} left</summary>${steps}</details>`:'';
+}
+function alertSummary() {
+  const alerts=state.alerts||[];
+  return alerts.length?`<details class="alerts"><summary>${icon('alert')} ${alerts.length} notification${alerts.length===1?'':'s'}</summary>
+    ${listText(alerts)}<a href="${href('maintenance')}">Open Maintenance</a></details>`:'';
 }
 function home() {
   const admin=session.role==='admin';
@@ -606,17 +615,16 @@ function home() {
   let tasks='';
   if (admin) {
     const jelly=apps.find(a=>a.id==='jellyfin');
-    if (state.jellyfinNew && jelly && healthy(jelly))
+    if (state.jellyfinNew && !state.setup?.jellyfin && jelly && healthy(jelly))
       tasks+=`<div class="feature"><div><h2>Set up Jellyfin</h2><p>Create the first account and choose which media to scan.</p></div><button id="setup-jellyfin" type="button" data-do="jellyfin" class="primary">Set up Jellyfin ${icon('right')}</button></div>`;
-    if (apps.some(a=>['sonarr','radarr'].includes(a.id)))
-      tasks+=`<div class="row"><div><b>Library connections</b><p>Check the connections between your library apps after signing in.</p></div>${btn('action','Check connections','activity','', 'probe')}</div>`;
   }
   // Polling can complete while a keyboard user is moving through Settings.
-  const checklistOpen=$('#media-checklist')?.open;
+  const checklistOpen=$('#media-checklist')?.open, alertsOpen=$('.alerts')?.open;
   const menu=$('#launcher-settings[open]');
   const focused=menu && $$('summary,a,button',menu).indexOf(document.activeElement);
   const links=[], services=[];
   for (const a of apps) {
+    if (a.id==='paperless-office') continue;
     const url=launchUrl(a);
     (url?links:services).push(launcher(a,url));
   }
@@ -639,10 +647,11 @@ function home() {
       ${grid(links)}
       ${services.length&&links.length?section('Other services'):''}${grid(services)}
       ${tasks}
-      ${admin?mediaChecklist(apps.map(a=>a.id)):''}
+      ${admin?alertSummary()+mediaChecklist():''}
       ${admin&&!urgent?jobBanner():''}
     </main>
   </div>`;
+  if (alertsOpen && $('.alerts')) $('.alerts').open=true;
   if (checklistOpen && $('#media-checklist')) $('#media-checklist').open=true;
   if (admin && menu) {
     const updated=$('#launcher-settings');
@@ -663,7 +672,7 @@ function appDialog(id) {
     ${id==='tailscale'&&remote.length?details('Shared on your private network',listText(remote)):''}
     ${id==='scrutiny'?`<p>${state.monitored?.length?'Monitoring '+esc(state.monitored.join(', ')):'No disks selected. Choose disks to start monitoring.'}</p>`:''}
     ${id==='gluetun'?'<p>For the first sign-in, read the temporary admin password in the gluetun-qbit container log on the server. Change it in qBittorrent.</p>':''}
-    ${a.local?'<p>This page is local to the server. Use its browser or a trusted tunnel.</p>':''}
+    ${a.local?`<p>Open <code>${esc(a.url)}</code> in a browser on the server or use a trusted SSH tunnel.</p>`:''}
     <div class="buttons">${url&&healthy(a)?`<a class="button primary" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Open ${esc(a.name)}${icon('external')}</a>`:''}
     ${id==='jellyfin'&&state.jellyfinNew&&healthy(a)?btn('jellyfin','Set up Jellyfin','right'):''}
     ${a.status==='running'?btn('stop','Stop','minus','',id)+btn('restart','Restart','refresh','',id):btn('start','Start','play','',id)}
@@ -946,12 +955,49 @@ function driveList() {
      <div><small>${bytes(d.free)} free of ${bytes(d.total)}</small>
      ${d.total>0?`<meter aria-label="Disk usage" min="0" max="${esc(d.total)}" value="${esc(d.total-d.free)}"></meter>`:''}</div></div>`).join('')}</div>`;
 }
+function storageTools() {
+  const locations=state.manager?.storage||[];
+  const rows=locations.map(d=>{
+    const used=d.stacks.length?`<p>Used by ${esc(d.stacks.join(', '))} · ${esc(joinNames(d.apps))}</p>`:'<small>Unused by catalog stacks</small>';
+    const action=d.issue?'':d.stacks.length?
+      (d.stacks.includes(stack)&&locations.length>1?btn('replace-location','Replace location','route','',d.path):''):
+      btn('retire','Retire','minus','',d.path);
+    return `<div class="row"><div><b>${esc(d.path)}</b>${used}${warn(d.issue)}</div>${action}</div>`;
+  }).join('');
+  return `<div class="panel">${section('Storage locations','Review which stacks use a drive before disconnecting it.',btn('add-location','Add location','plus'))}
+    ${rows||'<p>Your default content folder is available. Approve another location to use an external disk.</p>'}
+    ${details('Move a library safely',`<ol><li>Make a backup and stop every app that uses either folder.</li>
+      <li>Prepare an empty folder on a second approved drive. On the server, run this command with your own paths.
+      <pre>bash install.sh --copy-storage /old/Movies /new/Movies</pre></li>
+      <li>After verification, change the library path above or replace the whole location. Check playback before retiring the old drive. Your original files stay in place.</li></ol>`)}
+  </div>`;
+}
+function replaceLocation(from) {
+  const choices=Object.fromEntries(state.manager.storage.filter(r=>r.path!==from&&!r.issue).map(r=>[r.path,r.path]));
+  task={from};
+  modal('Replace location',`<form id="replace-location">
+    <p>Switch matching paths in ${esc(stack)} from <code>${esc(from)}</code>. Other stacks keep their current paths.</p>
+    <label class="field">New location<select name="target" required>${options({'':'Choose an approved location',...choices},'')}</select></label>
+    <label class="check"><input type="checkbox" required>I have copied and verified the files. This changes paths only.</label>
+    <div class="actions">${btn('close','Cancel')}${submit('Review changes')}</div></form>`);
+}
+async function remapLocation(from,to) {
+  const change=edit(), c=change.config;
+  const replace=p=>p===from||p.startsWith(from+'/')?to+p.slice(from.length):p;
+  for (const key in c.paths) c.paths[key]=replace(c.paths[key]);
+  for (const key in c.extra) c.extra[key]=c.extra[key].map(replace);
+  if (Object.entries(c.members).some(([k,paths])=>k!==replace(k)||paths.some(p=>p!==replace(p))))
+    throw new Error('Update the storage pool and its member disks separately before switching locations.');
+  if (JSON.stringify(c)===JSON.stringify(state.config)) throw new Error('No folders match this location.');
+  change.replaceLocation={from,to};
+  return review(change,false);
+}
 function storage() {
   if (!draft) draft=edit();
   const fields=storageInputs(draft.config);
   shell('Storage','Check mounted disks and application folders.',
     driveList()+(fields?`<form id="storage">${fields}<div class="actions">${submit('Review changes','review')}</div></form>`:
-      '<p class="empty">This stack needs no additional folders.</p>'),
+      '<p class="empty">This stack needs no additional folders.</p>')+storageTools(),
     btn('action','Check storage','storage','','storage-check'));
 }
 function readStorage(form,c) {
@@ -1035,10 +1081,28 @@ function featureApps(keys) {
   return [...ids];
 }
 const presets={
+  cloud:{bundle:true,name:'Personal cloud',icon:'folder',apps:['syncthing','filebrowser-quantum'],
+    optional:{tailscale:'Reach the Syncthing console privately with Tailscale'},
+    description:'Keep files in sync across trusted devices and browse the shared folder on your server.',
+    needs:'Pair your devices in Syncthing and choose /var/syncthing/Shared. FileBrowser opens that same folder under Shared. Sync also copies deletions, so keep backups.'},
+  books:{bundle:true,name:'Digital library',icon:'book',apps:['calibre-web-automated','komga','audiobookshelf'],
+    description:'Collect ebooks, comics, audiobooks and podcasts in one project.',
+    needs:'Use copies for ebook imports. Set your Calibre-Web Automated password on the server first. Choose your audiobook and comic folders next.'},
+  office:{bundle:true,name:'Home office',icon:'document',apps:['paperless','syncthing'],
+    optional:{'paperless-office':'Support Office documents and emails'},
+    description:'Find scanned paperwork by its contents and sync working files between devices.',
+    needs:'Import a copy into Paperless. Keep the originals in Syncthing so document processing cannot delete your synced files.'},
+  organizer:{bundle:true,name:'Family organizer',icon:'household',apps:['mealie'],
+    optional:{immich:'Include photo and video backups with Immich'},
+    description:'Plan meals, save recipes and share grocery lists. Add your family photos if you like.',
+    needs:'Change the initial Mealie sign-in on the server. If you add photos, allow space for originals and a separate backup.'},
+  protection:{bundle:true,name:'Server protection',icon:'shield',apps:['duplicati','scrutiny','gotify','uptimekuma'],
+    description:'Schedule encrypted backups, watch your drives and receive alerts when apps go offline.',
+    needs:'Choose monitored drives at review. Then choose a backup destination in Duplicati and connect alerts to Gotify. To protect an existing stack, add Duplicati in that stack.'},
   photos:{bundle:true,name:'Family photos',icon:'photo',apps:['immich'],
     description:'Back up phone photos and videos, search by face or place, and share albums privately.',
     needs:'Create the first Immich account after installation. Photos live in this stack, so allow room for uploads and a separate backup.'},
-  documents:{bundle:true,name:'Digital filing cabinet',icon:'document',apps:['paperless'],
+  documents:{bundle:true,name:'Digital filing cabinet',icon:'document',apps:['paperless'],optional:{'paperless-office':'Support Office documents and emails'},
     description:'Turn scanned receipts, bills and PDFs into a searchable document library.',
     needs:'Paperless-ngx stores documents privately in this stack. Upload a sample file after creating your account.'},
   health:{bundle:true,name:'Server health',icon:'activity',apps:['uptimekuma','dozzle','scrutiny','gotify'],
@@ -1194,7 +1258,7 @@ const setupBack=()=>btn('setup-back','Back','left','back-button');
 const adviceBox='<div id="advice" class="advice" aria-live="polite"></div>';
 function chooseStack(view) {
   const recovery=state.backups?.length?details('Restore from a backup',snapshotRows()):'';
-  const advanced=`<details id="advanced-stacks"><summary>Advanced stacks <span>Photos, documents, live TV, health and remote access</span></summary>
+  const advanced=`<details id="advanced-stacks"><summary>Advanced stacks <span>Files, books, home office, family, TV and server tools</span></summary>
     <p>Choose a project and we’ll include the databases and background services it needs.</p>
     <div class="recipes">${Object.keys(presets).filter(id=>presets[id].bundle).map(stackCard).join('')}</div></details>`;
   if (view==='browse') {
@@ -1394,6 +1458,9 @@ function setup() {
   if (view!=='configure') return chooseStack(view);
   const p=presets[draft.preset];
   const body=`<div id="project-summary"></div>
+    ${p.optional?`<fieldset class="service-options extras"><legend>Optional features</legend>
+      ${Object.entries(p.optional).map(([id,title])=>check('option',title,draft.config.services.includes(id),id)).join('')}
+      ${p.optional['paperless-office']?'<p>We’ll manage Apache Tika and Gotenberg for you. Leave this off for scans and PDFs.</p>':''}</fieldset>`:''}
     <div class="selection-wrap">
       <div class="panel selection">
         <div><b id="selection-count" aria-live="polite"></b><p id="selection-names"></p></div>
@@ -1435,7 +1502,7 @@ function selectApps(el) {
   if (el.name==='client') return clientStatus();
   if (!services.has(draft.client)) draft.client=draft.config.services.find(id=>Object.hasOwn(clientChoices,id))||'';
   if (el.name==='tool') return featureStatus();
-  for (const input of $$('[name=app]')) input.checked=services.has(input.value);
+  for (const input of $$('[name=app],[name=option]')) input.checked=services.has(input.value);
   countSelected();
 }
 function wizardStep(step) {
@@ -1463,7 +1530,7 @@ function credentialFields(keys) {
 }
 const providers={'':'Choose a VPN provider',protonvpn:'Proton VPN · OpenVPN','proton-wg':'Proton VPN · WireGuard',
   nordvpn:'NordVPN · OpenVPN','private internet access':'Private Internet Access · OpenVPN'};
-const adminPasswords={GOTIFY_PASS:'Gotify',UNPACKERR_PASS:'Unpackerr',QUANTUM_PASS:'FileBrowser Quantum'};
+const adminPasswords={SYNCTHING_PASS:'Syncthing',GOTIFY_PASS:'Gotify',UNPACKERR_PASS:'Unpackerr',QUANTUM_PASS:'FileBrowser Quantum'};
 function serviceFields(keys,ids) {
   let html='';
   for (const [key,title] of Object.entries(adminPasswords)) {
@@ -1569,8 +1636,8 @@ async function requestPlan(secrets) {
     (proposed.features.includes('requests')?'family':proposed.features.includes('automation')?'standard':'essential'):proposed.preset;
   let plan;
   try {
-    plan=await api('plan',{stack,collection,legacyServices:proposed.legacyServices,
-      config:proposed.config,legacy:proposed.legacy,update:proposed.update,secrets});
+    plan=await api('plan',{stack,collection,autoConnect:!state.installed&&!proposed.legacy,legacyServices:proposed.legacyServices,
+      config:proposed.config,legacy:proposed.legacy,update:proposed.update,replaceLocation:proposed.replaceLocation,secrets});
   } catch (err) {
     if (busyPort(err.message,proposed.legacyServices||proposed.config.services)) return;
     throw err;
@@ -1589,6 +1656,8 @@ async function requestPlan(secrets) {
   const budget=r?`<div class="budget"><div><small>Estimated RAM</small><b>${size(r.memory)}</b>
     <small>${r.installedMemory?size(r.installedMemory)+' installed':'Small installation'}</small></div>
     <div><small>Starting disk space</small><b>${size(r.storage)}</b><small>${size(r.freeStorage)} available</small></div>
+    ${r.cpus?`<div><small>Processor</small><b>${esc(r.cpus)} logical CPUs</b><small>${r.gpu==='none'?'Software encoding':esc(r.gpu.toUpperCase())+' available'}</small></div>
+    <div><small>Network</small><b>Ports checked</b><small>${plan.ports?.length||0} bindings</small></div>`:''}
     <p>Allow extra space for uploads and backups, and more memory for transcoding.</p></div>`:'';
   const paths=Object.entries(plan.paths||{}).map(([key,path])=>
     `<div class="diff"><b>${esc(folders[key]||key)}</b><code>${esc(path)}</code></div>`).join('');
@@ -1608,6 +1677,8 @@ async function requestPlan(secrets) {
   ].filter(([,old,value])=>JSON.stringify(old)!==JSON.stringify(value))
    .map(([title,old,value,format])=>`<div class="diff"><b>${title}</b><span>${esc(format(old))} → ${esc(format(value))}</span></div>`).join('');
   modal('Review changes',`<p>${esc(plan.summary)}</p>${diff}${settings}${budget}
+    ${plan.autoConnect?`<div class="managed">${check('autoConnect','Connect supported apps after installation',true)}
+    <small>Add missing library folders and link Prowlarr or SABnzbd to Sonarr and Radarr. Existing settings stay in place. You can finish account sign-ins later.</small></div>`:''}
     ${managed.length?`<div class="managed"><b>Managed automatically</b><p>${esc(managed.join(' · '))}</p>
       <small>Starts, updates and backs up with the app. Only the main app appears on Home.</small></div>`:''}
     ${plan.updates?.length?'<p>Compatibility checks passed for the current configuration. Images are checked before any services stop.</p>':''}
@@ -1660,9 +1731,13 @@ function settings() {
       <div class="panel">${section('Automatic backups','Keep 1 to 100 automatic backups or use 0 to keep all. Manual backups are unaffected.')}
       ${field('Backups to keep','keep',`type="number" required min="0" max="100" value="${esc(c.keep)}"`)}</div>
       <div class="actions">${submit('Review changes')}</div></form>`:''}
+    ${!state.installed?managerPanel():''}
     <div class="panel">${section('System information')}<p>Mediabox ${esc(state.version)}</p><code>${esc(state.project||state.host)}</code></div>`);
 }
 const actions={
+  'manager-update':'Switch to the prepared version. The menu will reconnect after a short interruption. Running apps stay online.',
+  'manager-rollback':'Restore the previous manager version. The menu will be offline briefly. Application data stays in place.',
+  'scan-updates':'Compare installed images with their registries. This sends image names to the registries and leaves your apps running.',
   doctor:'Check Docker, installed applications and server configuration.',
   benchmark:'Sample CPU, memory and network response times.',
   backup:'Pause applications to copy settings and app data. Back up media files separately.',
@@ -1681,9 +1756,61 @@ const actions={
 function actionRow(id) {
   return `<div class="row"><div>${icon(id==='doctor'?'activity':id==='backup'?'layers':'server')}<p>${esc(actions[id])}</p></div>${btn('action',actionNames[id],'','',id)}</div>`;
 }
+function managerPanel() {
+  const m=state.manager;
+  if (!m) return '';
+  return `<div class="panel">${section('Mediabox manager',m.release+' · '+m.current)}
+    ${m.status?`<p>${esc(m.status)}</p>`:''}
+    ${m.busy?'<p>Switching versions. Refresh in a moment.</p>':`
+      ${m.prepared?`<div class="row"><b>Ready · ${esc(m.prepared)}</b>${btn('action','Update manager','refresh','','manager-update')}</div>`:
+        details('How to prepare an update','<p>On the server, open the reviewed version and run <code>bash install.sh --prepare-update</code>. Refresh this page to confirm the switch.</p>')}
+      ${m.previous?`<div class="row"><b>Previous · ${esc(m.previous)}</b>${btn('action','Roll back manager','left','','manager-rollback')}</div>`:''}`}
+  </div>`;
+}
+function scheduleSummary() {
+  const p=state.backupPolicy;
+  if (!p) return '';
+  return `<div class="row"><div><b>${esc(({off:'Manual backups',daily:'Daily backup',weekly:'Sunday backup'})[p.frequency])}</b>
+    <small>${p.next?'Next · '+esc(when(p.next))+' local time':'Choose a time for automatic backups.'}</small>
+    ${p.lastSuccess?`<small>Last verified · ${esc(when(p.lastSuccess))}</small>`:''}
+    ${p.export?`<small>${p.published?'Shared with Duplicati · '+esc(p.published):'Waiting for the next verified backup'}</small>`:''}
+    </div>${btn('schedule','Backup settings','time')}</div>${warn(p.lastError)}`;
+}
+function backupSettings() {
+  const p=state.backupPolicy, available=!!idOf('duplicati')?.selected;
+  modal('Backup settings',`<form id="backup-settings">
+    <p>Scheduled backups briefly pause this stack. Keep media files backed up separately. Automatic backups follow your retention setting.</p>
+    <label class="field">Schedule<select name="frequency">${options({off:'Manual only',daily:'Every day',weekly:'Every Sunday'},p.frequency)}</select></label>
+    ${field('Time in UTC','time',`type="time" required value="${esc(p.time)}"`)}
+    ${available?`${check('export','Share the latest verified backup with Duplicati',p.export)}
+      <p>This copy contains all backed-up app data and secrets. In Duplicati, back up <code>/mediabox/latest</code> to an encrypted destination on another machine. Schedule it after this backup and store the passphrase separately.</p>`:
+      '<p>To send an encrypted copy off this server, add Duplicati to this stack.</p>'}
+    <div class="actions">${btn('close','Cancel')}${submit('Save backup settings')}</div></form>`);
+}
+async function recoverStack(snapshot) {
+  const info=await api(scoped('recovery','snapshot='+encodeURIComponent(snapshot)));
+  task={action:'recover',snapshot,digest:info.digest};
+  modal('Recover on this server',`<form id="recovery">
+    <p>Restore ${esc(info.project)} from ${esc(info.address)} to ${esc(state.host)} · ${bytes(info.bytes)}.</p>
+    <p>${esc(joinNames(info.services.filter(id=>idOf(id))))}</p>
+    ${info.folders.length?'<p>Map each library to its existing folder on this server. Approve external locations with the installer first.</p>':''}
+    ${info.folders.map((old,i)=>field(old,'folder-'+i,`required data-original="${esc(old)}" value="${esc(old)}"`)).join('')}
+    ${warn('Use a trusted backup and the same Linux user and group IDs. This resets household sharing, GPU and disk choices. Review backup schedules after recovery.')}
+    <label class="check"><input type="checkbox" name="confirmed" required>I trust this backup and the original server is offline.</label>
+    <div class="actions">${btn('close','Cancel')}${submit('Recover stack')}</div></form>`);
+}
+async function downloadReport() {
+  const data=await api(scoped('diagnostics'));
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  const link=document.createElement('a');
+  link.download='mediabox-diagnostics.json';
+  link.href=url;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
 function snapshotRows() {
   return (state.backups||[]).map(b=>
-    `<div class="row"><div><b>${esc(b.id)}</b><small>${b.automatic?'Automatic':'Manual'}</small></div>${btn('restore','Restore','','',b.id)}</div>`).join('');
+    `<div class="row"><div><b>${esc(b.id)}</b><small>${b.automatic?'Automatic':'Manual'}</small></div>${state.installed?btn('restore','Restore','','',b.id):btn('recover','Review recovery','','',b.id)}</div>`).join('');
 }
 function maintenance() {
   const snapshots=snapshotRows();
@@ -1692,17 +1819,22 @@ function maintenance() {
   const installed=state.installed;
   const tests=installed?['doctor']:[];
   if (installed) {
-    tests.push('storage-check','benchmark');
+    tests.push('storage-check','benchmark','scan-updates');
     if (selected().some(a=>['plex','jellyfin'].includes(a.id))) tests.push('gpu-test');
     if (selected().some(a=>a.id.includes('vpn'))) tests.push('vpn-check');
     if (selected().some(a=>['sonarr','radarr','prowlarr','lidarr'].includes(a.id))) tests.push('probe','connect');
   }
   shell('Maintenance','Check server health and manage recovery.',
-   `${installed?`<div class="panel">${section('Diagnostics')}${tests.map(actionRow).join('')}</div>`:''}
+   `${installed?`<div class="panel">${section('Diagnostics','The report includes app status and task results. It excludes logs, paths, network details and credentials.',btn('diagnostics','Download report','document'))}
+    ${tests.map(actionRow).join('')}
+    ${state.updates?.checked?`<small>Last checked · ${esc(when(state.updates.checked))}</small>
+    <p>${state.updates.changed.length?'Updates available for '+esc(joinNames(state.updates.changed)): 'No new images found among checked apps.'}</p>
+    ${state.updates.unknown.length?warn('Could not check '+joinNames(state.updates.unknown)):''}`:''}</div>`:''}
     ${installed||snapshots?`<div class="panel">${section('Backups')}
-      ${installed?actionRow('backup')+actionRow('backups'):''}${snapshots||'<p>No backups yet.</p>'}</div>`:''}
+      ${installed?scheduleSummary()+actionRow('backup')+actionRow('backups'):''}${snapshots||'<p>No backups yet.</p>'}</div>`:''}
     ${installed?`<div class="panel">${section('All applications in this stack','The manager stays available. Stopping or restarting apps interrupts active sessions.')}
       <div class="buttons">${btn('start','Start all','play')}${btn('restart','Restart all','refresh')}${btn('stop','Stop all','minus','danger')}</div></div>`:''}
+    ${managerPanel()}
     <div class="panel">${section('Task history','Open a task to view its output.')}${jobs||'<p>No tasks recorded yet.</p>'}</div>`,
     installed?btn('update-all','Update applications','refresh'):'');
 }
@@ -1753,6 +1885,12 @@ async function handleForm(form,submitter) {
   const password=data.get('password'), current=data.get('current');
   if (data.has('confirm') && password!==data.get('confirm')) throw new Error('Passwords do not match. Enter the same password in both fields.');
   switch(form.id) {
+    case 'replace-location': return remapLocation(task.from,data.get('target'));
+    case 'backup-settings':
+      return enqueue('action',{action:'backup-policy',frequency:data.get('frequency'),time:data.get('time'),export:data.has('export')});
+    case 'recovery':
+      return enqueue('action',{...task,confirmed:data.has('confirmed'),
+        folders:Object.fromEntries($$('[data-original]',form).map(input=>[input.dataset.original,input.value.trim()]))});
     case 'name-stack': {
       const name=data.get('stack'), destination=href('import',name);
       checkName(name);
@@ -1824,6 +1962,20 @@ async function handleClick(control) {
   const {do:op,key}=control.dataset;
   switch(op) {
     case 'retry': return boot();
+    case 'add-location':
+      return modal('Add storage',`<p>Mount the new disk on the server. From the Mediabox checkout, approve the folder you need, then refresh this page.</p>
+        <pre>bash install.sh --storage /mnt/new-library</pre><p>Only approve folders that this manager may read and write.</p>
+        <div class="actions">${btn('close','Close')}</div>`);
+    case 'replace-location': return replaceLocation(key);
+    case 'retire':
+      task={action:'retire-storage',path:key};
+      return modal('Retire storage',`<p>Remove manager access to <code>${esc(key)}</code> after checking for other users. This briefly restarts the manager. Files stay on disk.</p>
+        <div class="actions">${btn('close','Cancel')}${btn('confirm','Retire location','minus','danger')}</div>`);
+    case 'checklist': return modal('Setup checklist',setupSteps(true)||'<p>No setup required.</p>');
+    case 'toggle-task': return enqueue('action',{action:'setup-task',task:key,done:!state.setup[key]});
+    case 'diagnostics': return downloadReport();
+    case 'schedule': return backupSettings();
+    case 'recover': return recoverStack(key);
     case 'select-legacy':
       for (const input of $$('[name=legacyApp]')) input.checked=key==='all';
       return legacyCredentials();
@@ -1898,6 +2050,8 @@ async function handleClick(control) {
       const change=edit(), c=change.config;
       if (op==='add') c.services=withDependencies([...c.services,key]);
       else if (op==='remove') {
+        const dependent=c.services.find(id=>idOf(id)?.depends.includes(key));
+        if (dependent) throw new Error('Remove '+nameOf(dependent)+' first. It needs '+nameOf(key)+'.');
         c.services=c.services.filter(id=>id!==key);
         c.shared=c.shared.filter(id=>id!==key);
       } else change.update=op==='update'?[key]:[...c.services];
@@ -1905,7 +2059,7 @@ async function handleClick(control) {
     }
     case 'apply':
       if (Date.now()>expiry) throw new Error('This review has expired. Go back to check the plan again.');
-      return enqueue('apply',{id:currentPlan.id});
+      return enqueue('apply',{id:currentPlan.id,autoConnect:!!$('[name=autoConnect]')?.checked});
     case 'drop-choice':
       selectApps({name:'app',value:key,checked:false});
       $('#choose-storage:enabled, #advice button, #customize summary')?.focus();
@@ -1988,7 +2142,7 @@ document.addEventListener('change',event=>{
     playerStatus();
   }
   if (el.name==='feature') selectFeature(el);
-  if (['app','player','client','tool'].includes(el.name)) selectApps(el);
+  if (['app','player','client','tool','option'].includes(el.name)) selectApps(el);
   if (el.matches('#stack-name input')) $('#stack-name summary span').textContent=el.value;
 });
 dialog.addEventListener('cancel',event=>{

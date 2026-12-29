@@ -58,6 +58,26 @@ class Storage(unittest.TestCase):
         self.assertTrue(any(isinstance(item,str) and item.startswith('./') for item in specs))
         return {b['target']: b for b in specs if isinstance(b,dict)}
 
+    def test_cloud_pair_exposes_only_the_dedicated_folder(self):
+        self.choose('syncthing filebrowser-quantum')
+        self.env['MB_PORTS'] = '{"filebrowser-quantum":8012}'
+        pair = v.override(self.env, self.names)
+        self.assertIn('source: ./syncthing/Shared, target: /srv/Shared',pair)
+        self.assertIn('127.0.0.1:8012:80',pair)
+        self.assertNotIn('/srv/Shared',v.override(self.env,['filebrowser-quantum']))
+        self.assertTrue(any('Deletions' in warning for warning in v.warnings(self.env)))
+        self.assertIn('/var/syncthing/Shared',first_run.setup_tip('syncthing',self.env))
+        self.assertEqual(v.mount_ids(self.env),{})
+        self.prepare()
+        target = self.project/'filebrowser-quantum/shared/Shared'
+        self.assertTrue(target.is_dir())
+        (target/'existing').write_text('keep this')
+        with self.assertRaisesRegex(ValueError,'Move files'):
+            self.prepare()
+        self.assertEqual((target/'existing').read_text(),'keep this')
+        self.choose('filebrowser-quantum')
+        self.prepare()
+
     def test_catalog_all_media_consumers(self):
         for module in (v.SOURCE/'modules').glob('*.yml'):
             if '# variant-of:' in module.read_text():

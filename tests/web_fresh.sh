@@ -113,8 +113,9 @@ guest 'set -eu
     if command -v docker || test -d ~/mediabox-web; then exit 1; fi
     echo "Verified a clean Ubuntu guest without Docker"'
 if [[ $app == release ]]; then
+    [[ ${MB_GUEST_PRODUCTION:-0} =~ ^[01]$ ]] || exit 2
     tar -C "$src" --exclude=.git --exclude=__pycache__ -cf - . | guest 'mkdir src && tar -C src -xf -'
-    guest "cd src && GITHUB_REPOSITORY=$GITHUB_REPOSITORY GITHUB_SHA=$GITHUB_SHA bash tests/release_smoke.sh"
+    guest "cd src && GITHUB_REPOSITORY=$GITHUB_REPOSITORY GITHUB_SHA=$GITHUB_SHA MB_GUEST_PRODUCTION=${MB_GUEST_PRODUCTION:-0} bash tests/release_smoke.sh"
     exit 0
 fi
 options=

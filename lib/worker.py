@@ -330,6 +330,16 @@ def review(body):
     budget.update(guidance.readiness(env,ids,warnings))
     saved = json.loads((project_root(ROOT)/'.mounts.json').read_text()) if old else None
     mounts = mount_ids(env,saved)
+    move = body.get('replaceLocation')
+    if move is not None:
+        roots = json.loads(os.environ.get('MB_ROOTS','[]'))
+        require(old and isinstance(move,dict) and move.get('from') in roots and move.get('to') in roots
+                and move['from']!=move['to'], 'Choose two different approved storage locations.')
+        target = Path(move['to'])
+        affected = [Path(p) for p in mounts if Path(p).is_relative_to(target)]
+        require(affected and all(p.is_dir() for p in affected),
+                'Copy and verify all destination folders before replacing this location.')
+        warnings.append('Switch storage from '+move['from']+' to '+move['to']+'. Original files stay in place.')
     candidate = engine.Stack(env,APPS)
     engine.check_project(env,new=not old)
     model = candidate.model()
@@ -365,7 +375,7 @@ def review(body):
     if not same:
         token = secrets.token_urlsafe(24)
         remember(token,dict(stack=stacks.selected(),env=env,legacyRevision=info['fingerprint'] if origin else '',signature=signature(),expires=time.monotonic()+600,
-                            origin=origin,refresh=refresh,mounts=mounts,metadata=metadata,autoConnect=link))
+                            origin=origin,refresh=refresh,mounts=mounts,metadata=metadata,autoConnect=link,move=move))
     used = volumes.used(env,ids)
     paths = {k:env[k] for k in PATHS if k in used}
     for key,folders in cfg['extra'].items():
@@ -421,14 +431,17 @@ def apply(plan):
         print('Preferences saved. All applications left running.')
         return
     require(addresses().get(HOST)==env['CIDR_ADDRESS'],'Network changed since preview.')
+    if plan.get('move'):
+        require(all(Path(p).is_dir() for p in plan['mounts']), 'Check the copied folders before switching storage.')
     engine.deploy(env,APPS,old,origin=plan['origin'],planned=plan['mounts'],refresh=plan['refresh'])
+    backup_tools.revoke_removed(old,env)
     paused = stopped() & set(env['MEDIABOX_SERVICES'].split())
     if paused:
         project.current(APPS).call('stop',*sorted(paused))
     save_pause(paused)
     if plan.get('autoConnect') and not old and not plan['origin']:
         try:
-            guidance.connect(project_root(ROOT),env['MEDIABOX_SERVICES'].split(),env,apply=True,automatic=True)
+            guidance.connect(project_root(ROOT),config(env)['services'],env,apply=True,automatic=True)
         except Exception:
             print('Review connections in the setup checklist. Your apps are installed.')
 

@@ -60,3 +60,12 @@ jobs:
           persist-credentials: false
       - name: Install without Docker on a new Ubuntu machine and test playback and disk loss
         run: bash tests/web_fresh.sh
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Restore an encrypted Duplicati backup and start the replacement catalog
+        run: python3 -u tests/backup_smoke.py

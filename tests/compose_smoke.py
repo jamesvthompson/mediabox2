@@ -48,6 +48,23 @@ def render(root, selected, gpu="none", preset=False):
                 assert "docker.sock" not in mount.get("source", ""), name
             if mount["target"] == "/config" and name in {"sonarr", "radarr", "plex", "jellyfin"}:
                 assert mount["source"] == str(root / name), (name, mount)
+    if 'paperless' in services:
+        web = services['paperless']
+        enabled = 'paperless-office' in services
+        assert ('PAPERLESS_TIKA_ENABLED' in web['environment']) == enabled
+        assert web['environment']['PAPERLESS_DBHOST'] == 'paperless-db'
+        assert {'default','paperless-private'} <= set(web['networks'])
+        assert {'paperless-db','paperless-cache'} <= set(web['depends_on'])
+        if enabled:
+            assert web['environment']['PAPERLESS_TIKA_ENABLED']=='1'
+            assert web['environment']['PAPERLESS_TIKA_ENDPOINT']=='http://paperless-office:9998'
+            assert web['environment']['PAPERLESS_TIKA_GOTENBERG_ENDPOINT']=='http://gotenberg:3000'
+            assert 'document-processing' in web['networks']
+            assert {'gotenberg','paperless-office'} <= set(web['depends_on'])
+            for name in ('gotenberg','paperless-office'):
+                assert not services[name].get('ports')
+                assert set(services[name]['networks']) == {'document-processing'}
+            assert json.loads(result)['networks']['document-processing']['internal']
     if "plex" in services:
         assert "ALLOWED_NETWORKS" not in services["plex"].get("environment", {})
 
@@ -67,6 +84,9 @@ def matrix(root):
         else:
             render(root, settings.resolve([name, name], apps))
         count += 1
+    # Either the feature or its parent may be selected first.
+    render(root, settings.resolve(['paperless', 'paperless-office'], apps))
+    count += 1
     for server in ("plex", "jellyfin", "emby"):
         for gpu in (hardware.MODES if server in hardware.PLAYERS else ("none",)):
             for tier in ("essential", "standard", "family"):
@@ -130,9 +150,10 @@ def lifecycle(tier):
     def install(ids):
         cfg = api.state()['config']
         cfg.update(services=ids, keep=1, enabledPaths=['TVDIR','MOVIEDIR'])
-        plan = api.request('plan', dict(config=cfg))
-        assert plan['services'] == ids
-        api.job('apply', dict(id=plan['id']))
+        auto = tier=='standard'
+        plan = api.request('plan', dict(config=cfg,autoConnect=auto))
+        assert plan['services'] == ids and plan['autoConnect']==auto
+        api.job('apply', dict(id=plan['id'],autoConnect=auto))
         assert set(containers()) == set(ids)
 
     def run(action, **args):
@@ -158,6 +179,8 @@ def lifecycle(tier):
         for port in (8989,7878,9696):
             wait_for(host,port,'/ping', b'OK')
     stats(containers())
+    if tier=='standard':
+        assert api.state()['setup']['connections'], 'First-run connections incomplete'
     run('doctor')
     run('gpu-test')
     if tier == 'standard':

@@ -94,12 +94,29 @@ assert set(os.listdir(ROOT/'appdata/content'))=={'movies'}
 tip = next(app['tip'] for app in api.state()['apps'] if app['id']=='jellyfin')
 assert '/media/movies' in tip and '/media/tv' not in tip
 assert plan()['unchanged']
+assert api.state()['setup']=={'jellyfin':False}
+api.job('action',dict(action='setup-task',task='jellyfin',done=True))
+assert api.state()['setup']['jellyfin']
+api.job('action',dict(action='setup-task',task='jellyfin',done=False))
+assert not api.state()['setup']['jellyfin']
+api.job('action',dict(action='scan-updates'))
+updates=api.state()['updates']
+assert updates['checked'] and not updates['unknown'], updates
+api.request('action',dict(action='scheduled-backup'),expected=(400,))
+assert not api.state()['backupPolicy']['export']
+report=api.request('diagnostics?stack=my-stack')
+assert report['apps'][0]['id']=='jellyfin'
+assert not any(s in json.dumps(report) for s in (api.host,password,str(ROOT),'output','message','config'))
+print('Setup progress, registry check, private scheduler and redacted support report verified')
 print('No arbitrary directories, no replay, no unused media folders')
 api.job('action',dict(action='doctor'))
 api.job('action',dict(action='gpu-test'))
 api.job('action',dict(action='storage-check'))
 api.job('action',dict(action='backup'))
 snapshot = api.state()['backups'][0]['id']
+info=api.request('recovery?stack=my-stack&snapshot='+snapshot)
+assert info['snapshot']==snapshot and info['services']==['jellyfin']
+assert api.state()['backupPolicy']['lastSuccess']
 def player_started():
     return subprocess.check_output(['docker','inspect','--format','{{.State.StartedAt}}',
                                     'my-stack-jellyfin-1'])

@@ -57,6 +57,22 @@ class AdvancedSetup(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'Incomplete dependency'):
                     settings.validate(dict(self.env, MEDIABOX_SERVICES=name), self.apps)
 
+    def test_optional_office_pair_cannot_be_orphaned(self):
+        ids = self.select('paperless-office')
+        advanced.configure(self.env, ids, self.apps, self.root)
+        self.assertEqual(set(settings.validate(self.env,self.apps)), {
+            'paperless', 'paperless-cache', 'paperless-db', 'paperless-office', 'gotenberg'})
+        self.assertEqual(settings.children('paperless-office', self.apps), ['gotenberg'])
+        self.assertEqual(set(worker.config(self.env)['services']), {'paperless-office','paperless'})
+        row = worker.application('paperless-office', self.env, {})
+        self.assertEqual(row['depends'], ['paperless'])
+        self.assertFalse(row['url'] or row['published'])
+        self.assertNotIn('gotenberg',settings.public(self.apps))
+        self.select('gotenberg')
+        with self.assertRaisesRegex(ValueError,'owning app'):
+            settings.validate(self.env,self.apps)
+        self.assertEqual(set(self.select('paperless')),{'paperless','paperless-cache','paperless-db'})
+
     def test_generated_keys_survive_retries_without_becoming_user_inputs(self):
         ids = self.select('paperless', 'scrutiny', 'immich', 'tracearr', 'dispatcharr')
         before = dict(self.env)
@@ -124,6 +140,17 @@ class AdvancedSetup(unittest.TestCase):
                 response = [worker.config(env), worker.application(name, env, {})]
                 self.assertNotIn(env[key], json.dumps(response))
                 self.assertEqual(response[1]['requires'], [])
+
+    def test_syncthing_admin_length_and_network(self):
+        ids = self.select('syncthing')
+        self.env['SYNCTHING_PASS'] = 'é'*37
+        with self.assertRaisesRegex(ValueError, '72 UTF-8 bytes'):
+            advanced.configure(self.env,ids,self.apps,self.root)
+        self.env['SYNCTHING_PASS'] = 'é'*36
+        advanced.configure(self.env,ids,self.apps,self.root)
+        row = worker.application('syncthing', self.env, {})
+        self.assertEqual(row['published'], ['lan:8384/tcp','lan:22000/tcp','lan:22000/udp'])
+        self.assertFalse(row['flexible'])
 
     def test_missing_helper_changes_parent_health_without_revealing_keys(self):
         ids = self.select('scrutiny')

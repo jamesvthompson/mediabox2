@@ -77,6 +77,12 @@ def main(base):
         render([name], paths)
         print('PASS', name, 'worker Compose model and paths', flush=True)
 
+    pair = render(['syncthing','filebrowser-quantum'], optimized=False)
+    assert pair['filebrowser-quantum']['/srv/Shared'] == (str(root/'syncthing/Shared'),False)
+    assert pair['filebrowser-quantum']['/srv'] == (str(root/'filebrowser-quantum/shared'),False)
+    assert (root/'filebrowser-quantum/shared/Shared').is_dir()
+    print('PASS shared folder created without exposing Syncthing settings')
+
     # Render but do not pass through hardware. Selection must be the only source of device grants.
     selected = settings.resolve(['scrutiny'],apps)
     check=settings.defaults(root,'127.0.0.1','127.0.0.0/8')
@@ -109,7 +115,7 @@ def main(base):
     for name in ('sonarr','radarr','lidarr'):
         assert model[name]['/data'] == (str(root/'content'),False)
         assert '/data/completed' not in model[name]
-    print(f'PASS {len(settings.public(apps))} individual worker configurations and 2 multi-app storage layouts')
+    print(f'PASS {len(settings.public(apps))} individual worker configurations and 3 multi-app storage layouts')
 
 
 if __name__ == '__main__':

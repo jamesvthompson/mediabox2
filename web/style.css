@@ -650,3 +650,21 @@ dialog .actions { border-top:1px solid var(--line); padding-top:20px }
 @media (max-width:690px) {
   #advanced-stacks summary span { display:block; margin:5px 0 0 8px }
 }
+
+/* Keep setup available without displacing the launcher. */
+.setup-row { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:17px 0; border-top:1px solid var(--line) }
+.setup-row .buttons { margin-top:0; flex-shrink:0; gap:7px }
+.setup-row p,.alerts li { margin-top:6px; color:var(--muted); font-size:.94rem }
+.setup-row .status { margin-inline-start:5px }
+.alerts { border-left:3px solid var(--primary); margin:14px 0 }
+.alerts .ico { vertical-align:middle }
+.alerts a { display:inline-block; margin-top:12px }
+.extras { background:var(--surface); padding:12px 20px; border:1px solid var(--line); border-radius:var(--round); margin:16px 0 }
+.extras legend { padding:0 6px; font-weight:650 }
+#recovery p,#backup-settings p { line-height:1.55; margin:10px 0 16px }
+#recovery .field { overflow-wrap:anywhere }
+@media (max-width:760px) {
+  .setup-row { flex-direction:column; align-items:stretch; gap:12px }
+  .setup-row .buttons { justify-content:flex-start }
+  .budget b { font-size:1.05rem }
+}
