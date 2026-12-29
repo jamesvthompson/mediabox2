@@ -146,6 +146,8 @@ def lifecycle(root):
         fixture = Path(env["MOVIEDIR"]) / "fixture.srt"
         fixture.write_text("1\n00:00:00,000 --> 00:00:01,000\nMediabox sample\n")
         cid = containers()["jellyfin"]
+        from playback import check_playback
+        check_playback(host,cid,env["MOVIEDIR"])
         subprocess.run(["docker", "cp", f"{cid}:/media/movies/fixture.srt",
                         str(root / "roundtrip.srt")], check=True)
         assert (root / "roundtrip.srt").read_bytes() == fixture.read_bytes()

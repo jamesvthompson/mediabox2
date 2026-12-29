@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import socket
 import tempfile
+from urllib.parse import urlencode
 
 
 def _write_public(path, data):
@@ -131,11 +132,37 @@ def _request(ip, app, key, resource, body=None):
         conn.close()
 
 
+def _sab_category(ip, key, category):
+    """Create a missing dedicated category using SAB's API, never edit existing ones."""
+    def post(mode, **params):
+        conn=http.client.HTTPConnection(ip,8085,timeout=8)
+        try:
+            payload=urlencode(dict(mode=mode,apikey=key,output="json",**params))
+            conn.request("POST","/api",payload,{"Content-Type":"application/x-www-form-urlencoded"})
+            response=conn.getresponse()
+            if response.status != 200:
+                raise _Review("complete SABnzbd setup before connecting")
+            return json.loads(response.read(1024*1024))
+        finally:
+            conn.close()
+
+    def exists():
+        cats=post("get_cats").get("categories")
+        if not isinstance(cats,list):
+            raise _Review("check SABnzbd API access and categories")
+        return category in cats
+
+    if not exists():
+        post("set_config",section="categories",keyword=category,name=category,dir=category)
+        if not exists():
+            raise _Review("create the SABnzbd category "+category+" and retry")
+
+
 def _field_map(obj):
     return {field["name"].lower(): field for field in obj["fields"]}
 
 
-def _register(call, resource, implementation, target, values, apply):
+def _register(call, resource, implementation, target, values, apply, sab_ip=None):
     # Leave existing user configuration, including previous credentials, alone.
     app = resource == "applications"
     name = "Mediabox " + target
@@ -153,7 +180,8 @@ def _register(call, resource, implementation, target, values, apply):
     if existing():
         return "OK: matching entry already present. Credentials unchanged"
     if not apply:
-        return "Plan: test connection and register"
+        return ("Plan: add missing SABnzbd category, test and register" if sab_ip
+                else "Plan: test connection and register")
     schema = next((s for s in call(resource + "/schema")
                    if s["implementation"].lower() == implementation.lower()), None)
     if not schema:
@@ -166,8 +194,10 @@ def _register(call, resource, implementation, target, values, apply):
         schema["enable"] = True
     fields = _field_map(schema)
     if implementation == "Sabnzbd":
-        for category, value in (("tvcategory","tv"),("moviecategory","movies")):
+        for category, value in (("tvcategory","tv-sonarr"),("moviecategory","movies-radarr")):
             if category in fields:
+                if sab_ip:
+                    _sab_category(sab_ip,values["apikey"],value)
                 fields[category]["value"] = value
     for key, value in values.items():
         if key not in fields:
@@ -247,7 +277,7 @@ def connect(root, selected, env, *, apply=False):
             fields["password"] = env.get("CLIENT_PASS") if chosen == client else None
             if client != "delugevpn":
                 fields["username"] = env.get("CLIENT_USER") if chosen == client else None
-        return _register(caller(app), "downloadclient", implementation, client, fields, apply)
+        return _register(caller(app), "downloadclient", implementation, client, fields, apply, ip if client=="sabnzbd" else None)
 
     for app, path in managers.items():
         if app in selected:

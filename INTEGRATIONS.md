@@ -10,7 +10,7 @@ Run `./mediabox.sh doctor` for a read-only preview. Use `./mediabox.sh connect` 
 | --- | --- |
 | Sonarr and Radarr | Checks the library roots and can add `/tv` to Sonarr and `/movies` to Radarr. |
 | Prowlarr | Adds Sonarr and Radarr via their internal service URLs using add-only sync. Add and test your own indexers. |
-| SABnzbd | Reads its local API key and tests port 8080 inside Compose. The browser uses host port 8085. |
+| SABnzbd | Reads its local API key, creates missing tv-sonarr or movies-radarr categories for new links, and tests port 8080 inside Compose. The browser uses host port 8085. |
 | qBittorrent VPN | Uses the Web UI username and password on port 8080. Finish Web UI setup first. |
 | Deluge VPN | Uses the Web UI password on port 8112. The daemon password is a separate setting. |
 | NZBGet | Uses the configured Web UI username and password on port 6789. |
