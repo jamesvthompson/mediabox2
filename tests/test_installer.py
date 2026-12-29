@@ -93,6 +93,7 @@ class Core(unittest.TestCase):
                 stack.up()
             self.assertNotIn('--remove-orphans',run.call_args.args)
 
+    @patch.object(engine.time,'sleep',lambda _:None)
     def test_bad_pull_does_not_stop_or_save(self):
         stack=engine.Stack(self.env,self.apps)
         with patch.object(engine,'check_project'), patch.object(engine,'mount_ids'), \

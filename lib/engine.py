@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from settings import ROOT, PATHS, atomic, encode, require, mount_ids, validate
 import recovery
@@ -99,7 +100,15 @@ class Stack:
                     not (s == 'plex' and previous.env['PMSTAG'] != self.env['PMSTAG'])}
         new = [s for s in self.ids if s not in kept]
         if new:
-            self.call('pull', *new)
+            for attempt in range(3):
+                try:
+                    self.call('pull', *new)
+                    break
+                except RuntimeError:
+                    if attempt == 2:
+                        raise
+                    print('Image pull interrupted. Retrying before any services are stopped.',file=sys.stderr)
+                    time.sleep(2**(attempt+1))
         for name in new:
             image = model[name]['image']
             refs = json.loads(run(['docker','image','inspect','--format','{{json .RepoDigests}}',image],
@@ -179,6 +188,10 @@ def deploy(env, apps, old=None, update=False, origin=None):
     check_project(env,new=old is None)
     recorded = json.loads((ROOT/'.mounts.json').read_text()) if old else None
     mounts = mount_ids(env,recorded)
+    if not old and not origin:
+        existing = [name for name in candidate.ids if (ROOT/name).is_dir() and any((ROOT/name).iterdir())]
+        if existing:
+            print('Existing app data will be reused:',', '.join(existing))
     with tempfile.TemporaryDirectory(dir=ROOT, prefix='.candidate-') as tmp:
         lock = Path(tmp)/'images.json'
         candidate.lock_images(model,lock,None if update else old)

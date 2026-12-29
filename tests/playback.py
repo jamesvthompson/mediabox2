@@ -32,10 +32,18 @@ def check_playback(host, cid, movies):
         finally:
             conn.close()
 
-    assert not request('/System/Info/Public')['StartupWizardCompleted']
+    info=request('/System/Info/Public')
+    print('Testing Jellyfin',info['Version'],flush=True)
+    assert not info['StartupWizardCompleted']
     password=secrets.token_urlsafe(32)
-    request('/Startup/User',{'Name':'MediaboxFixture','Password':password})
-    request('/Startup/Complete',{})
+    if tuple(map(int,info['Version'].split('.')[:2])) >= (10,12):
+        request('/Users/Create',{'Username':'MediaboxFixture','Password':password,
+                'Policy':{'IsAdministrator':True,'EnableAllFolders':True,'EnableMediaPlayback':True}})
+    else:
+        request('/Startup/Configuration')
+        request('/Startup/User')
+        request('/Startup/User',{'Name':'MediaboxFixture','Password':password})
+        request('/Startup/Complete',{})
     login=request('/Users/AuthenticateByName',{'Username':'MediaboxFixture','Pw':password})
     auth+=', Token="'+login['AccessToken']+'"'
     uid=login['User']['Id']

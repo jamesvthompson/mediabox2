@@ -128,10 +128,21 @@ def choose(args, apps):
 def configure(env,ids,apps,args,review=False):
     lan = addresses()
     ip = args.ip or env.get('IP_ADDRESS',next(iter(lan)))
-    if review and not args.yes:
+    if review and not args.yes and (len(lan)>1 or ip not in lan or args.action=='settings'):
         ip = pick('LAN address for media services',lan,ip if ip in lan else None)
-        for k in PATHS:
-            env[k] = ask(k.replace('DIR','').title()+' folder',env[k])
+    if review and not args.yes:
+        layout = pick('Where is your media?',{
+            'keep':'Keep current paths' if args.action!='install' else 'Use the local content folder',
+            'single':'One existing or new library folder',
+            'custom':'Set each path separately (multiple disks)'})
+        if layout=='single':
+            base=Path(ask('Full path to library',str(ROOT/'content'))).expanduser()
+            for k,folder in PATHS.items():
+                env[k]=str(base/folder)
+        if layout=='custom':
+            labels={'DLDIR':'Downloads','TVDIR':'TV shows','MOVIEDIR':'Movies','MUSICDIR':'Music','MISCDIR':'Other media'}
+            for k in PATHS:
+                env[k]=ask(labels[k]+' folder',env[k])
     require(ip in lan,'Choose an IPv4 address on this host with --ip.')
     env.update(IP_ADDRESS=ip,CIDR_ADDRESS=lan[ip])
     env['MEDIABOX_SERVICES']=' '.join(ids)
@@ -139,7 +150,8 @@ def configure(env,ids,apps,args,review=False):
         env['PLEX_GPU']=args.gpu
     if 'plex' in ids and review and not args.yes:
         env['PLEX_GPU'] = pick('Plex transcoding',{'none':'Software','intel':'Intel Quick Sync','nvidia':'NVIDIA'},env['PLEX_GPU'])
-        env['PMSTAG'] = pick('Plex channel',{'latest':'Container release','public':'Public','beta':'Plex Pass beta'},env['PMSTAG'])
+        if args.action=='settings':
+            env['PMSTAG'] = pick('Plex channel',{'latest':'Container release','public':'Public','beta':'Plex Pass beta'},env['PMSTAG'])
     keys = set()
     for name in ids:
         keys.update(apps[name].get('config_requires','').split(','))
@@ -149,6 +161,9 @@ def configure(env,ids,apps,args,review=False):
         if k not in keys:
             if k != 'DUPLICATI_KEY':
                 env.pop(k,None)
+            continue
+        if args.action=='plan':
+            env.setdefault(k,'placeholder-for-plan')
             continue
         if k=='DUPLICATI_KEY' and not env.get(k):
             if (ROOT/'duplicati').is_dir() or args.action=='import':
@@ -174,6 +189,7 @@ def approve(args,question):
 
 def current(apps):
     if not CONFIG.exists():
+        require(not CONFIG.is_symlink(), 'Do not link private settings.')
         require(not any((ROOT/x).exists() for x in ['docker-compose.yml','.mediabox_state','.images.json','.mounts.json']),
                 'Partial or legacy state found. Use restore or import to a separate checkout.')
         return None
@@ -282,6 +298,18 @@ def change(args,apps,old):
         return
     approve(args,'Apply this plan?')
     engine.deploy(env,apps,old,act=='update',origin)
+    show_links(env,ids,apps)
+
+
+def show_links(env,ids,apps):
+    for name in ids:
+        url=apps[name].get('homer_url','')
+        if url.startswith(('http://locip:', 'https://locip:')):
+            print(f"  {name:18} {url.replace('locip',env['IP_ADDRESS'])}")
+        elif name in ('dashy','homer'):
+            print(f"  {name:18} http://{env['IP_ADDRESS']}/")
+        elif apps[name].get('port') and apps[name].get('risk'):
+            print(f"  {name:18} local host port {apps[name]['port']}")
 
 
 def restore(args,apps,old):
@@ -333,6 +361,7 @@ def operate(args,apps):
     require(set(args.items)<=set(ids),'Use an installed service name.')
     if act=='status':
         old.call('ps','-a')
+        show_links(old.env,ids,apps)
     elif act=='logs':
         old.call('logs','--tail','100',*args.items)
     elif act=='stop':
@@ -366,11 +395,13 @@ def operate(args,apps):
             running=set(old.call('ps','--status','running','--services',capture=True).split())
             require(set(ids)<=running,'Start missing services before checking connections.')
             env=old.env.copy()
-            for line in integrations.connect(ROOT,ids,env):
+            preview=integrations.connect(ROOT,ids,env)
+            for line in preview:
                 print(line)
-            if act=='connect':
+            if act=='connect' and any(line.startswith('Plan:') for line in preview):
                 approve(args,'Add missing supported connections without replacing existing ones?')
-                clients = [c for c in CLIENTS if c in ids and c!='sabnzbd']
+                clients = [c for c in CLIENTS if c in ids and c!='sabnzbd' and
+                           any(line.startswith('Plan:') and f'to {c} ' in line for line in preview)]
                 if clients and sys.stdin.isatty():
                     name=pick('Downloader to connect',{n:n for n in clients}) if len(clients)>1 else clients[0]
                     env['CLIENT_ID']=name
@@ -394,8 +425,10 @@ def locked():
 
 def execute(args,apps):
     with locked():
+        result='stopped'
         try:
             operate(args,apps)
+            result='finished'
         except Cancel:
             print('Cancelled.')
             return 2
@@ -407,7 +440,7 @@ def execute(args,apps):
                 fd=os.open(ROOT/'install.log',os.O_WRONLY|os.O_APPEND|os.O_CREAT|os.O_NOFOLLOW,0o600)
                 with os.fdopen(fd,'a') as f:
                     print(datetime.datetime.now().isoformat(timespec='seconds'),args.action,
-                          'finished' if sys.exc_info()[0] is None else 'stopped',file=f)
+                          result,file=f)
             except OSError:
                 print('Could not write the local activity log.',file=sys.stderr)
     return 0
