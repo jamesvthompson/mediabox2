@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 import subprocess
+import time
 from xml.etree import ElementTree as ET
 
 import engine
@@ -11,8 +12,12 @@ from settings import require
 
 
 _KEY = secrets.token_bytes(32)
+_CLAIM_TIMEOUT = 90
+_IDENTITY_TIMEOUT = 4
+_CONFIRM_DELAYS = (0, 1, 2, 3)
 _UNAVAILABLE = 'Plex is not ready. Start Plex, wait for it to finish starting and try again.'
-_FAILED = 'Plex could not confirm sign-in. Check your server in Plex and get a fresh claim code if needed.'
+_FAILED = 'Plex could not confirm sign-in. Reopen Plex account to check the server. Only get a fresh claim code if it is still unlinked.'
+_CHANGED = 'Plex changed. Reopen the Plex account screen.'
 
 
 def _container(stack):
@@ -31,17 +36,25 @@ def _container(stack):
 def _request(cid, code=None):
     # Use stdin, never the command, Compose environment, a host port or a remote URL.
     # Disable user curl config, proxies and redirects. Discard the entire claim response.
+    timeout = _CLAIM_TIMEOUT if code is not None else _IDENTITY_TIMEOUT
     args = ['docker','exec','-i','--user','plex',cid,'/usr/bin/curl','-q','--silent',
-            '--noproxy','*','--max-time','20','--max-filesize','16384','--fail']
+            '--noproxy','*','--max-time',str(timeout),'--fail']
     path = '/identity'
     if code is not None:
         args.extend(['--request','POST','--output','/dev/null','--write-out','%{http_code}'])
         path = '/myplex/claim?token=' + code
+    else:
+        args.extend(['--max-filesize','16384'])
     try:
-        result = subprocess.run([*args,'--config','-'],timeout=25,stdout=subprocess.PIPE,
+        result = subprocess.run([*args,'--config','-'],timeout=timeout+5,stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL,check=True,
                                 input=f'url = "http://127.0.0.1:32400{path}"\n'.encode())
-    except (OSError,subprocess.SubprocessError):
+    except (OSError,subprocess.SubprocessError) as exc:
+        # A timeout or a lost response leaves the outcome unknown. Never resend
+        # a one-use code. Only a subsequent identity check can confirm the link.
+        if code is not None and (isinstance(exc, subprocess.TimeoutExpired) or
+                isinstance(exc, subprocess.CalledProcessError) and exc.returncode in (28,52,56)):
+            return None
         raise ValueError(_UNAVAILABLE if code is None else _FAILED) from None
     return result.stdout
 
@@ -72,10 +85,21 @@ def claim(stack, body):
     cid = _container(stack)
     before = _identity(cid)
     require(not before['claimed'], 'Plex already belongs to an account. Manage it in Plex.')
-    require(before['revision']==body.get('revision'), 'Plex changed. Reopen the Plex account screen.')
-    require(_request(cid, code)==b'200', _FAILED)
-    after = _identity(cid)
-    require(after['claimed'] and after['revision']==before['revision'], _FAILED)
+    require(before['revision']==body.get('revision'), _CHANGED)
+    require(_request(cid, code) in (b'200', None), _FAILED)
+    for delay in _CONFIRM_DELAYS:
+        if delay:
+            time.sleep(delay)
+        try:
+            after = _identity(cid)
+        except ValueError:
+            continue
+        require(after['revision']==before['revision'], _CHANGED)
+        if after['claimed']:
+            require(_container(stack)==cid, _CHANGED)
+            break
+    else:
+        raise ValueError(_FAILED)
     print('Plex is linked. Open Plex to finish choosing your libraries.')
     if stack.env['PMSTAG']=='beta':
         print('Restart Plex when convenient to check for Plex Pass releases.')

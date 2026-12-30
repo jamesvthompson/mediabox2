@@ -603,6 +603,7 @@ def private_access(page):
         else:
             assert code.get_attribute('type')=='password' and code.get_attribute('autocomplete')=='off'
             assert dialog.locator('a').get_attribute('href')=='https://www.plex.tv/claim'
+            assert '90 seconds' in dialog.inner_text()
             code.fill('invalid')
             dialog.locator('button[type=submit]').click()
             dialog.locator('#error').wait_for()

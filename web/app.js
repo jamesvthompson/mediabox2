@@ -356,13 +356,15 @@ function showJob(id) {
   if (!j) return;
   const failed=j.status==='failed';
   const diagnostics=failed && catalogScope() && state.installed && (!j.stack || j.stack===stack);
-  const tip=failed && (nextStep(j.message) || (diagnostics?'Run diagnostics to check Docker and your apps. You can also download a report in Maintenance.':'Check the stack status and the task details before retrying.'));
+  const claim=j.action==='plex-claim';
+  const tip=failed && !claim && (nextStep(j.message) || (diagnostics?'Run diagnostics to check Docker and your apps. You can also download a report in Maintenance.':'Check the stack status and the task details before retrying.'));
+  const checkPlex=claim && !pending(j) && catalogScope() && j.stack===stack && idOf('plex')?.selected;
   modal(jobTitle(j),`<p>${esc(jobLabel(j))} · ${esc(when(j.started))}</p>
     ${j.message?`<p>${esc(j.message)}</p>`:''}
     ${tip?`<div class="hint"><b>What to try</b><p>${esc(tip)}</p></div>`:''}
     ${j.output?(failed?details('Task details',`<pre>${esc(j.output)}</pre>`):`<pre>${esc(j.output)}</pre>`):''}
     ${pending(j)?'<p>Work continues if you close this window. Refresh to see the latest status.</p>':''}
-    <div class="actions">${btn('close','Close')}${diagnostics?btn('action','Run diagnostics','activity','','doctor'):''}${pending(j)?btn('refresh-job','Refresh','refresh','primary',id):''}</div>`);
+    <div class="actions">${btn('close','Close')}${checkPlex?btn('plex-account','Plex account','right','primary'):diagnostics?btn('action','Run diagnostics','activity','','doctor'):''}${pending(j)?btn('refresh-job','Refresh','refresh','primary',id):''}</div>`);
 }
 async function enqueue(path, data) {
   const job=await api(path,path==='action'?{...data,stack,...(page==='compose'?{kind:'compose'}:{})}:data);
@@ -374,7 +376,7 @@ async function enqueue(path, data) {
   else if (catalogScope() && path==='apply') history.replaceState(null,'',href('home'));
   await navigate();
   if (data.action==='setup-task' && $('#media-checklist')) $('#media-checklist').open=true;
-  if (state && pending(latest())) notice('Task started. You can close this window.');
+  if (state && pending(latest())) notice(data.action==='plex-claim'?'Linking Plex. We’ll check the server automatically.':'Task started. You can close this window.');
 }
 const appGlyphs={syncthing:'route','calibre-web-automated':'book',mealie:'household','paperless-office':'document',immich:'photo',paperless:'document',dispatcharr:'channels',unpackerr:'unpack',
   scrutiny:'storage',gotify:'alert',gluetun:'shield',tailscale:'route',tracearr:'activity','filebrowser-quantum':'folder'};
@@ -1959,7 +1961,7 @@ async function plexAccount() {
   modal('Claim Plex',summary+`<form id="plex-claim" autocomplete="off" method="post">
     <p>Sign in at <a href="https://www.plex.tv/claim" target="_blank" rel="noopener noreferrer">plex.tv/claim ${icon('external')}</a> with the account that will own this server. Paste the temporary code here right away.</p>
     ${field('Plex claim code','claimCode','required type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="134" placeholder="claim-…"')}
-    <small>Mediabox uses this code once. Keep your password and permanent account keys private.</small>
+    <small>We send the code once, wait up to 90 seconds for Plex, then verify the link. You can close this window after submitting.</small>
     ${beta?'<p>After claiming, restart Plex to check for Plex Pass releases.</p>':''}
     <div class="actions">${btn('close','Cancel')}${submit('Claim Plex')}</div></form>`);
   $('#plex-claim').dataset.revision=info.revision;

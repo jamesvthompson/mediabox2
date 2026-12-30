@@ -111,8 +111,8 @@ def matrix(root):
     print(f"{count} native Compose configurations passed", flush=True)
 
 
-def wait_for(ip, port, path, marker):
-    deadline = time.monotonic() + 100
+def wait_for(ip, port, path, marker, timeout=100):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         conn = http.client.HTTPConnection(ip, port, timeout=4)
         try:
@@ -139,7 +139,8 @@ def lifecycle(tier):
     assert tier in ('essential', 'standard', 'family')
     subprocess.run(['bash', 'install.sh'], cwd=SOURCE, check=True, stdout=subprocess.DEVNULL, timeout=420)
     api = Manager()
-    api.request('pair', dict(code=(ROOT/'web/pairing').read_text().strip(), password=secrets.token_urlsafe(24)))
+    password = secrets.token_urlsafe(24)
+    api.request('pair', dict(code=(ROOT/'web/pairing').read_text().strip(), password=password))
     state = api.state()
     data = ROOT/'appdata'
     project = state['project']
@@ -155,6 +156,8 @@ def lifecycle(tier):
     def install(ids):
         cfg = api.state()['config']
         cfg.update(services=ids, keep=1, enabledPaths=['TVDIR','MOVIEDIR'])
+        if tier=='family':
+            cfg['channel']='beta'
         auto = tier=='standard'
         plan = api.request('plan', dict(config=cfg,autoConnect=auto))
         assert plan['services'] == ids and plan['autoConnect']==auto
@@ -172,7 +175,27 @@ def lifecycle(tier):
     assert env['COMPOSE_PROJECT_NAME'] == project
     host = api.host
     if server == 'plex':
-        wait_for(host, 32400, '/identity', b'MediaContainer')
+        # A real unclaimed Beta container downloads a public build on startup.
+        # Check service identity and restart without linking a personal account.
+        assert env['PMSTAG']=='beta'
+        wait_for(host, 32400, '/identity', b'MediaContainer', timeout=180)
+        # Exercise only the private test's local HTTPS preflight using the disposable manager.
+        import plex_private
+        local = plex_private.Manager(ROOT)
+        assert local.request('session')['paired']
+        local.request('login', dict(role='admin',password=password))
+        try:
+            plex_private.check_stack(local,project)
+            before = plex_private.identity(local,project)
+        finally:
+            local.request('logout',{})
+        print('PASS private VM helper verified manager TLS, login, stack and unclaimed identity')
+        assert before['version'] and not before['claimed']
+        run('restart',app='plex')
+        wait_for(host, 32400, '/identity', b'MediaContainer', timeout=180)
+        after = api.request('plex?stack='+project)
+        assert after['version'] and not after['claimed'] and before['revision']==after['revision']
+        print('PASS real Plex Beta image, unclaimed startup and restart with same identity')
         tool = ['docker','exec','--user','plex',containers()['plex'],
                 '/usr/lib/plexmediaserver/Plex Transcoder','-hide_banner','-encoders']
         codecs = subprocess.check_output(tool,text=True)
@@ -202,6 +225,8 @@ def lifecycle(tier):
         assert check.count('matching entry already present') == 4, check
         assert check.count('root folder present') == 2, check
     run('backup')
+    if tier=='family':
+        subprocess.run([sys.executable,'-u','tests/plex_timing.py'],check=True,timeout=170)
     if tier != 'essential':
         print(f'PASS {len(selected)}-service {tier} stack with verified backup')
         return

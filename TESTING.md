@@ -43,6 +43,20 @@ Use disposable hosted runners for the installation suites. They create container
 
 Plex tests cover all three image tags, Compose rendering, switching release channels, a running server's identity and rejection of invalid claim codes. Tests simulate account linking. Complete a real claim and verify the version on a subscribed test account separately. The Ubuntu guest also imports a populated copy of a stopped Jellyfin server, checking server, user and movie identifiers, watch history, original files and streamed bytes. The Sonarr test includes a saved tag.
 
+## Private Plex Pass test
+
+The Ubuntu family stack starts and restarts the real Beta image without a personal account. It checks the private helper’s HTTPS login and server identity. The separate timing test uses a loopback stand-in for Plex with 24- and 91-second replies. It verifies a single submission even if the reply arrives after the 90-second deadline.
+
+For a real claim, use a disposable private Ubuntu VM with a private LAN address. Install this checkout, pair Mediabox and select **Plex Pass · Beta** on a new, unclaimed Plex server. Leave it unclaimed in the browser. On the VM, run the following from this checkout as the user who installed Mediabox.
+
+```bash
+python3 -I tests/plex_private.py --live
+```
+
+The defaults are `~/mediabox-web` and `my-stack`. Add `--manager /absolute/path --stack name` if needed. Enter the Mediabox administrator password at the hidden prompt. Wait for the correct stack and server version before requesting a fresh code at [plex.tv/claim](https://www.plex.tv/claim). Paste it into the hidden local prompt only. This links the VM to the signed-in Plex account. The helper refuses already linked servers and automated input.
+
+After confirmation, type `restart` to check for Plex Pass releases or press Enter to skip. A restart interrupts playback. Verify the owner and subscription features in Plex. An unchanged version can mean the same build is available on both channels. Remove the disposable server from your account when finished.
+
 ## Sustained operation
 
 See [field testing](FIELD-TESTING.md) for the local hardware and migration checks and a monitor that includes the manager and player endpoints.

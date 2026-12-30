@@ -75,7 +75,7 @@ Use **Settings → Add apps** to browse the catalog. To replace your only media 
 
 1. Select Plex and choose **Latest**, **Public** or **Plex Pass · Beta**. Change it later in **Settings → Server settings → Playback**. Latest uses the server bundled with the image. Public and Beta check for server downloads when Plex starts, independently of image checks.
 2. Wait until Plex is running. Open **Plex account** from the setup checklist or the menu beside Plex. If the server is already linked, keep its existing account.
-3. Sign in at [plex.tv/claim](https://www.plex.tv/claim) with the account that should own this server. Paste the short-lived `claim-…` code into the masked box and select **Claim Plex**. Mediabox keeps this code out of its saved settings and task history. Plex stores its own account state, so keep your backups private.
+3. Sign in at [plex.tv/claim](https://www.plex.tv/claim) with the account that should own this server. Paste the short-lived `claim-…` code into the masked box and select **Claim Plex**. Mediabox submits the code once, waits up to 90 seconds and checks the same server for confirmation. If a reply is lost, reopen **Plex account** before generating another code. Mediabox keeps this code out of its saved settings and task history. Plex stores its own account state, so keep your backups private.
 4. For Beta, use an active Plex Pass account. After linking, restart Plex when nobody is watching. Reopen **Plex account** to check the server version. If the code expires, request a fresh one. Original `PMSTAG=plexpass` imports select Beta.
 
 See [security and privacy](SECURITY.md) and [checks for your own server](FIELD-TESTING.md).

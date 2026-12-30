@@ -32,6 +32,7 @@ class Plex(unittest.TestCase):
         self.stack.lock.read_text.return_value = json.dumps({'services':{'plex':{'image':IMAGE}}})
         self.check = self.enter_patch(plex.engine, 'check_project')
         self.inspect = self.enter_patch(plex.engine, 'run', return_value='docker.io/'+IMAGE+'\n')
+        self.sleep = self.enter_patch(plex.time, 'sleep')
         self.run = self.enter_patch(plex.subprocess, 'run', return_value=response(NEW))
 
     def enter_patch(self, obj, name, **options):
@@ -65,6 +66,9 @@ class Plex(unittest.TestCase):
             self.assertEqual(call.kwargs['stderr'], subprocess.DEVNULL)
             self.assertEqual(cmd[-2:], ['--config','-'])
             self.assertEqual(cmd[7], '-q')
+            seconds = int(cmd[cmd.index('--max-time')+1])
+            self.assertEqual(seconds, 90 if i==1 else 4)
+            self.assertEqual(call.kwargs['timeout'], seconds+5)
             self.assertEqual(cmd[cmd.index('--noproxy')+1], '*')
             self.assertNotIn('--location', cmd)
             path = '/identity'
@@ -102,9 +106,9 @@ class Plex(unittest.TestCase):
         self.assertEqual(self.run.call_count, 2)
         self.assertNotIn(CODE, str(self.run.call_args_list))
 
-    def test_expired_code_timeout_or_redirect_never_retried(self):
+    def test_expired_code_or_redirect_never_retried(self):
         body = self.body()
-        for result in (subprocess.CalledProcessError(22, [CODE]), subprocess.TimeoutExpired([CODE], 25),
+        for result in (subprocess.CalledProcessError(22, [CODE]),
                        response(b'401'), response(b'302')):
             self.run.reset_mock()
             self.run.side_effect = [response(NEW), result]
@@ -113,12 +117,51 @@ class Plex(unittest.TestCase):
             self.assertNotIn(CODE, str(error.exception))
             self.assertEqual(self.run.call_count, 2)
 
-    def test_http_success_requires_same_claimed_server(self):
+    def test_delayed_link_after_success_timeout_or_lost_reply(self):
         body = self.body()
-        for raw in (NEW, LINKED.replace(b'fixture-machine', b'different')):
-            self.run.side_effect = [response(NEW), response(b'200'), response(raw)]
-            with self.assertRaisesRegex(ValueError, 'could not confirm'):
-                plex.claim(self.stack, body)
+        for outcome in (response(b'200'), subprocess.TimeoutExpired([CODE],95),
+                        *(subprocess.CalledProcessError(n,[CODE]) for n in (28,52,56))):
+            self.run.reset_mock()
+            self.sleep.reset_mock()
+            self.run.side_effect = [response(NEW), outcome, subprocess.TimeoutExpired([],9),
+                                    response(NEW),response(LINKED)]
+            with redirect_stdout(io.StringIO()) as log:
+                plex.claim(self.stack,body)
+            self.assertNotIn(CODE, log.getvalue())
+            self.assertIn('Plex is linked', log.getvalue())
+            self.assertEqual(self.sleep.call_count,2)
+            self.assertEqual(self.run.call_count,5)
+            for i, call in enumerate(self.run.call_args_list):
+                self.assertIn(CID, call.args[0])
+                self.assertEqual('POST' in call.args[0], i==1)
+                self.assertEqual(CODE.encode() in call.kwargs['input'],i==1)
+
+    def test_unconfirmed_claim_is_bounded_and_never_reposted(self):
+        body = self.body()
+        for outcome in (response(b'200'), subprocess.TimeoutExpired([CODE],95)):
+            self.run.reset_mock()
+            self.run.side_effect = [response(NEW),outcome] + [response(NEW)]*4
+            with self.assertRaisesRegex(ValueError,'could not confirm') as result:
+                plex.claim(self.stack,body)
+            self.assertNotIn(CODE,str(result.exception))
+            self.assertEqual(self.run.call_count,6)
+            self.assertEqual(sum('POST' in c.args[0] for c in self.run.call_args_list),1)
+
+    def test_replaced_server_stops_confirmation_immediately(self):
+        body = self.body()
+        self.run.side_effect = [response(NEW),response(b'200'),
+                                response(LINKED.replace(b'fixture-machine',b'different')),response(LINKED)]
+        with self.assertRaisesRegex(ValueError,'Plex changed'):
+            plex.claim(self.stack,body)
+        self.assertEqual(self.run.call_count,3)
+        self.sleep.assert_not_called()
+
+    def test_replaced_container_after_sign_in_cannot_report_success(self):
+        body = self.body()
+        self.stack.call.side_effect = [CID,'a'*64]
+        self.run.side_effect = [response(NEW),response(b'200'),response(LINKED)]
+        with self.assertRaisesRegex(ValueError,'Plex changed'):
+            plex.claim(self.stack,body)
 
     def test_invalid_identity_fails_closed(self):
         for raw in (b'', b'<MediaContainer/>', b'<!DOCTYPE example>'+NEW, NEW+b' '*16384):
