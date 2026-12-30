@@ -80,6 +80,18 @@ class Core(unittest.TestCase):
             snap.assert_not_called()
             save.assert_not_called()
 
+    def test_rate_limit_waits_before_retrying_without_exposing_registry_details(self):
+        stack=engine.Stack(self.env,self.apps)
+        limited=Mock(returncode=1,stderr="toomanyrequests: private-registry-detail")
+        model={'jellyfin':{'image':'jellyfin/jellyfin'}}
+        with patch.dict(engine.os.environ,MB_WORKER='1'), patch.object(engine.subprocess,'run',return_value=limited), \
+                patch.object(engine.time,'sleep') as delay, redirect_stderr(StringIO()), \
+                self.assertRaises(engine.RegistryBusy) as err:
+            stack.lock_images(model,self.root/'lock')
+        self.assertEqual([c.args[0] for c in delay.call_args_list],[65,130])
+        self.assertNotIn('private-registry-detail',str(err.exception))
+        self.assertFalse((self.root/'lock').exists())
+
     def test_scope_uses_own_controls_and_own_lock(self):
         (self.root/'.env').write_text('incomplete')
         with patch.object(stacks, 'ROOT', self.root), project.locked():

@@ -18,6 +18,10 @@ import recovery
 DEBUG = False
 
 
+class RegistryBusy(RuntimeError):
+    """A registry asked the local Docker daemon to slow down."""
+
+
 def run(args, env=None, capture=False):
     if DEBUG:
         print('+', ' '.join(map(str,args)), file=sys.stderr)
@@ -34,6 +38,8 @@ def run(args, env=None, capture=False):
             if detail and stage!='config':
                 print('Docker',stage,detail[-1][:600],file=sys.__stderr__,flush=True)
             if stage=='pull':
+                if re.search(r'toomanyrequests|too many requests|rate limit|\b429\b', p.stderr or '', re.I):
+                    raise RegistryBusy('The image registry is limiting downloads. Wait a few minutes and retry.')
                 raise RuntimeError('Unable to download the selected images. Check registry access and retry.')
             raise RuntimeError(f'{Path(args[0]).name} {stage} failed. Check the worker log and application status.')
         raise RuntimeError(f'{args[0]} failed (exit {p.returncode}). Check errors above.')
@@ -162,11 +168,12 @@ class Stack:
                 try:
                     self.call('pull', *new)
                     break
-                except RuntimeError:
+                except RuntimeError as exc:
                     if attempt == 2:
                         raise
                     print('Image pull interrupted. Retrying before any services are stopped.',file=sys.stderr)
-                    time.sleep(2**(attempt+1))
+                    # Let a per-minute rate window clear, keeping the current stack online.
+                    time.sleep((65,130)[attempt] if isinstance(exc,RegistryBusy) else 2**(attempt+1))
         for name in new:
             image = model[name]['image']
             refs = json.loads(run(['docker','image','inspect','--format','{{json .RepoDigests}}',image],
@@ -299,7 +306,7 @@ def independent_additions(old, candidate, apps, model, refresh=()):
     return added if all(model[s]==before[s] for s in old.ids) else []
 
 
-def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh=()):
+def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh=(), *, legacy_revision=None):
     candidate = Stack(env,apps)
     model = candidate.model()
     advanced.compatibility(model,apps,project_root(ROOT))
@@ -325,11 +332,16 @@ def deploy(env, apps, old=None, update=False, origin=None, planned=None, refresh
             return
         stack = Stack(env,apps,lock)
         stack.model()
+        require(mounts == mount_ids(env), 'Storage changed while pulling images. Check the drives and retry.')
         if origin:
-            copied = recovery.import_legacy(project_root(ROOT),origin,stack.ids)
+            require(legacy_revision, 'Review the legacy project before importing.')
+            def check_storage():
+                require(mounts == mount_ids(env), 'Storage changed during import. Check the drives and retry.')
+            copied = recovery.import_legacy(project_root(ROOT), origin, stack.ids,
+                                            expected_revision=legacy_revision, before_install=check_storage)
             print('Copied:',', '.join(copied))
             check_hardware(env,stack.ids,setup=True)
-        require(mounts == mount_ids(env), 'Storage changed while pulling images. Check the drives and retry.')
+            check_storage()
         prepare_paths(model,env)
         require(mounts == mount_ids(env), 'Mount changed during preparation.')
         if independent:

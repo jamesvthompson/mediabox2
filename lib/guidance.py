@@ -11,6 +11,7 @@ import time
 import engine
 import hardware
 import integrations
+import volumes
 from settings import atomic, require
 
 
@@ -39,23 +40,30 @@ def can_link(ids):
     return bool(set(ids) & {'sonarr','radarr'})
 
 
-def tasks(root, ids):
-    keys = set(ids)
+def _steps(ids):
+    """Only repeat playback or integration checks when their app selection changes."""
+    players = sorted(set(ids) & volumes.PLAYERS)
+    steps = dict.fromkeys(players + sorted(set(ids) - volumes.PLAYERS), True)
     if can_link(ids):
-        keys.add('connections')
+        steps['connections'] = sorted(ids)
+    if ids:
+        steps['backups'] = True
+    if players:
+        steps['playback'] = players
+    return steps
+
+
+def tasks(root, ids):
     completed = read(root/'.setup.json')
-    # Recheck the links if an app or download client is added or removed.
-    return {key: completed.get(key) == (sorted(ids) if key=='connections' else True)
-            for key in sorted(keys)}
+    return {key: completed.get(key) == value for key, value in _steps(ids).items()}
 
 
 def record(root, ids, key, done):
-    allowed = tasks(root, ids)
+    allowed = _steps(ids)
     require(isinstance(key,str) and key in allowed and type(done) is bool, 'Choose an installed setup step.')
-    allowed[key] = done
-    if allowed.get('connections'):
-        allowed['connections'] = sorted(ids)
-    atomic(root/'.setup.json', json.dumps(allowed, sort_keys=True))
+    completed = tasks(root, ids)
+    completed[key] = done
+    atomic(root/'.setup.json', json.dumps({k:v for k,v in allowed.items() if completed[k]}, sort_keys=True))
 
 
 def connect(root, ids, env, apply=False, automatic=False):

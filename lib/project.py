@@ -90,23 +90,53 @@ def current(apps):
 
 def restore(path,apps,old):
     root = project_root(ROOT)
-    meta = recovery.snapshot_meta(path)
+    require(path.resolve() == path and path.parent == root/'backups', 'Choose a local snapshot.')
+    meta, paths = recovery._load(path)
+    records = meta.get('records')
+    require(recovery._manifest(paths) == records, 'Snapshot verification failed.')
     data = path/'data'
     env = read_env(data/'.env')
     target = engine.Stack(env,apps,data/'.images.json')
     require(target.ids == meta['services'] and (not old or old.env['COMPOSE_PROJECT_NAME']==meta['project']),
             'Snapshot does not match the project.')
     mounts = json.loads((data/'.mounts.json').read_text())
-    require(mount_ids(env,mounts)==mounts,'Backup disks have changed.')
-    engine.check_project(env)
-    target.model()
+    model = target.model()
     engine.check_hardware(env,target.ids,profile_root=data.absolute())
-    if old:
-        recovery.check_space(root,old.ids)
-        engine.snapshot(old,restart=False)
-        old.call('down')
-    recovery.restore(root,path)
+
+    def check_host():
+        require(not (root/'.env').exists() or read_env(root/'.env').get('COMPOSE_PROJECT_NAME') == meta['project'],
+                'Snapshot belongs to another project.')
+        require(mount_ids(env,mounts)==mounts,'Backup disks have changed.')
+        engine.check_project(env, new=old is None)
+        # Stopped services do not own their configured ports. Check those bindings too.
+        occupied = {}
+        if old:
+            running = old.call('ps','--status','running','--services',capture=True).split()
+            occupied = {name: svc for name, svc in old.model().items() if name in running}
+        engine.check_ports(model, occupied)
+
+    # The safety snapshot and the restored data must coexist on the same disk.
+    check_host()
+    size = sum(row[4] for row in records.values() if row[0] == 'file')
+    extra = recovery.check_space(root,old.ids)[0] - recovery.RESERVE if old else 0
+    recovery._space(root, size + extra, len(records))
+    target.call('pull','--policy','missing')
+    recovery._space(root, size + extra, len(records))
+
+    def cutover():
+        # The replacement copy has now been staged and verified. Recheck disks,
+        # ports and space for the safety snapshot before pausing any app.
+        check_host()
+        if old:
+            recovery.check_space(root,old.ids)
+            engine.snapshot(old,restart=False)
+            old.call('down')
+
+    recovery._install(root, paths, True, records, before_install=cutover)
     restored = current(apps)
+    if 'MB_STORAGE' in restored.env:
+        engine.verify_mounts(restored)
+    engine.prepare_paths(model,env)
     if 'MB_STORAGE' in restored.env:
         engine.verify_mounts(restored)
     restored.up()

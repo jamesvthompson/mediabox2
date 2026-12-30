@@ -57,9 +57,11 @@ def collect(stack,apps,count=3,stage='manual'):
     require(len(ids)==len(stack.ids) and set(ids.values())==set(stack.ids),
             'Start all selected applications before benchmarking.')
     ports=[]
+    moved = json.loads(stack.env.get('MB_PORTS','{}'))
     for name,svc in model.items():
+        web_port = str(moved.get(name,apps[name].get('port')))
         for port in svc.get('ports',[]):
-            if port.get('protocol','tcp')=='tcp' and str(port['published'])==apps[name].get('port'):
+            if port.get('protocol','tcp')=='tcp' and str(port['published'])==web_port:
                 host=port['host_ip']
                 require(host in (stack.env['IP_ADDRESS'],'127.0.0.1'),'Expected a local service port.')
                 ports.append((name,host,int(port['published'])))

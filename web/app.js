@@ -348,6 +348,7 @@ async function enqueue(path, data) {
   if (returnToStacks) history.replaceState(null,'','#stacks');
   else if (catalogScope() && path==='apply') history.replaceState(null,'',href('home'));
   await navigate();
+  if (data.action==='setup-task' && $('#media-checklist')) $('#media-checklist').open=true;
   if (state && pending(latest())) notice('Task started. You can close this window.');
 }
 const appGlyphs={syncthing:'route','calibre-web-automated':'book',mealie:'household','paperless-office':'document',immich:'photo',paperless:'document',dispatcharr:'channels',unpackerr:'unpack',
@@ -583,20 +584,24 @@ function compose() {
 function setupSteps(all=false) {
   return Object.entries(state.setup||{}).map(([id,done])=>{
     if (done&&!all) return '';
-    const a=idOf(id), links=id==='connections';
-    const name=links?'Library connections':a?.name;
-    if (!name) return '';
-    const player=playerApps.includes(id)?'Finish sign-in, scan your media folders and play a title. ':'';
-    const tip=links?'Check the links between your apps. Add missing connections or enter a downloader password if needed.':
-      player+(a.tip||'Open the app and confirm it is ready.');
-    const target=id==='paperless-office'?idOf('paperless'):a;
-    const url=target&&launchUrl(target);
-    const setup=links?btn('action','Test','activity','','probe')+btn('action','Connect apps','route','','connect'):
-      id==='jellyfin'&&state.jellyfinNew?btn('jellyfin','Set up','right'):
+    const row=(name,tip,action,status='')=>`<div class="setup-row"><div><b>${esc(name)}</b> ${status}<p>${esc(tip)}</p></div>
+      <div class="buttons">${done?'':action}${btn('toggle-task',done?'Reopen':'Done',done?'refresh':'check','',id)}</div></div>`;
+    if (id==='connections') return row('Library connections',
+      'Test the links. Choose Connect apps to add missing links or enter downloader sign-in details.',
+      btn('action','Test','activity','','probe')+btn('action','Connect apps','route','','connect'));
+    if (id==='backups') return row('Protect this stack',
+      'Schedule backups or run one manually in Maintenance. Keep a copy off this server, back up media separately and test a restore.',
+      btn('schedule','Backup settings','time'));
+    if (id==='playback') return row('Test playback',
+      'On another device, play a title in each player. Check sound, picture and seeking.', '');
+    const a=idOf(id);
+    if (!a) return '';
+    const target=id==='paperless-office'?(idOf('paperless')||a):a;
+    const url=launchUrl(target);
+    const setup=id==='jellyfin'&&state.jellyfinNew&&healthy(a)?btn('jellyfin','Set up','right'):
       url&&healthy(target)?`<a class="button" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Set up ${icon('external')}</a>`:
       btn('setup-app',target.local?'How to open':'View app','right','',target.id);
-    return `<div class="setup-row"><div><b>${esc(name)}</b> ${links?'':appStatus(a)}<p>${esc(tip)}</p></div>
-      <div class="buttons">${done?'':setup}${btn('toggle-task',done?'Reopen':'Done',done?'refresh':'check','',id)}</div></div>`;
+    return row(a.name,a.tip||'Open the app and confirm it is ready.',setup,appStatus(a));
   }).join('');
 }
 function mediaChecklist() {
@@ -1086,7 +1091,7 @@ const presets={
     needs:'Pair your devices in Syncthing and choose /var/syncthing/Shared. FileBrowser opens that same folder under Shared. Sync also copies deletions, so keep backups.'},
   books:{bundle:true,name:'Digital library',icon:'book',apps:['calibre-web-automated','komga','audiobookshelf'],
     description:'Collect ebooks, comics, audiobooks and podcasts in one project.',
-    needs:'Use copies for ebook imports. Set your Calibre-Web Automated password on the server first. Choose your audiobook and comic folders next.'},
+    needs:'Use copies for ebook imports. Set your Calibre-Web Automated password on the server first. Choose the Other media folder next. Komga reads books, and Audiobookshelf uses audiobooks and podcasts inside it.'},
   office:{bundle:true,name:'Home office',icon:'document',apps:['paperless','syncthing'],
     optional:{'paperless-office':'Support Office documents and emails'},
     description:'Find scanned paperwork by its contents and sync working files between devices.',
@@ -1097,7 +1102,7 @@ const presets={
     needs:'Change the initial Mealie sign-in on the server. If you add photos, allow space for originals and a separate backup.'},
   protection:{bundle:true,name:'Server protection',icon:'shield',apps:['duplicati','scrutiny','gotify','uptimekuma'],
     description:'Schedule encrypted backups, watch your drives and receive alerts when apps go offline.',
-    needs:'Choose monitored drives at review. Then choose a backup destination in Duplicati and connect alerts to Gotify. To protect an existing stack, add Duplicati in that stack.'},
+    needs:'Choose monitored drives at review and connect Gotify alerts after setup. Duplicati only sees this stack’s shared snapshots. To protect an existing stack, add Duplicati there instead.'},
   photos:{bundle:true,name:'Family photos',icon:'photo',apps:['immich'],
     description:'Back up phone photos and videos, search by face or place, and share albums privately.',
     needs:'Create the first Immich account after installation. Photos live in this stack, so allow room for uploads and a separate backup.'},

@@ -526,6 +526,12 @@ def provision(page, admin, player):
     page.locator('#media-checklist summary').click()
     assert 'scan your media folders' in page.locator('#media-checklist').inner_text()
     assert 'Usenet' not in page.locator('#media-checklist').inner_text()
+    assert 'Test playback' in page.locator('#media-checklist').inner_text()
+    page.locator('#media-checklist [data-do=schedule]').click()
+    assert page.locator('#backup-settings [name=frequency]').input_value()=='off'
+    assert not page.locator('#backup-settings [name=export]').count()
+    check_width(page)
+    page.locator('#dialog [data-do=close]').first.click()
     page.locator('#launcher-settings > summary').click()
     assert page.locator('[data-do=update-all]').is_visible()
     assert page.locator('[data-do=catalog]').is_visible()
@@ -649,7 +655,8 @@ def controls(page):
         assert page.locator(LAUNCH).count() == int(action == 'start')
     stage('Saving, hiding and reopening first-run tasks')
     page.locator('#media-checklist > summary').click()
-    job(page, '#media-checklist [data-do=toggle-task][data-key=jellyfin]')
+    for key in ('jellyfin','playback','backups'):
+        job(page, f'#media-checklist [data-do=toggle-task][data-key={key}]')
     assert not page.locator('#media-checklist').count()
     page.locator('#launcher-settings > summary').click()
     page.locator('[data-do=checklist]').click()

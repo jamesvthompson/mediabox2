@@ -63,7 +63,7 @@ The five additional guides work without a player. Choose a project by what you w
 
 After installation, **Your apps** shows the stack's app links. Select an app to open it in a new tab and finish its own sign-in or setup. Returning to the manager's base URL opens the last catalog stack you visited in this browser when available. Use **Stacks** to switch or add projects.
 
-Expand **Finish setting up your apps** below the links. Complete sign-ins, test connections and mark each task done. The checklist hides when complete. Open **Settings → Setup checklist** to revisit it. Server-only apps show their local address under **How to open**.
+Expand **Finish setting up your apps** below the links. Complete sign-ins, test connections and choose backup settings. For media stacks, check playback on another device. Mark each task done as you finish it. The checklist hides when complete. Open **Settings → Setup checklist** to revisit it. Server-only apps show their local address under **How to open**.
 
 The review displays CPU, RAM, free space, GPU selection and ports. Fresh media stacks can connect supported library apps automatically. Original imports and reused app folders keep their settings. Any links requiring sign-in remain in the checklist.
 
@@ -117,7 +117,7 @@ bash mediabox-install.sh --legacy "$HOME/mediabox" --storage "$HOME/mediabox/con
 Replace these examples with your actual paths. Add `--storage` for each required external media location. The old installation is mounted read-only except for explicitly approved content folders. Do not grant the old directory as a Compose project.
 
 1. Choose **Import Mediabox** and a new project name. Select the applications to copy. Review any services requiring manual handling. Supply missing credentials and original encryption keys as needed.
-2. Confirm the paths, settings and ports in the preview. The importer reads the original files as data, copies selected application directories and leaves media in place. MinIO objects need a separate export. The newer Speedtest tracker uses separate data. Check Duplicati sources and scheduled jobs before resuming them.
+2. Confirm the paths, settings and ports in the preview. The importer reads the original files as data, copies selected application directories and leaves media in place. It rechecks settings, storage and the stopped project before accepting the copy. If they change, stop the original project and review a new plan. MinIO objects need a separate export. The newer Speedtest tracker uses separate data. Check Duplicati sources and scheduled jobs before resuming them.
 3. Check application logins, libraries, download queues and integrations. Keep the old project stopped to avoid conflicting writes. Rerun `bash mediabox-install.sh --detach-legacy` to remove access to old settings. Media approvals remain in effect.
 
 The importer expects one original Compose file and its original `.env`. Customized layouts may need manual mapping. Preserve the original and any incomplete copies if a migration fails. See [recovery](RECOVERY.md) before retrying.

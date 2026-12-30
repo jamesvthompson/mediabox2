@@ -381,7 +381,7 @@ def maintain(root, snapshot):
         print("Deployment completed. Backup cleanup stopped.", exc, file=sys.stderr)
 
 
-def _install(root, paths, replace, records=None):
+def _install(root, paths, replace, records=None, *, before_install=None):
     _protect(root, paths)
     with tempfile.TemporaryDirectory(prefix=".restore-" if replace else ".import-", dir=root) as temp:
         stage = Path(temp)
@@ -392,6 +392,9 @@ def _install(root, paths, replace, records=None):
         for name in CONTROLS:
             if name in paths:
                 (stage / name).chmod(0o600)
+
+        if before_install is not None:
+            before_install()
 
         # Leave previous data private for manual recovery. Do not delete it after a restore.
         old = Path(tempfile.mkdtemp(prefix=".recovery-", dir=root)) if replace else None
@@ -430,13 +433,15 @@ def restore(root, snapshot):
     return meta["services"]
 
 
-def import_legacy(root, path, services=None):
+def import_legacy(root, path, services=None, *, expected_revision=None, before_install=None):
     """Copy selected legacy application directories. Keep the old project intact."""
     root = _root(root)
     info = inspect_legacy(path)
     origin = info["root"]
     if info["running"] or root.is_relative_to(origin) or origin.is_relative_to(root):
         raise ValueError("Use separate installation directories and stop the old stack before import.")
+    if expected_revision is not None and info["fingerprint"] != expected_revision:
+        raise ValueError("Legacy project changed since the preview. Review it again.")
     paths = {}
     for name, source in folders(info, services).items():
         folder = origin / source
@@ -444,5 +449,16 @@ def import_legacy(root, path, services=None):
             raise ValueError(f"Missing or linked legacy app directory {folder}. Verify its bind mount before import.")
         paths[name] = folder
     _protect(origin, [p.name for p in paths.values()], legacy=True)
-    _install(root, paths, False)
+
+    def recheck():
+        # An operator may restart or edit the original during a long offline copy.
+        # Abort while the verified copy is still private and safe to discard.
+        current = inspect_legacy(path)
+        if (current["running"] or current["root"] != origin
+                or current["fingerprint"] != info["fingerprint"]):
+            raise ValueError("Legacy project changed during import. Stop the old stack and review it again.")
+        if before_install is not None:
+            before_install()
+
+    _install(root, paths, False, before_install=recheck)
     return list(paths)

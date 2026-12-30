@@ -114,9 +114,9 @@ TIPS = {
     'tunarr':'Connect your player, then build one test channel.',
     'sonarr':'Set up sign-in and choose /tv for the series root.',
     'radarr':'Set up sign-in and choose /movies for the movie root.',
-    'prowlarr':'Set up sign-in and test one indexer before syncing apps.',
-    'sabnzbd':'Finish the browser wizard and test your Usenet server.',
-    'nzbget':'Set a unique web password and test your Usenet server.',
+    'prowlarr':'Secure your account, then add and test a search provider under Indexers.',
+    'sabnzbd':'Finish the setup wizard and test your Usenet provider under Servers.',
+    'nzbget':'Set a unique web password and test your Usenet provider.',
     'delugevpn':'Set a web password and verify VPN routing before transfers.',
     'qbittorrentvpn':'Set a permanent web password and verify VPN routing before transfers.',
     'autobrr':'Set up sign-in, connect a downloader and review filters before enabling them.',
@@ -125,7 +125,7 @@ TIPS = {
     'cleanuparr':'Review removal rules with a test queue before enabling automatic cleanup.',
     'couchpotato':'Review the existing database and confirm /movies before enabling imports.',
     'dozzle':'Review container logs on the host and keep them private.',
-    'duplicati':'Choose /source, set an independent backup destination and test a restore.',
+    'duplicati':'Enable sharing in Backup settings and run a stack backup. In Duplicati, back up /mediabox/latest to an encrypted destination off this server. Test a restore.',
     'filebrowser':'Secure the first account and check the shared folder at /data/mediabox.',
     'fileflows':'Start with a copy of one file under /media before processing a library.',
     'flaresolverr':'Check the local service status on port 8191.',
@@ -162,19 +162,29 @@ TIPS = {
 def setup_tip(name, env):
     """Give the operator paths inside this application, never host storage paths."""
     if name in volumes.PLAYERS:
-        intro = {'plex':'Sign in and claim the server. ', 'emby':'Create the administrator account. ',
-                 'jellyfin':''}[name]
+        intro = {'plex':'Sign in and claim the server. ', 'emby':'Sign in as administrator. ',
+                 'jellyfin':'Sign in as administrator. '}[name]
         paths = volumes.player_paths(env, name)
         if not paths:
             return intro + 'Enable a library in Storage before scanning media.'
-        return intro + 'Choose library folders in the player from ' + ', '.join(paths) + '.'
+        return intro + 'Add and scan your media folders using ' + ', '.join(paths) + '.'
     if name in volumes.MANAGERS:
         path = volumes.manager_path(env, volumes.MANAGERS[name])
         if name == 'lidarr':
             return f'Choose {path} as the music root, then configure indexers and a download client manually.'
         kind = 'series' if name == 'sonarr' else 'movie'
         return f'Set up sign-in and choose {path} as the {kind} root.'
-    if name in volumes.SYNC_PAIR and volumes.SYNC_PAIR <= set(env.get('MEDIABOX_SERVICES','').split()):
+    selected = set(env.get('MEDIABOX_SERVICES','').split())
+    if name in ('seerr','bazarr'):
+        managers = ' and '.join(f'{app}:{port}' for app,port in (('sonarr',8989),('radarr',7878))
+                                if app in selected) or 'your library managers'
+        if name=='bazarr':
+            return f'Connect {managers}, then choose subtitle providers and languages.'
+        players = ' or '.join(f'{app}:{port}' for app,port in (('plex',32400),('jellyfin',8096),('emby',8096))
+                               if app in selected) or 'your media server'
+        return (f'Sign in and select {players} and your libraries. Connect {managers}, '
+                'then choose quality profiles and request permissions.')
+    if name in volumes.SYNC_PAIR and volumes.SYNC_PAIR <= selected:
         if name=='syncthing':
             return ('Sign in as admin with your setup password. Pair a trusted device and share '
                     '/var/syncthing/Shared. FileBrowser edits and deletions sync to paired devices.')

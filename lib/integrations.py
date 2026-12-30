@@ -35,7 +35,7 @@ def _key(root, app):
     pattern = r"^api_key\s*=\s*([\w-]{16,128})\s*$" if sab else r"<ApiKey>([\w-]{16,128})</ApiKey>"
     key = re.search(pattern, text, re.M | re.ASCII)
     if not key:
-        raise _Review(f"check the {app} API key in its settings")
+        raise _Review(f"check the app key in {app} settings")
     return key[1]
 
 
@@ -58,7 +58,9 @@ def _request(ip, app, key, resource, body=None):
                 except (ValueError, AttributeError, TypeError):
                     pass
             known = fields & {"apikey","host","port","category","tvcategory","moviecategory","baseurl","username","password","version"}
-            hint = ", ".join(sorted(known)) or "settings"
+            # Keep fixed hints visible through the log redactor without exposing values.
+            labels = {'apikey':'app key','username':'sign-in details','password':'sign-in details'}
+            hint = ", ".join(sorted({labels.get(k,k) for k in known})) or "settings"
             raise _Review(f"{app} {resource} returned HTTP {response.status}. Check {hint}")
         data = response.read(2**20 + 1)
         if len(data) > 2**20:
@@ -119,11 +121,11 @@ def _register(call, resource, implementation, target, values, apply, sab_ip=None
             raise _Review("existing connection differs or is disabled. Left unchanged")
         return False
     if existing():
-        return "OK: matching entry already present. Credentials unchanged"
+        return "OK: matching entry already present. Settings unchanged"
     if "password" in values and not values["password"]:
         if apply:
-            return "Next: select this client and enter its Web UI credentials when connecting"
-        return "Plan: enter Web UI credentials, test connection and register"
+            return "Next: select this client and enter its sign-in details in Connect apps"
+        return "Plan: enter the client's sign-in details, test the connection and register"
     if not apply:
         return ("Plan: add missing SABnzbd category, test and register" if sab_ip
                 else "Plan: test connection and register")
@@ -148,7 +150,7 @@ def _register(call, resource, implementation, target, values, apply, sab_ip=None
         if key not in fields:
             raise _Review("installed API uses unfamiliar fields")
         if not value:
-            raise _Review("supply the download client's Web UI credentials")
+            raise _Review("enter the download client's sign-in details")
         fields[key]["value"] = value
     if call(resource + "/test", schema):
         raise _Review("check the connection in the application")
@@ -180,10 +182,8 @@ def next_steps(selected, env=None):
     """Manual tasks for this selection. Internal hostnames are for apps, not browsers."""
     env = env or {}
     selected = set(selected)
-    players = []
-    for name, port in (("plex", 32400), ("jellyfin", 8096), ("emby", 8096)):
+    for name in ("plex", "jellyfin", "emby"):
         if name in selected:
-            players.append(f"{name}:{port}")
             yield f"Next: {name} — {first_run.setup_tip(name, env)}"
     if selected & _CLIENTS.keys():
         root = volumes.queue_root(env)
@@ -192,12 +192,10 @@ def next_steps(selected, env=None):
         yield "Next: verify VPN routing and the kill switch before starting transfers"
     if "prowlarr" in selected:
         yield "Next: add and test your indexers in Prowlarr"
-    managers = ", ".join(f"{name}:{_APPS[name][0]}" for name in ("sonarr", "radarr") if name in selected)
-    if "seerr" in selected:
-        player = " or ".join(players) or "your media server"
-        yield f"Next: Seerr — select {player} and your libraries, then configure {managers or 'your managers'} and quality profiles"
-    if "bazarr" in selected:
-        yield f"Next: Bazarr — connect {managers or 'your managers'} and select subtitle languages"
+    for name in ("seerr", "bazarr"):
+        if name in selected:
+            tip = first_run.setup_tip(name, dict(env, MEDIABOX_SERVICES=" ".join(sorted(selected))))
+            yield f"Next: {name.title()} — {tip}"
     if "lidarr" in selected:
         yield "Next: Lidarr — " + first_run.setup_tip("lidarr", env)
     for name, path in (("navidrome", "/music"), ("audiobookshelf", "/audiobooks and /podcasts"),

@@ -251,6 +251,17 @@ class AdvancedSetup(unittest.TestCase):
         advanced.allocate(self.env, [], ids, [])
         self.assertNotIn('MB_PORTS', self.env)
 
+    @patch.object(advanced.socket,'socket')
+    def test_second_stack_backup_stays_local_on_its_own_port(self, factory):
+        ids = self.select('duplicati')
+        factory.return_value.__enter__.return_value.bind.side_effect = [OSError(errno.EADDRINUSE,'busy'),None]
+        advanced.allocate(self.env, ids, [], [])
+        self.assertIn('127.0.0.1:8201:8200',advanced.overlays(self.env,ids)['duplicati'])
+        row = worker.application('duplicati',self.env,{})
+        self.assertEqual(row['url'],'http://127.0.0.1:8201/')
+        self.assertEqual(row['published'],['local:8201/tcp'])
+        self.assertFalse(row['shareable'])
+
     def test_invalid_overrides_and_bind_errors(self):
         for name, port in [('plex', 8001), ('gotify', 80), ('gotify', 65536),
                            ('gotify', '9001'), ('unpackerr', 8080)]:

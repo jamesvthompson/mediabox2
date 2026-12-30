@@ -5,14 +5,17 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import engine
 import legacy
 import project
 import recovery
 import settings
+import worker
 
 
 # Service inventory from tom472/mediabox docker-compose.yml at 4b411469fd6719c653761c03d60eb11facb222bc.
@@ -169,6 +172,62 @@ class Legacy(unittest.TestCase):
         self.assertNotEqual(first["fingerprint"], second["fingerprint"])
         self.services(["plex"])
         self.assertNotEqual(second["fingerprint"], recovery.inspect_legacy(self.old)["fingerprint"])
+
+    def test_change_during_image_pull_or_staging_never_publishes_legacy_data(self):
+        self.services(["sonarr"])
+        database = self.old / "sonarr" / "sonarr.db"
+        database.parent.mkdir()
+        database.write_bytes(b"original database")
+        self.addCleanup(settings.PROJECT.reset, settings.PROJECT.set(self.new))
+        original = self.env.read_bytes()
+        copy = recovery._copy
+        for stage, change in (("pull", "settings"), ("pull", "storage"),
+                              ("copy", "settings"), ("copy", "storage"), ("copy", "restart")):
+            with self.subTest(stage=stage, change=change):
+                self.env.write_bytes(original)
+                self.ps.return_value.stdout = ""
+                info = recovery.inspect_legacy(self.old)
+                env = dict(self.defaults, MEDIABOX_SERVICES="sonarr", MB_STORAGE="{}")
+                project.legacy_env(info, env, self.apps)
+                plan = dict(origin=str(self.old), legacyRevision=info["fingerprint"], env=env,
+                            expires=time.monotonic()+60, signature=worker.signature(), metadata=False,
+                            mounts={"disk": "approved"}, refresh=[])
+
+                def interrupt():
+                    if change == "settings":
+                        self.env.write_bytes(original + b"# edited during import\n")
+                    elif change == "restart":
+                        self.ps.return_value.stdout = f"other\t{self.old}\n"
+                    else:
+                        mounts.return_value = {"disk": "changed"}
+
+                def pull(model, output, *args):
+                    image = {"image": "sonarr@sha256:" + "a"*64}
+                    output.write_text(json.dumps({"services": {"sonarr": image}}))
+                    if stage == "pull":
+                        interrupt()
+
+                def staged(*args):
+                    records = copy(*args)
+                    if stage == "copy":
+                        interrupt()
+                    return records
+
+                with patch.object(worker, "HOST", env["IP_ADDRESS"]), \
+                        patch.object(worker, "addresses", return_value={env["IP_ADDRESS"]: env["CIDR_ADDRESS"]}), \
+                        patch.object(engine, "check_project"), \
+                        patch.object(engine, "mount_ids", return_value=plan["mounts"]) as mounts, \
+                        patch.object(engine.Stack, "model", return_value={"sonarr": {}}), \
+                        patch.object(engine.Stack, "lock_images", side_effect=pull), \
+                        patch.object(recovery, "_copy", side_effect=staged) as copied, \
+                        patch.object(engine, "prepare_paths") as prepare, \
+                        self.assertRaisesRegex(ValueError, "Storage changed" if change == "storage" else "Legacy project changed"):
+                    worker.apply(plan)
+                self.assertEqual(copied.call_count, int(stage == "copy"))
+                prepare.assert_not_called()
+                self.assertEqual(list(self.new.iterdir()), [])
+                self.assertEqual(database.read_bytes(), b"original database")
+                self.assertEqual(self.env.read_bytes(), original + (b"# edited during import\n" if change == "settings" else b""))
 
     def test_malformed_or_duplicate_headings_never_silently_drop_a_service(self):
         for text in ("services:\n  plex:\n  plex:\n", "services:\n  plex:\nservices:\n  sonarr:\n",

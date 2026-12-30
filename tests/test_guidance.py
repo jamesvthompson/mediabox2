@@ -38,10 +38,35 @@ class Setup(TestCase):
             guidance.record(self.root,ids,'radarr','true')
 
     def test_credentials_needed_or_readiness_error_does_not_mark_complete(self):
-        with patch.object(guidance.integrations,'connect',return_value=[
-                'Next: radarr to nzbget — select this client and enter its Web UI credentials when connecting']):
+        def message(apply):
+            return guidance.integrations._register(lambda endpoint: [],'downloadclient','Nzbget',
+                                                   'nzbget',{'password':None},apply)
+        for apply in (False,True):
+            status = message(apply)
+            self.assertEqual(worker.public_output(status,[]),status)
+        self.assertNotIn('private-example',worker.public_output('password=private-example',[]))
+        with patch.object(guidance.integrations,'connect',return_value=[message(True)]):
             guidance.connect(self.root,['radarr'],{})
         self.assertFalse(guidance.tasks(self.root,['radarr'])['connections'])
+
+    def test_backup_and_playback_steps_follow_this_stack(self):
+        self.assertEqual(guidance.tasks(self.root,[]),{})
+        self.assertEqual(guidance.tasks(self.root,['mealie']),{'mealie':False,'backups':False})
+        with self.assertRaises(ValueError):
+            guidance.record(self.root,['mealie'],'playback',True)
+        ids = ['jellyfin','plex','radarr']
+        for step in ('playback','connections','backups'):
+            guidance.record(self.root,ids,step,True)
+        saved = guidance.tasks(self.root,list(reversed(ids)))
+        self.assertTrue(saved['playback'] and saved['connections'] and saved['backups'])
+        self.assertTrue(guidance.tasks(self.root,ids+['mealie'])['playback'])
+        self.assertFalse(guidance.tasks(self.root,ids+['emby'])['playback'])
+        guidance.record(self.root,ids,'backups',False)
+        self.assertFalse(guidance.tasks(self.root,ids)['backups'])
+        self.assertTrue(guidance.tasks(self.root,ids)['playback'])
+        tip = worker.first_run.setup_tip('duplicati',{})
+        self.assertIn('/mediabox/latest',tip)
+        self.assertNotIn('/source',tip)
 
     def test_scan_presents_helper_changes_to_owner_and_expires_with_image_lock(self):
         ids = ['paperless','paperless-db','syncthing']

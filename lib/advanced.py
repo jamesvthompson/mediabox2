@@ -16,6 +16,7 @@ else:
 # Rough planning headroom in MiB for a small installation, including private helpers.
 # Excludes user data, backups, accelerated processing and simultaneous transcodes.
 BUDGET = {'immich': (6144,12288), 'paperless': (2048,5120), 'tracearr': (2048,6144),
+          'duplicati': (384,1024),
           'paperless-office': (2048,4096), 'syncthing': (384,512),
           'calibre-web-automated': (1536,4096), 'mealie': (1024,2048),
           'dispatcharr': (1536,4096), 'scrutiny': (768,2048), 'gotify': (128,256),

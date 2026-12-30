@@ -16,7 +16,7 @@ Snapshots include selected app directories, internal databases, private settings
 
 **Sharing a snapshot gives Duplicati read access to app files, credentials and network identities.** Enable this only for a trusted Duplicati installation. Local copies are plaintext.
 
-1. Add Duplicati to the stack. If upgrading an older installation, deploy the updated module so Duplicati sees the new read-only mount.
+1. Add Duplicati to the stack you want to protect. Each stack has its own export. If another stack already uses port 8200, the review shows a different server-only port. If upgrading an older installation, deploy the updated module so Duplicati sees the new read-only mount.
 2. Enable sharing in Backups and run a manual backup. The manager publishes a verified copy under `/mediabox/latest` inside Duplicati. Allow space for the local backup and a separate export while the previous export is still present.
 3. In Duplicati, create a backup job with **AES encryption**. Store the independent encryption passphrase and recovery details outside the server. Choose a destination on another machine or in remote storage. Use `/mediabox/latest/` as the source, including hidden files, metadata and empty directories.
 4. Schedule that job after the local backup normally finishes. Leave enough time to avoid overlapping jobs. Run it once and verify a restore into a separate folder. The manager reports local publication only. Check remote completion and retention in Duplicati.

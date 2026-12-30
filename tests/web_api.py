@@ -94,7 +94,11 @@ assert set(os.listdir(ROOT/'appdata/content'))=={'movies'}
 tip = next(app['tip'] for app in api.state()['apps'] if app['id']=='jellyfin')
 assert '/media/movies' in tip and '/media/tv' not in tip
 assert plan()['unchanged']
-assert api.state()['setup']=={'jellyfin':False}
+assert api.state()['setup']=={'jellyfin':False,'backups':False,'playback':False}
+api.job('action',dict(action='setup-task',task='playback',done=True))
+api.job('action',dict(action='setup-task',task='backups',done=True))
+assert api.state()['setup']=={'jellyfin':False,'backups':True,'playback':True}
+assert api.state()['backupPolicy']['frequency']=='off'
 api.job('action',dict(action='setup-task',task='jellyfin',done=True))
 assert api.state()['setup']['jellyfin']
 api.job('action',dict(action='setup-task',task='jellyfin',done=False))
@@ -128,6 +132,7 @@ assert player_started()==started
 rejected = api.request('plan',dict(config=other_tab),expected=(400,))
 assert 'Reload the page' in rejected['error']
 assert 'prowlarr' in api.state()['config']['services']
+assert api.state()['setup']['playback'] and not api.state()['setup']['prowlarr']
 rejected=api.request('plan',dict(collection='custom',config=dict(cfg,services=['prowlarr'])),expected=(400,))
 assert 'replacement' in rejected['error']
 replace=api.request('plan',dict(config=dict(cfg,services=['emby','prowlarr'])))

@@ -439,7 +439,8 @@ def apply(plan):
     require(addresses().get(HOST)==env['CIDR_ADDRESS'],'Network changed since preview.')
     if plan.get('move'):
         require(all(Path(p).is_dir() for p in plan['mounts']), 'Check the copied folders before switching storage.')
-    engine.deploy(env,APPS,old,origin=plan['origin'],planned=plan['mounts'],refresh=plan['refresh'])
+    engine.deploy(env,APPS,old,origin=plan['origin'],planned=plan['mounts'],refresh=plan['refresh'],
+                  legacy_revision=plan.get('legacyRevision'))
     backup_tools.revoke_removed(old,env)
     paused = stopped() & set(env['MEDIABOX_SERVICES'].split())
     if paused:

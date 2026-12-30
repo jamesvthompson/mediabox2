@@ -1,4 +1,5 @@
 """Exercise the shipped HTTPS API in the disposable Ubuntu guest of web_fresh.sh."""
+import hashlib
 import http.client
 import json
 import os
@@ -22,12 +23,16 @@ LEGACY_PATHS = dict(PATHS, DLDIR=str(MEDIA), MISCDIR=str(MEDIA/'misc'))
 def legacy_files():
     # tom472/mediabox writes plain .env entries and a Compose file without a state marker.
     return {
-        '.env': 'PMSTAG=public\nCIDR_ADDRESS=192.168.1.0/24\nPIAPASS=old-vpn-fixture\n'
+        '.env': f'PUID={os.getuid()}\nPGID={os.getgid()}\nPMSTAG=public\nCIDR_ADDRESS=192.168.1.0/24\nPIAPASS=old-vpn-fixture\n'
                 + ''.join(f'{key}={value}\n' for key, value in LEGACY_PATHS.items()),
         'docker-compose.yml': """services:
   sonarr:
     image: lscr.io/linuxserver/sonarr
     container_name: sonarr
+    ports: ['127.0.0.1:18989:8989']
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
     volumes:
       - './sonarr:/config'
       - '${DLDIR}/completed:/data/completed'
@@ -210,9 +215,61 @@ def missing(api):
     print('Missing disk blocked startup and left the unmounted folder empty')
 
 
+def original_sonarr(*args):
+    # Only run this known CI fixture. The production importer never runs legacy Compose.
+    fixture = legacy_files()
+    for path in ('.env', 'docker-compose.yml'):
+        assert (OLD/path).read_text() == fixture[path]
+    subprocess.run(['sudo', '-n', 'docker', 'compose', '-p', 'old-media', '-f',
+                    str(OLD/'docker-compose.yml'), *args], cwd=OLD, check=True, timeout=240)
+
+
+def sonarr(host, port, resource, data=None):
+    client = http.client.HTTPConnection(host, port, timeout=5)
+    try:
+        client.request('GET' if data is None else 'POST', '/api/v3/'+resource,
+                       None if data is None else json.dumps(data),
+                       {'X-Api-Key': SONARR_KEY.read_text(), 'Content-Type': 'application/json'})
+        reply = client.getresponse()
+        body = reply.read()
+        if reply.status in (502, 503) and data is None:
+            return None
+        assert reply.status in (200, 201), (resource, reply.status)
+        return json.loads(body)
+    finally:
+        client.close()
+
+
+def check_sonarr(host, port, seed=False):
+    info = wait_for(lambda: sonarr(host,port,'system/status'), 'Sonarr with original key')
+    assert info['instanceName'] == 'Sonarr Legacy TV'
+    if seed:
+        sonarr(host,port,'rootfolder',{'path':'/tv'})
+    assert [row['path'] for row in sonarr(host,port,'rootfolder')] == ['/tv']
+
+
+def original_inventory():
+    return {str(p.relative_to(OLD)): hashlib.sha256(p.read_bytes()).digest()
+            for p in OLD.rglob('*') if p.is_file()}
+
+
 def import_legacy(api):
     name = 'imported-tv'
     destination = ROOT/'appdata/projects'/name
+    # Seed a real database in the old project and prove that a live source is refused.
+    original_sonarr('up', '-d', 'sonarr')
+    try:
+        check_sonarr('127.0.0.1', 18989, seed=True)
+        live = api.request('state?stack='+name)
+        assert 'stop' in live['legacyInfo']['issue'].lower()
+        refused = api.request('plan', dict(stack=name, config=live['config'], legacy=str(OLD),
+                                            legacyServices=['sonarr']), expected=(400,))
+        assert 'stop' in refused['error'].lower() and not (destination/'sonarr').exists()
+    finally:
+        original_sonarr('stop', 'sonarr')
+    assert (OLD/'sonarr/sonarr.db').stat().st_size > 0
+    before = original_inventory()
+    print('Refused live legacy project and preserved a stopped Sonarr database for import')
     state = api.request('state?stack='+name)
     info = state['legacyInfo']
     assert not state['installed'] and not info['issue']
@@ -225,17 +282,7 @@ def import_legacy(api):
     assert all(app in ' '.join(plan['warnings']) for app in ('radarr', 'homer'))
     assert not (destination/'sonarr').exists()
     api.job('apply', {'id': plan['id']})
-    # Confirm Sonarr has actually loaded the original settings and accepts the original key.
-    def sonarr_ready():
-        client = http.client.HTTPConnection(api.host, 8989, timeout=5)
-        try:
-            client.request('GET', '/api/v3/system/status', headers={'X-Api-Key': SONARR_KEY.read_text()})
-            reply = client.getresponse()
-            return reply.status == 200 and json.loads(reply.read())['instanceName'] == 'Sonarr Legacy TV'
-        finally:
-            client.close()
-
-    wait_for(sonarr_ready, 'Sonarr with imported settings')
+    check_sonarr(api.host, 8989)
     installed = api.request('state?stack='+name)
     assert installed['installed'] and installed['project'] == name
     assert installed['config']['services'] == ['sonarr']
@@ -246,11 +293,23 @@ def import_legacy(api):
     for value in ('old-vpn-fixture', 'old-dashboard-fixture'):
         assert value not in json.dumps([state, plan, installed]) and value not in (destination/'.env').read_text()
     assert SONARR_KEY.read_text() not in json.dumps([state, plan, installed])
-    assert {str(p.relative_to(OLD)): p.read_text() for p in OLD.rglob('*') if p.is_file()} == legacy_files()
+    assert original_inventory() == before
     assert (MEDIA/'TVShows/existing.txt').read_text() == 'keep TV library'
     assert api.state()['config']['services'] == ['jellyfin']
-    SONARR_KEY.unlink()
     print('Imported only Sonarr into a separate stack and verified source files, paths and isolation')
+    # Exercise a return to the old project, keeping one writer at a time.
+    api.job('action', dict(stack=name, action='stop'))
+    assert original_inventory() == before
+    original_sonarr('start', 'sonarr')
+    try:
+        check_sonarr('127.0.0.1', 18989)
+    finally:
+        original_sonarr('stop', 'sonarr')
+    api.job('action', dict(stack=name, action='start'))
+    check_sonarr(api.host, 8989)
+    assert (MEDIA/'TVShows/existing.txt').read_text() == 'keep TV library'
+    SONARR_KEY.unlink()
+    print('Verified the original database after rollback and the imported stack after switching back')
 
 
 def main(stage):

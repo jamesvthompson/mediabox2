@@ -24,7 +24,7 @@ PATHS = {
     'immich': '/api/server/ping', 'tracearr': '/health',
 }
 POSTGRES = {'paperless', 'tracearr', 'immich'}
-GUEST_APPS = POSTGRES | {'gotify', 'scrutiny', 'filebrowser-quantum', 'dispatcharr', 'unpackerr',
+MARKER_APPS = POSTGRES | {'gotify', 'scrutiny', 'filebrowser-quantum', 'dispatcharr', 'unpackerr',
                          'paperless-office', 'syncthing', 'mealie', 'calibre-web-automated'}
 DOCKER = ['docker']
 
@@ -112,7 +112,7 @@ for key, path in [('PAPERLESS_TIKA_ENDPOINT','/version'),('PAPERLESS_TIKA_GOTENB
         print("STATE",service,data['State']['Status'],'restarts',data['RestartCount'])
         assert data['State']['Running'] and not data['RestartCount']
         if service in ('watchtower','tdarr-node'):
-            logs = subprocess.run(['docker','logs',cid],stdout=subprocess.PIPE,
+            logs = subprocess.run([*DOCKER,'logs',cid],stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT,timeout=10).stdout.lower()
             if service == 'watchtower':
                 assert b'schedul' in logs and b'level=fatal' not in logs
@@ -215,7 +215,7 @@ def manager_test(app, guest=False):
     db = 'paperless' if app=='paperless-office' else app
     if db in POSTGRES:
         postgres(db, "CREATE TABLE mb_restore_test (val text); INSERT INTO mb_restore_test VALUES ('before')")
-    elif app in GUEST_APPS:
+    elif app in MARKER_APPS:
         folder = data / app
         if app == 'syncthing':
             from xml.etree import ElementTree
@@ -245,14 +245,14 @@ def manager_test(app, guest=False):
     if db in POSTGRES:
         postgres(db, "UPDATE mb_restore_test SET val='after'")
         assert postgres(db, 'SELECT val FROM mb_restore_test') == 'after'
-    elif app in GUEST_APPS:
+    elif app in MARKER_APPS:
         marker.write_text('after')
     api.job('action',dict(action='restore',snapshot=snapshot['id']))
     assert settings.read_env(data/'.env')==env and not api.state()['issues']
     ready(app,model)
     if db in POSTGRES:
         assert postgres(db, 'SELECT val FROM mb_restore_test') == 'before'
-    elif app in GUEST_APPS:
+    elif app in MARKER_APPS:
         assert marker.read_text() == 'before'
         if app == 'syncthing':
             assert docker('exec', running()['filebrowser-quantum'], 'cat', '/srv/Shared/.mb-restore-test') == 'before'
@@ -273,7 +273,7 @@ if __name__ == '__main__':
     app = sys.argv[1]
     guest = sys.argv[2:] == ['--guest']
     if guest:
-        if (app not in GUEST_APPS or os.getenv('MB_FRESH_GUEST') != '1' or os.getuid() == 0
+        if (app not in settings.public(settings.catalog()) or os.getenv('MB_FRESH_GUEST') != '1' or os.getuid() == 0
                 or Path('/var/lib/cloud/data/instance-id').read_text().strip() != 'mediabox-web-test'):
             raise SystemExit('Disposable Ubuntu test VM required.')
         DOCKER = ['sudo', '-n', 'docker']

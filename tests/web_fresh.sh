@@ -144,12 +144,16 @@ fi
 if [[ -n $app ]]; then
     smoke=tests/catalog_smoke.py
     if [[ $app == gluetun || $app == tailscale ]]; then smoke=tests/network_smoke.py; fi
-    tar -C "$src" --exclude=__pycache__ -cf - lib modules compose.base.yml tests/web_guest.py "$smoke" |
+    tar -C "$src" --exclude=__pycache__ -cf - lib modules compose.base.yml tests/web_guest.py tests/vpn_smoke.py "$smoke" |
         guest 'mkdir src && tar -C src -xf -'
-    if [[ $smoke == tests/network_smoke.py ]]; then
-        if [[ $app == gluetun ]]; then guest 'test -c /dev/net/tun || sudo -n modprobe tun'; fi
+    if [[ $app == gluetun || $app == *vpn ]]; then
+        guest 'test -c /dev/net/tun || sudo -n modprobe tun'
+    fi
+    if [[ $smoke == tests/network_smoke.py || $app == *vpn ]]; then
+        extra=
+        if [[ $app == *vpn ]]; then extra=--guest; fi
         # Limit socket access to this test process on the disposable guest.
-        guest "cd src && sudo -n setpriv --reuid=ubuntu --regid=ubuntu --groups=docker env HOME=/home/ubuntu MB_FRESH_GUEST=1 python3 -u $smoke '$app'"
+        guest "cd src && sudo -n setpriv --reuid=ubuntu --regid=ubuntu --groups=docker env HOME=/home/ubuntu MB_FRESH_GUEST=1 python3 -u $smoke '$app' $extra"
     else
         guest "cd src && MB_FRESH_GUEST=1 python3 -u $smoke '$app' --guest"
     fi
