@@ -1,6 +1,6 @@
 /* Mediabox ships one local stylesheet and uses the device's own fonts. */
 :root {
-  color-scheme:light;
+  color-scheme:only light;
   --surface:#fff;
   --paper:#f5f6fb;
   --ink:#181e38;
@@ -491,7 +491,6 @@ dialog .actions { border-top:1px solid var(--line); padding-top:20px }
 .download-group .preset { padding:16px 19px; gap:10px }
 .download-group .mark { width:33px; height:33px }
 .included { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 26px; margin-top:13px }
-.included>div { display:flex; align-items:center; gap:12px }
 .included .mark { width:36px; height:36px }
 #project-summary:not(:empty) { padding:4px 24px; border:1px solid var(--line); background:white; box-shadow:var(--shadow); border-radius:16px }
 #project-summary section { padding:20px 0 }
@@ -575,7 +574,7 @@ dialog .actions { border-top:1px solid var(--line); padding-top:20px }
 .dashboard header>div { display:flex; align-items:center; gap:12px; padding-block:14px }
 .dashboard .brand { margin-right:auto }
 .dashboard header .tool { color:#e2e5fc }
-.dashboard header .tool:hover,.dashboard summary:hover,.dashboard details[open]>summary { color:var(--accent); background:#ffffff10; border-color:transparent }
+.dashboard header .tool:hover,.dashboard header summary:hover,.dashboard header details[open]>summary { color:var(--accent); background:#ffffff10; border-color:transparent }
 .dashboard header :focus-visible { outline-color:var(--accent) }
 .dashboard main { padding-block:15px max(40px,env(safe-area-inset-bottom)) }
 .dashboard .bar { gap:8px }
@@ -672,3 +671,22 @@ dialog .actions { border-top:1px solid var(--line); padding-top:20px }
   .setup-row .buttons { justify-content:flex-start }
   .budget b { font-size:1.05rem }
 }
+
+/* Pair the dashboard text with an opaque surface, including embedded previews. */
+body,.shell.dashboard,.dashboard main { color:var(--ink); background:var(--paper) }
+.dashboard main .row,#media-checklist,.dashboard main .panel,dialog { background:var(--surface); color:var(--ink) }
+.dashboard main .row p,#media-checklist li,#media-checklist li::marker { color:#374260 }
+.dashboard main>.row,#media-checklist { border:1px solid var(--line); border-radius:var(--round); padding:16px; margin-top:14px }
+#media-checklist summary { color:#382c9c }
+#media-checklist summary:hover,#media-checklist[open]>summary { color:#30248c; background:var(--tint) }
+::selection { color:white; background:#3930a2 }
+.pick-app { display:flex; align-items:center; gap:10px; cursor:pointer; padding:6px; border-radius:9px }
+.pick-app:hover,.pick-app:focus-within { background:var(--tint) }
+.pick-app input { flex:none; width:19px; height:19px; accent-color:var(--primary) }
+.pick-app small,.category-label { display:block; color:#46516d; line-height:1.45 }
+.required-by:not(:empty) { font-weight:600 }
+#review-list { max-height:43vh; max-height:43dvh; overflow:auto; margin-block:12px; padding-right:5px }
+#review-list .included { grid-template-columns:1fr; gap:4px; margin-top:4px }
+#review-list h2 { font-size:.95rem; color:#46516d; margin:14px 0 4px }
+#review-status { color:var(--ink); font-weight:600 }
+#review-search { width:100% }

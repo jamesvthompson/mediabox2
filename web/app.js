@@ -768,17 +768,35 @@ const classicTools={
 };
 const isClassic=id=>Object.hasOwn(classicTools,id);
 const catalogApps=()=>state.apps.filter(a=>a.risk!=='legacy'||a.selected);
+const appGroups=[
+  ['Media players',['plex','jellyfin','emby']],
+  ['Live TV',['dispatcharr','tunarr']],
+  ['Music & books',['audiobookshelf','komga','calibre-web-automated','navidrome']],
+  ['Library automation',['sonarr','radarr','lidarr','sickchill','headphones','couchpotato','bazarr','profilarr','cleanuparr','maintainerr']],
+  ['Requests & invites',['seerr','overseerr','jellyseerr','ombi','requestrr','wizarr']],
+  ['Search & indexers',['jackett','nzbhydra2','prowlarr','byparr','flaresolverr']],
+  ['Downloads',['autobrr','delugevpn','metube','nzbget','qbittorrentvpn','sabnzbd','tubesync','unpackerr']],
+  ['Media conversion',['fileflows','tdarr-node','tdarr']],
+  ['Watch history & stats',['watchstate','tautulli','tracearr']],
+  ['Photos, recipes & documents',['immich','mealie','paperless','paperless-office']],
+  ['Files & backups',['duplicati','filebrowser-quantum','filebrowser','minio','syncthing']],
+  ['Network & VPN',['tailscale','speedtest','gluetun']],
+  ['Monitoring & alerts',['dozzle','glances','gotify','netdata','scrutiny','uptimekuma']],
+  ['Server tools',['portainer','watchtower','sqlitebrowser']]
+];
+const categories=new Map(appGroups.flatMap(([title,ids])=>ids.map(id=>[id,title])));
+const categoryOf=a=>categories.get(a.id)||a.category;
 function catalogCards(setup=false) {
   const ids=setup?draft.config.services:state.config.services;
   const choices=catalogApps().filter(a=>!setup||draft.preset!=='private'||state.remotePorts?.[a.id]);
-  const groups=[...new Set(choices.map(a=>a.category))].sort();
+  const groups=[...new Set(choices.map(categoryOf))].sort();
   const rows=choices.map(a=>{
     const id=esc(a.id), included=ids.includes(a.id);
     const risk=a.risk==='legacy'?'Legacy':a.risk==='admin'?'Administrative':'';
     const desc=classicTools[a.id]||a.description?.replace(a.name+' - ','');
-    return `<article class="app-card" data-classic="${isClassic(a.id)}" data-filter="${esc([a.id,a.name,a.description,desc,isClassic(a.id)?'legacy classic original mediabox':''].join(' ').toLowerCase())}" data-group="${esc(a.category)}" data-installed="${included}">
+    return `<article class="app-card" data-classic="${isClassic(a.id)}" data-filter="${esc([a.id,a.name,a.description,desc,categoryOf(a),isClassic(a.id)?'legacy classic original mediabox':''].join(' ').toLowerCase())}" data-group="${esc(categoryOf(a))}" data-installed="${included}">
       ${mark(a)}<div class="app-meta"><div class="inline"><b>${esc(a.name)}</b>${risk?`<small class="risk">${risk}</small>`:''}</div>
-      <p>${esc(desc)}</p>${supportWarning(a.id)?`<small class="risk">${esc(supportWarning(a.id))}</small>`:''}${included&&!setup?appStatus(a):''}</div>
+      <small class="category-label">${esc(categoryOf(a))}</small><p>${esc(desc)}</p>${supportWarning(a.id)?`<small class="risk">${esc(supportWarning(a.id))}</small>`:''}${included&&!setup?appStatus(a):''}</div>
       ${setup?`<label class="check"><input type="checkbox" aria-label="Select ${esc(a.name)}" name="app" value="${id}" ${included?'checked':''}></label>`:
          (included?btn('app','Manage','','',a.id):btn('add','Add','plus','',a.id))}
       </article>`;
@@ -1259,6 +1277,7 @@ function beginSetup(key) {
   const preset=presets[key];
   if (key!==draft.preset) {
     draft.preset=key;
+    draft.explicitApps=null;
     draft.features=[...(preset.features||[])];
     draft.level=key==='live'?'advanced':'recommended';
     draft.savedExtras=null;
@@ -1495,24 +1514,95 @@ function clientStatus() {
   $('#continue-client').disabled=missingClient();
   $('#step-note').textContent=missingClient()?'Choose a downloader or skip this step.':nameOf(draft.client);
 }
+function appChecklist(ids,selectedIds,name) {
+  const groups=new Map();
+  for (const id of ids) {
+    const group=categoryOf(idOf(id));
+    if (!groups.has(group)) groups.set(group,[]);
+    groups.get(group).push(id);
+  }
+  return [...groups].map(([title,keys])=>`<section><h2>${esc(title)}</h2><div class="included">${keys.map(id=>{
+    const a=idOf(id);
+    const desc=appRoles[id]||a.description.replace(a.name+' - ','');
+    return `<label class="pick-app" data-filter="${esc([id,a.name,title,desc].join(' ').toLowerCase())}">
+      <input type="checkbox" name="${name}" value="${esc(id)}" ${selectedIds.includes(id)?'checked':''}>
+      ${mark(a)}<span><b>${esc(a.name)}</b><small>${esc(desc)}</small><small class="required-by"></small></span>
+    </label>`;
+  }).join('')}</div></section>`).join('');
+}
+function syncChoices(inputs,ids) {
+  for (const input of inputs) {
+    const parents=ids.filter(id=>idOf(id)?.depends?.includes(input.value));
+    input.checked=ids.includes(input.value);
+    input.disabled=!!parents.length;
+    input.title=parents.length?'Required by '+joinNames(parents):'';
+    const note=input.closest('.pick-app')?.querySelector('.required-by');
+    if (note) note.textContent=input.title;
+  }
+}
 function projectSummary(ids) {
-  const groups=[
-    ['Playback',[...playerApps,'watchstate']],
-    ['Library & downloads',['sonarr','sickchill','radarr','profilarr','prowlarr','jackett','nzbhydra2',...Object.keys(clientChoices)]],
-    ['Requests & subtitles',['seerr','ombi','requestrr','bazarr']],
-    ['Music & books',['navidrome','audiobookshelf']],
-    ['TV channels',['dispatcharr','tunarr']],
-    ['Monitoring',['uptimekuma','dozzle','gotify','scrutiny','tracearr']]
-  ];
-  const listed=new Set(groups.flatMap(([,keys])=>keys));
-  groups.push(['Other apps',ids.filter(id=>!listed.has(id))]);
-  return groups.map(([title,keys])=>{
-    const items=keys.filter(id=>ids.includes(id));
-    if (!items.length) return '';
-    return `<section><h2>${title}</h2><div class="included">${items.map(id=>`<div>
-      ${mark(idOf(id))}<span><b>${esc(nameOf(id))}</b><small>${esc(appRoles[id]||idOf(id).description.replace(nameOf(id)+' - ',''))}</small></span>
-    </div>`).join('')}</div></section>`;
-  }).join('');
+  draft.shown=[...new Set([...(draft.shown||[]),...ids])];
+  return appChecklist(draft.shown,ids,'summary-app');
+}
+function editReview() {
+  const initial=draft.config.services;
+  const choices=new Set(draft.explicitApps||initial);
+  const others=catalogApps().map(a=>a.id).filter(id=>!initial.includes(id));
+  modal('Edit apps',`<input id="review-search" type="search" placeholder="Search all apps or categories" aria-label="Search all apps or categories">
+    <div id="review-list">
+      ${appChecklist(initial,initial,'review-app')}
+      <details id="other-apps"><summary>Add other apps</summary>${appChecklist(others,initial,'review-app')}</details>
+      <p id="no-matches" hidden>No matching apps.</p>
+    </div>
+    <p role="status" id="review-status"></p>
+    <div class="actions">${btn('close','Cancel')}<button type="button" class="primary" id="update-review">Update review</button></div>`);
+  const search=$('#review-search'), more=$('#other-apps'), save=$('#update-review');
+  const inputs=$$('[name=review-app]');
+  search.oninput=()=>{
+    const query=search.value.trim().toLowerCase();
+    if (query) more.open=true;
+    for (const label of $$('#review-list label')) label.hidden=!label.dataset.filter.includes(query);
+    for (const group of $$('#review-list section')) group.hidden=!group.querySelector('label:not([hidden])');
+    more.hidden=!more.querySelector('section:not([hidden])');
+    $('#no-matches').hidden=!!$('#review-list section:not([hidden])');
+  };
+  function refreshChoices() {
+    const ids=withDependencies(choices);
+    syncChoices(inputs,ids);
+    const conflict=incompatible(ids)[0];
+    const problem=!ids.length?'Choose at least one app.':
+      mediaPreset(draft.preset)&&!ids.some(id=>playerApps.includes(id))?'Choose Plex, Jellyfin or Emby.':
+      needsClient()&&!ids.some(id=>Object.hasOwn(clientChoices,id))?'Choose a downloader.':
+      ids.includes('tailscale')&&!ids.some(id=>state.remotePorts?.[id])?'Choose an app to reach privately.':
+      conflict?nameOf(conflict.a)+' conflicts with '+nameOf(conflict.b)+'. Choose one.':'';
+    $('#review-status').textContent=problem||`${ids.length} app${ids.length===1?'':'s'} selected`;
+    save.disabled=!!problem;
+    const paths=pathKeys(initial);
+    const foldersChanged=[...pathKeys(ids)].some(k=>!paths.has(k))||
+      (ids.includes('plex')&&!initial.includes('plex'))||
+      (ids.some(id=>encoderApps.includes(id))&&!initial.some(id=>encoderApps.includes(id)));
+    save.textContent=foldersChanged?'Choose folders':'Update review';
+    save.onclick=()=>perform(()=>{
+      if (problem) return;
+      draft.explicitApps=[...choices];
+      draft.config.services=ids;
+      if (!ids.includes(draft.client)) draft.client=ids.find(id=>Object.hasOwn(clientChoices,id))||'';
+      dismiss();
+      if (draft.trail.at(-1)==='storage'&&!pathKeys(ids).size) draft.trail.pop();
+      if (foldersChanged&&draft.trail.at(-1)!=='storage') return wizardStep('storage');
+      setup();
+      if (foldersChanged) return focusMain();
+      draft.explicitApps=[...choices];
+      draft.config.services=ids;
+      return review(draft);
+    });
+  }
+  for (const input of inputs) input.onchange=()=>{
+    if (input.checked) choices.add(input.value);
+    else choices.delete(input.value);
+    refreshChoices();
+  };
+  refreshChoices();
 }
 function setup() {
   if (pending(latest())) {
@@ -1537,8 +1627,14 @@ function setup() {
     return;
   }
   if (view!=='configure') return chooseStack(view);
+  if (draft.explicitApps) {
+    draft.config.services=draft.explicitApps;
+    draft.explicitApps=null;
+  }
+  draft.shown=[];
   const p=presets[draft.preset];
   const body=`<div id="project-summary"></div>
+    ${['custom','private'].includes(draft.preset)?'':`<div class="buttons">${btn('browse-apps','Add other apps','plus')}</div>`}
     ${p.optional?`<fieldset class="service-options extras"><legend>Optional features</legend>
       ${Object.entries(p.optional).map(([id,title])=>check('option',title,draft.config.services.includes(id),id)).join('')}
       ${p.optional['paperless-office']?'<p>We’ll manage Apache Tika and Gotenberg for you. Leave this off for scans and PDFs.</p>':''}</fieldset>`:''}
@@ -1562,6 +1658,7 @@ function countSelected() {
     omitted.length?'Your custom list leaves out '+joinNames(omitted)+'. Some features may need these apps.':
     count?joinNames(resolved):'Choose at least one app below.';
   if (draft.preset!=='custom') $('#project-summary').innerHTML=projectSummary(resolved);
+  syncChoices($$('[name=app],[name=option],[name=summary-app]'),resolved);
   $('#selection-names').textContent=names;
   $('#selection-count').textContent=`${count} app${count===1?'':'s'} selected`;
   const missingShare=resolved.includes('tailscale')&&!resolved.some(id=>state.remotePorts?.[id]);
@@ -1571,7 +1668,8 @@ function countSelected() {
   $('#choose-storage').innerHTML=(pathKeys(resolved).size?'Choose folders':'Review setup')+' '+icon('right');
 }
 function selectApps(el) {
-  const services=new Set(draft.config.services);
+  const services=new Set(draft.explicitApps||draft.config.services);
+  draft.explicitApps=null;
   if (el.name==='client') {
     services.delete(draft.client);
     draft.client=el.value;
@@ -1583,8 +1681,8 @@ function selectApps(el) {
   if (el.name==='client') return clientStatus();
   if (!services.has(draft.client)) draft.client=draft.config.services.find(id=>Object.hasOwn(clientChoices,id))||'';
   if (el.name==='tool') return featureStatus();
-  for (const input of $$('[name=app],[name=option]')) input.checked=services.has(input.value);
   countSelected();
+  if (el.name==='summary-app') document.querySelector('[name=summary-app][value="'+el.value+'"]')?.focus({preventScroll:true});
 }
 function wizardStep(step) {
   if (step) draft.trail.push(step);
@@ -1757,8 +1855,10 @@ async function requestPlan(secrets) {
     ['Libraries',before.enabledPaths,after.enabledPaths,ids=>ids.map(k=>folders[k]).join(', ')||'None']
   ].filter(([,old,value])=>JSON.stringify(old)!==JSON.stringify(value))
    .map(([title,old,value,format])=>`<div class="diff"><b>${title}</b><span>${esc(format(old))} → ${esc(format(value))}</span></div>`).join('');
-  modal('Review changes',`<p>${esc(plan.summary)}</p>${diff}${settings}${budget}
-    ${plan.autoConnect?`<div class="managed">${check('autoConnect','Connect supported apps after installation',true)}
+  modal('Review changes',`<p>${esc(plan.summary)}</p>${diff}
+    ${proposed===draft&&draft.preset&&!state.installed&&!proposed.legacy?btn('edit-review','Edit apps','plus'):''}
+    ${settings}${budget}
+    ${plan.autoConnect?`<div class="managed">${check('autoConnect','Connect supported apps after installation',proposed.autoConnect??true)}
     <small>Add missing library folders and link Prowlarr or SABnzbd to Sonarr and Radarr. Existing settings stay in place. You can finish account sign-ins later.</small></div>`:''}
     ${managed.length?`<div class="managed"><b>Managed automatically</b><p>${esc(managed.join(' · '))}</p>
       <small>Starts, updates and backs up with the app. Only the main app appears on Home.</small></div>`:''}
@@ -2175,6 +2275,13 @@ async function handleClick(control) {
       } else change.update=op==='update'?[key]:[...c.services];
       return review(change,op==='add');
     }
+    case 'browse-apps':
+      $('#customize').open=true;
+      $('#search').focus();
+      return;
+    case 'edit-review':
+      draft.autoConnect=$('[name=autoConnect]')?.checked;
+      return editReview();
     case 'apply':
       if (Date.now()>expiry) throw new Error('This review has expired. Go back to check the plan again.');
       return enqueue('apply',{id:currentPlan.id,autoConnect:!!$('[name=autoConnect]')?.checked});
@@ -2186,10 +2293,15 @@ async function handleClick(control) {
       if (incompatible(withDependencies(draft.config.services)).length) throw new Error('Resolve the app conflict before continuing.');
       if (missingPlayer()) throw new Error('Choose Plex, Jellyfin or Emby to continue.');
       if (missingClient()) throw new Error('Choose a downloader to continue.');
+      draft.explicitApps??=[...draft.config.services];
       draft.config.services=withDependencies(draft.config.services);
       if (!pathKeys(draft.config.services).size) return review(draft);
       return wizardStep('storage');
     case 'back':
+      if (draft.explicitApps) {
+        draft.config.services=draft.explicitApps;
+        draft.explicitApps=null;
+      }
       readStorage($('#storage'),draft.config);
       readPerformance(new FormData($('#storage')),draft.config);
       return wizardStep();
@@ -2261,7 +2373,7 @@ document.addEventListener('change',event=>{
     playerStatus();
   }
   if (el.name==='feature') selectFeature(el);
-  if (['app','player','client','tool','option'].includes(el.name)) selectApps(el);
+  if (['summary-app','app','player','client','tool','option'].includes(el.name)) selectApps(el);
   if (el.matches('#stack-name input')) $('#stack-name summary span').textContent=el.value;
 });
 dialog.addEventListener('cancel',event=>{
