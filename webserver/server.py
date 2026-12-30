@@ -84,6 +84,8 @@ class Access:
         self.database = folder / 'auth.json'
         self.pairing = folder / 'pairing'
         self.credentials = {}
+        if self.database.is_symlink():
+            raise ValueError('Check the web credentials file. Links are not supported.')
         if self.database.exists():
             self.credentials = json.loads(self.database.read_bytes())
             if not self.credentials.get('admin', {}).get('hash'):
@@ -159,12 +161,15 @@ class Access:
                 check(verify(data.get('current'), self.credentials['admin']), 403,
                       'Check the current administrator password.')
                 updated = self.credentials.copy()
+                distinct = 'Choose different passwords for administrator and household access.'
                 if action == 'household':
                     if password == '':
                         updated.pop('household', None)
                     else:
+                        check(not matches(password, data['current']), 400, distinct)
                         updated['household'] = password_record(password)
                 elif action == 'password':
+                    check(not verify(password, self.credentials.get('household')), 400, distinct)
                     updated['admin'] = password_record(password)
                 else:
                     raise Rejected(404, 'Unknown operation.')
@@ -242,6 +247,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Referrer-Policy','same-origin')
+        self.send_header('Permissions-Policy','camera=(), microphone=(), geolocation=()')
         self.send_header('Content-Security-Policy', POLICY)
         self.send_header('Cross-Origin-Resource-Policy','same-origin')
         if cookie is not False:
@@ -302,7 +308,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 file = server.icons / path.path[7:]
                 check(file.is_file() and not file.is_symlink(), 404, 'Missing icon.')
                 return self.send(200, file.read_bytes(), 'image/png')
-        check(self.path.isascii() and (path.path in ('/api/browse','/api/state','/api/releases','/api/recovery','/api/diagnostics') or not path.query),
+        check(self.path.isascii() and (path.path in ('/api/browse','/api/state','/api/releases','/api/recovery','/api/diagnostics','/api/plex') or not path.query),
               400, 'Unexpected query.')
         access = server.access
         token = self.token()
@@ -314,7 +320,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             new = access.change(path.path[5:], data, self.client_address[0], token, csrf)
             return self.json(200, access.session(new), new)
 
-        allowed = ('/api/plan','/api/apply','/api/action') if post else ('/api/state','/api/browse','/api/regions','/api/stacks','/api/releases','/api/recovery','/api/diagnostics')
+        allowed = ('/api/plan','/api/apply','/api/action') if post else ('/api/state','/api/browse','/api/regions','/api/stacks','/api/releases','/api/recovery','/api/diagnostics','/api/plex')
         check(path.path in allowed, 404, 'Unknown path.')
         check(session['role'], 401, 'Sign in again.')
         check(session['role'] == 'admin' or path.path == '/api/state', 403,

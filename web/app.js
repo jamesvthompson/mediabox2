@@ -82,6 +82,25 @@ function notice(text) {
   $('#notice').textContent=text;
   noticeTimer=setTimeout(()=>$('#notice').textContent='',4200);
 }
+// Match the manager's public errors only. Never infer commands from log output.
+function nextStep(message) {
+  if (session?.role!=='admin') return '';
+  if (/storage changed|paths changed|storage is missing|mount changed|mount the media disk|pool membership changed|pool member mount/i.test(message))
+    return 'Reconnect the original drives at their saved paths. Check the folders in Storage before restarting any apps.';
+  if (/disk full|insufficient free space|no space left/i.test(message))
+    return 'Free space on the affected drive. Keep a verified backup and check available space before retrying.';
+  if (/cannot write to|cannot read |check permissions for|permission denied|read-only file system/i.test(message))
+    return 'Check the folder owner and the server account’s access. Grant only the permissions this app needs.';
+  if (/port is already in use|duplicate published port|address already in use/i.test(message))
+    return 'Choose a different port in the review screen if available, or identify the service using it before making changes.';
+  if (/unable to download the selected images|docker pull failed/i.test(message))
+    return 'Check that the server can reach the image registry and has enough free space. Retry once access is restored.';
+  if (/docker \w+ failed|worker restarted|could not complete the operation/i.test(message))
+    return 'Check that Docker is running on the server. Refresh the stack and check which apps are running before retrying.';
+  if (/legacy app directory|legacy.*(running|stop)|stop.*legacy/i.test(message))
+    return 'Verify the source folders and a current backup. Stop the old containers before importing and keep the original data intact.';
+  return '';
+}
 function error(text) {
   const root=dialog.open?dialog:app;
   $('#error')?.remove();
@@ -90,7 +109,8 @@ function error(text) {
   el.className='alert error';
   el.setAttribute('role','alert');
   el.tabIndex=-1;
-  el.textContent=text;
+  const tip=nextStep(text);
+  el.textContent=tip?text+'\n\n'+tip:text;
   ($('[data-errors]',root)||root).prepend(el);
   el.focus();
 }
@@ -266,7 +286,7 @@ const actionNames = {
   start:'Start',stop:'Stop',restart:'Restart',logs:'View logs',doctor:'Run diagnostics',
   benchmark:'Measure performance',backup:'Create backup',backups:'Check backup space',restore:'Restore backup',
   'gpu-test':'Test encoder','vpn-check':'Check VPN',connect:'Connect apps',probe:'Check connections',
-  'storage-check':'Check storage',jellyfin:'Set up Jellyfin',apply:'Apply changes',install:'Install apps',
+  'storage-check':'Check storage','plex-claim':'Claim Plex',jellyfin:'Set up Jellyfin',apply:'Apply changes',install:'Install apps',
   update:'Update apps',import:'Import server',forget:'Forget stack',deploy:'Deploy stack',register:'Register stack'
 };
 const jobTitle = j => [actionNames[j.action]||j.action,j.stack&&j.stack!==stack?j.stack:''].filter(Boolean).join(' · ');
@@ -319,7 +339,8 @@ async function refresh(initial=false,silent=false) {
 }
 function issueBanner() {
   if (!state.issues?.length) return '<div id="issues" hidden></div>';
-  return `<div id="issues" class="alert" role="alert">${icon('warning')}<div><b>Needs attention</b>${listText(state.issues)}</div></div>`;
+  const tips=[...new Set(state.issues.map(nextStep).filter(Boolean))];
+  return `<div id="issues" class="alert" role="alert">${icon('warning')}<div><b>Needs attention</b>${listText(state.issues)}${tips.map(tip=>`<p>${esc(tip)}</p>`).join('')}</div></div>`;
 }
 function jobBanner() {
   const j=latest();
@@ -333,11 +354,15 @@ function jobBanner() {
 function showJob(id) {
   const j=state.jobs.find(row=>String(row.id)===id);
   if (!j) return;
+  const failed=j.status==='failed';
+  const diagnostics=failed && catalogScope() && state.installed && (!j.stack || j.stack===stack);
+  const tip=failed && (nextStep(j.message) || (diagnostics?'Run diagnostics to check Docker and your apps. You can also download a report in Maintenance.':'Check the stack status and the task details before retrying.'));
   modal(jobTitle(j),`<p>${esc(jobLabel(j))} · ${esc(when(j.started))}</p>
     ${j.message?`<p>${esc(j.message)}</p>`:''}
-    ${j.output?`<pre>${esc(j.output)}</pre>`:''}
+    ${tip?`<div class="hint"><b>What to try</b><p>${esc(tip)}</p></div>`:''}
+    ${j.output?(failed?details('Task details',`<pre>${esc(j.output)}</pre>`):`<pre>${esc(j.output)}</pre>`):''}
     ${pending(j)?'<p>Work continues if you close this window. Refresh to see the latest status.</p>':''}
-    <div class="actions">${btn('close','Close')}${pending(j)?btn('refresh-job','Refresh','refresh','primary',id):''}</div>`);
+    <div class="actions">${btn('close','Close')}${diagnostics?btn('action','Run diagnostics','activity','','doctor'):''}${pending(j)?btn('refresh-job','Refresh','refresh','primary',id):''}</div>`);
 }
 async function enqueue(path, data) {
   const job=await api(path,path==='action'?{...data,stack,...(page==='compose'?{kind:'compose'}:{})}:data);
@@ -373,10 +398,50 @@ function launchUrl(a) {
     return url.href;
   } catch {return '';}
 }
+function tunnelPort(a) {
+  if (session.role!=='admin' || !a?.selected || !a.local || !healthy(a)) return '';
+  const port=/^https?:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/(?:filebrowser\/)?$/.exec(a.url)?.[1];
+  return port>=1024 && port<=65535 && a.published?.includes('local:'+port+'/tcp') ? port : '';
+}
+function privateAccess(id) {
+  const a=idOf(id), port=tunnelPort(a), host=state.host;
+  // Use only the server the browser is connected to and its declared loopback binding.
+  if (!port || host!==location.hostname || !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host))
+    return error('Check the server address and refresh the app status before opening a tunnel.');
+  modal('Open '+a.name,`<p>This app stays private on the server. If you’re browsing on the server, use the link below directly.</p>
+    <h3>From another computer</h3>
+    <p>Use an account with SSH access to ${esc(host)}. Enter your password only in your terminal.</p>
+    ${field('SSH username','sshUser','autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="ssh-status"')}
+    <textarea id="ssh-command" aria-label="SSH command" readonly rows="3" placeholder="Enter your username to prepare the command."></textarea>
+    <div class="buttons"><button type="button" id="ssh-copy" disabled>Copy command</button><small role="status" id="ssh-status"></small></div>
+    <p>Run the command in a terminal on this computer. Verify the server identity, sign in and leave the terminal open. Press Ctrl+C to disconnect.</p>
+    ${details('On a phone or tablet',`<p>In an SSH app on this device, connect to ${esc(host)} and set up local forwarding. Bind 127.0.0.1 on port ${port} and forward to 127.0.0.1 on port ${port}. Keep the connection open.</p>`)}
+    <div class="actions"><a class="button primary" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">Open ${esc(a.name)} ${icon('external')}</a></div>
+    <small>Use ${esc(a.url)} only on the server or after the tunnel connects.</small>`);
+  const user=$('[name=sshUser]',dialog), command=$('#ssh-command'), copyButton=$('#ssh-copy'), feedback=$('#ssh-status');
+  user.addEventListener('input',()=>{
+    const valid=/^[A-Za-z_][A-Za-z0-9_.-]{0,31}$/.test(user.value);
+    user.setAttribute('aria-invalid',String(!!user.value && !valid));
+    command.value=valid?`ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:${port}:127.0.0.1:${port} ${user.value}@${host}`:'';
+    copyButton.disabled=!valid;
+    feedback.textContent=user.value && !valid?'Start with a letter or underscore. Use up to 32 letters, numbers, dots, hyphens or underscores.':'';
+  });
+  copyButton.addEventListener('click',async()=>{
+    try {
+      await navigator.clipboard.writeText(command.value);
+      feedback.textContent='Copied. Paste into your terminal.';
+    } catch {
+      command.focus();
+      command.select();
+      feedback.textContent='Copy the selected command manually.';
+    }
+  });
+}
 function launcher(a,url) {
   const open=url && (healthy(a) || (!a.status&&session.role==='household'));
   const name=`<span class="app-name">${esc(a.name)}</span>`;
-  const primary=`${mark(a)}<span class="app-meta">${name}${a.status?appStatus(a):''}</span>`;
+  const guide=tunnelPort(a)?btn('private-access','How to open','right','access',a.id):'';
+  const primary=`${mark(a)}<span class="app-meta">${name}${a.status?appStatus(a):''}${guide}</span>`;
   const label=a.local?'Server only':url?'Unavailable':'No web page';
   return `<article class="launch">${open?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" data-launch="${esc(a.id)}">${primary}${icon('external')}</a>`:
     `<div>${primary}<small>${esc(label)}</small></div>`}
@@ -388,7 +453,8 @@ function launcherSettings(apps) {
     <summary>${icon('settings')}Settings${icon('chevron')}</summary>
     <nav aria-label="Stack settings">
       <a href="${href('apps')}" data-do="catalog">${icon('plus')}Add apps</a>
-      ${btn('update-all','Update stack','refresh')}
+      ${btn('scan','Check for updates','refresh')}
+      ${state.updates?.changed.length?btn('update-changed','Review available updates','right'):btn('update-all','Update stack','refresh')}
       <a href="${href('apps')}">${icon('apps')}Manage apps <small>${running}/${apps.length} running</small></a>
       <a href="${href('storage')}">${icon('storage')}Storage <small>${esc(bytes(state.space?.free))} free</small></a>
       <a href="${href('maintenance')}">${icon('maintenance')}Maintenance <small>${backups} backup${backups===1?'':'s'}</small></a>
@@ -598,9 +664,10 @@ function setupSteps(all=false) {
     if (!a) return '';
     const target=id==='paperless-office'?(idOf('paperless')||a):a;
     const url=launchUrl(target);
-    const setup=id==='jellyfin'&&state.jellyfinNew&&healthy(a)?btn('jellyfin','Set up','right'):
+    const setup=id==='plex'&&healthy(a)?btn('plex-account','Plex account','right'):
+      id==='jellyfin'&&state.jellyfinNew&&healthy(a)?btn('jellyfin','Set up','right'):
       url&&healthy(target)?`<a class="button" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Set up ${icon('external')}</a>`:
-      btn('setup-app',target.local?'How to open':'View app','right','',target.id);
+      tunnelPort(target)?btn('private-access','How to open','right','',target.id):btn('setup-app','View app','right','',target.id);
     return row(a.name,a.tip||'Open the app and confirm it is ready.',setup,appStatus(a));
   }).join('');
 }
@@ -676,12 +743,14 @@ function appDialog(id) {
     ${id==='tailscale'&&remote.length?details('Shared on your private network',listText(remote)):''}
     ${id==='scrutiny'?`<p>${state.monitored?.length?'Monitoring '+esc(state.monitored.join(', ')):'No disks selected. Choose disks to start monitoring.'}</p>`:''}
     ${id==='gluetun'?'<p>For the first sign-in, read the temporary admin password in the gluetun-qbit container log on the server. Change it in qBittorrent.</p>':''}
-    ${a.local?`<p>Open <code>${esc(a.url)}</code> in a browser on the server or use a trusted SSH tunnel.</p>`:''}
+    ${a.local?'<p>This app is available only on the server or through a private SSH tunnel.</p>':''}
     <div class="buttons">${url&&healthy(a)?`<a class="button primary" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Open ${esc(a.name)}${icon('external')}</a>`:''}
+    ${tunnelPort(a)?btn('private-access','How to open','right','primary',id):''}
+    ${id==='plex'&&healthy(a)?btn('plex-account','Plex account','right'):''}
     ${id==='jellyfin'&&state.jellyfinNew&&healthy(a)?btn('jellyfin','Set up Jellyfin','right'):''}
     ${a.status==='running'?btn('stop','Stop','minus','',id)+btn('restart','Restart','refresh','',id):btn('start','Start','play','',id)}
     ${['tailscale','scrutiny','gluetun'].includes(id)?btn('app-options',id==='tailscale'?'Choose shared apps':id==='gluetun'?'VPN credentials':'Choose disks','settings','',id):''}
-    ${btn('logs','Logs','activity','',id)}${btn('update','Check for update','refresh','',id)}</div>
+    ${btn('logs','Logs','activity','',id)}${btn('update','Review update','refresh','',id)}</div>
     ${lastPlayer?'<p class="hint">To replace this media server, add another one to the stack first.</p>':''}
     <div class="actions">${lastPlayer?'':btn('remove','Remove application','minus','danger',id)}${btn('close','Close')}</div>`);
   showAdvice($('#app-advice'),[id]);
@@ -762,6 +831,11 @@ function readPools(form,c) {
 }
 const pathKeys=ids=>new Set(ids.flatMap(id=>idOf(id)?.folderKeys||[]));
 const playerApps=['plex','jellyfin','emby'];
+const plexChannels={latest:'Latest (default)',public:'Public · check on startup',beta:'Plex Pass · Beta'};
+function plexRelease(c) {
+  return `<label class="field">Plex release<select name="channel">${options(plexChannels,c.channel)}</select>
+    <small>For Plex Pass, claim the server after setup with a subscribed account. Restart Plex to check for beta releases.</small></label>`;
+}
 const encoderApps=['plex','jellyfin'];
 const optionalFolders=[...playerApps,'tdarr','tdarr-node','bazarr'];
 // Dated upstream releases for offline comparisons. A live release supersedes the snapshot.
@@ -1307,11 +1381,12 @@ function choosePlayers() {
     <div class="buttons">${Object.entries(playerTips).map(([key,[label]])=>btn('player-help',label,'','',key)).join('')}</div>
     <p id="player-tip" role="status">Choose the option that sounds like you for a suggestion.</p></details>`;
   wizardShell('Choose your player','This is where you’ll watch your movies and shows. Pick one or more to share the same library.',
-    help+choiceGroup('player',playerChoices)+levelPicker+adviceBox+nextBar('players','Choose add-ons'),setupBack());
+    help+choiceGroup('player',playerChoices)+`<div id="plex-release">${plexRelease(draft.config)}</div>`+levelPicker+adviceBox+nextBar('players','Choose add-ons'),setupBack());
   playerStatus();
 }
 function playerStatus() {
   const ids=draft.config.services.filter(id=>playerApps.includes(id));
+  $('#plex-release').hidden=!ids.includes('plex');
   $('#continue-players').disabled=!ids.length;
   $('#continue-players').innerHTML=(draft.level==='essential'?'Choose folders':'Choose add-ons')+' '+icon('right');
   $('#step-note').textContent=ids.length?joinNames(ids):'Select at least one player.';
@@ -1675,7 +1750,7 @@ async function requestPlan(secrets) {
     ['Shared apps',before.shared,after.shared,ids=>ids.map(nameOf).join(', ')||'None'],
     ['Backups',before.keep,after.keep,n=>n||'Keep all'],
     ['Encoder',before.gpu,after.gpu,String],
-    ['Plex release',before.channel,after.channel,String],
+    ['Plex release',before.channel,plan.plexChannel||before.channel,v=>plexChannels[v]],
     ['Shared parent',before.optimized,after.optimized,v=>v?'Enabled':'Disabled'],
     ['Libraries',before.enabledPaths,after.enabledPaths,ids=>ids.map(k=>folders[k]).join(', ')||'None']
   ].filter(([,old,value])=>JSON.stringify(old)!==JSON.stringify(value))
@@ -1704,7 +1779,7 @@ function performanceOptions(c) {
   const choices=[...new Set(['none',...(state.gpus||[]),c.gpu])];
   return `<div class="panel">${section('Playback','Software playback works without a GPU. Set up hardware encoding in your media app after installation.')}
     <div class="columns"><label class="field">Hardware acceleration<select name="gpu">${options(Object.fromEntries(choices.map(key=>[key,gpuLabels[key]||key])),c.gpu)}</select></label>
-    ${c.services.includes('plex')?`<label class="field">Plex release<select name="channel">${options({latest:'Latest',public:'Public',beta:'Beta'},c.channel)}</select></label>`:''}</div></div>`;
+    ${c.services.includes('plex')?plexRelease(c):''}</div></div>`;
 }
 function readPerformance(data,c) {
   c.gpu=data.get('gpu')||c.gpu;
@@ -1823,16 +1898,19 @@ function maintenance() {
   const installed=state.installed;
   const tests=installed?['doctor']:[];
   if (installed) {
-    tests.push('storage-check','benchmark','scan-updates');
+    tests.push('storage-check','benchmark');
     if (selected().some(a=>['plex','jellyfin'].includes(a.id))) tests.push('gpu-test');
     if (selected().some(a=>a.id.includes('vpn'))) tests.push('vpn-check');
     if (selected().some(a=>['sonarr','radarr','prowlarr','lidarr'].includes(a.id))) tests.push('probe','connect');
   }
   shell('Maintenance','Check server health and manage recovery.',
    `${installed?`<div class="panel">${section('Diagnostics','The report includes app status and task results. It excludes logs, paths, network details and credentials.',btn('diagnostics','Download report','document'))}
-    ${tests.map(actionRow).join('')}
+    ${tests.map(actionRow).join('')}</div>
+    <div class="panel" id="updates">${section('App updates','Checks the tags you use, including latest. Pinned tags stay on their current release line. No apps restart during a check.',btn('scan','Check for updates','refresh'))}
+    ${state.config.services.includes('plex')&&state.config.channel!=='latest'?'<p>Plex also checks for server releases on startup.</p>':''}
     ${state.updates?.checked?`<small>Last checked · ${esc(when(state.updates.checked))}</small>
-    <p>${state.updates.changed.length?'Updates available for '+esc(joinNames(state.updates.changed)): 'No new images found among checked apps.'}</p>
+    <p>${state.updates.changed.length?'Updates available for '+esc(joinNames(state.updates.changed)):state.updates.unknown.length?'No updates confirmed. Some checks were incomplete.':'All checked images are up to date.'}</p>
+    ${state.updates.changed.length?btn('update-changed','Review available updates','right','primary'):''}
     ${state.updates.unknown.length?warn('Could not check '+joinNames(state.updates.unknown)):''}`:''}</div>`:''}
     ${installed||snapshots?`<div class="panel">${section('Backups')}
       ${installed?scheduleSummary()+actionRow('backup')+actionRow('backups'):''}${snapshots||'<p>No backups yet.</p>'}</div>`:''}
@@ -1868,6 +1946,23 @@ function confirmAction(action,appId='',snapshot='') {
   }
   modal(title,`<p>${esc(wholeStack?(action==='start'?'This will start all installed apps, including any you stopped individually.':'This interrupts active sessions. The management page stays online.'):actions[action])}</p>${snapshot?warn(snapshot):''}
     <div class="actions">${btn('close','Cancel')}<button type="button" id="confirm-action" data-do="confirm" class="${action==='restore'?'danger':'primary'}">${esc(actionNames[action])}</button></div>`);
+}
+async function plexAccount() {
+  const info=await api(scoped('plex'));
+  const beta=state.config.channel==='beta';
+  const summary=`<p>${esc(plexChannels[state.config.channel])}${info.version?' · Server '+esc(info.version):''}</p>`;
+  if (info.claimed) {
+    return modal('Plex account',summary+`<p>This server is already linked. Manage the account in Plex.</p>
+      ${beta?'<p>Restart Plex to check for a Plex Pass release. Active streams will stop.</p>':''}
+      <div class="actions">${btn('close','Close')}${beta?btn('restart','Restart Plex','refresh','','plex'):''}</div>`);
+  }
+  modal('Claim Plex',summary+`<form id="plex-claim" autocomplete="off" method="post">
+    <p>Sign in at <a href="https://www.plex.tv/claim" target="_blank" rel="noopener noreferrer">plex.tv/claim ${icon('external')}</a> with the account that will own this server. Paste the temporary code here right away.</p>
+    ${field('Plex claim code','claimCode','required type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="134" placeholder="claim-…"')}
+    <small>Mediabox uses this code once. Keep your password and permanent account keys private.</small>
+    ${beta?'<p>After claiming, restart Plex to check for Plex Pass releases.</p>':''}
+    <div class="actions">${btn('close','Cancel')}${submit('Claim Plex')}</div></form>`);
+  $('#plex-claim').dataset.revision=info.revision;
 }
 function jellyfin() {
   const libraries={MOVIEDIR:'movies',TVDIR:'tv',MUSICDIR:'music'};
@@ -1958,6 +2053,12 @@ async function handleForm(form,submitter) {
       }
       return requestPlan(secrets);
     }
+    case 'plex-claim': {
+      const claimCode=data.get('claimCode').trim();
+      form.reset();
+      if (!/^claim-[A-Za-z0-9_-]{12,128}$/.test(claimCode)) throw new Error('Paste a fresh claim code from plex.tv/claim.');
+      return enqueue('action',{action:'plex-claim',claimCode,revision:form.dataset.revision});
+    }
     case 'jellyfin':
       return enqueue('action',{action:'jellyfin',username:data.get('username').trim(),password,libraries:data.getAll('libraries'),localOnly:data.has('localOnly')});
   }
@@ -2035,6 +2136,7 @@ async function handleClick(control) {
         showJob(key);
       }
       return;
+    case 'plex-account': return plexAccount();
     case 'jellyfin': return jellyfin();
     case 'regions': {
       const {regions}=await api('regions');
@@ -2044,12 +2146,22 @@ async function handleClick(control) {
       control.remove();
       return;
     }
+    case 'private-access': return privateAccess(key);
     case 'setup-app': case 'app': return appDialog(key);
     case 'app-options': return review({...edit(),options:key});
     case 'action': return confirmAction(key);
     case 'start': case 'stop': case 'restart': case 'logs': return confirmAction(op,key);
     case 'restore': return confirmAction('restore','',key);
     case 'confirm': return enqueue('action',task);
+    case 'scan':
+      if (page!=='maintenance') {
+        history.replaceState(null,'',href('maintenance'));
+        page='maintenance';
+      }
+      return enqueue('action',{action:'scan-updates'});
+    case 'update-changed':
+      if (!state.updates?.changed.length) throw new Error('Check for updates again.');
+      return review({...edit(),update:[...state.updates.changed]});
     case 'add': case 'remove': case 'update': case 'update-all': {
       const change=edit(), c=change.config;
       if (op==='add') c.services=withDependencies([...c.services,key]);
@@ -2140,6 +2252,7 @@ document.addEventListener('change',event=>{
     for (const input of $$('.path-input input,.path-input button,textarea',el.closest('.path'))) input.disabled=!el.checked;
   }
   if (el.name==='GLUETUN_PROVIDER') vpnFields();
+  if (el.name==='channel' && el.closest('#plex-release')) draft.config.channel=el.value;
   if (el.name==='level') {
     draft.level=el.value;
     $('.steps').outerHTML=setupProgress();

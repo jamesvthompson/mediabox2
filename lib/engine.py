@@ -66,6 +66,17 @@ def check_project(env, new=False):
                 'A different working directory owns this Docker project. Nothing changed.')
 
 
+def image_lock(image, refs):
+    """Match a pulled image to its own repository even when Docker lists several aliases."""
+    def repository(value):
+        name = re.sub(r':[^/]+$', '', value.split('@')[0]).removeprefix('docker.io/')
+        return name.removeprefix('library/')
+    matches = {ref for ref in refs or () if repository(ref)==repository(image)
+               and re.fullmatch(r'[\w./:-]+@sha256:[a-f0-9]{64}',ref)}
+    require(len(matches)==1, 'Cannot identify a unique digest for '+image+'. Check the local image and retry.')
+    return matches.pop()
+
+
 class Stack:
     def __init__(self, env, apps, lock=None):
         self.env = env
@@ -178,8 +189,7 @@ class Stack:
             image = model[name]['image']
             refs = json.loads(run(['docker','image','inspect','--format','{{json .RepoDigests}}',image],
                                   capture=True))
-            require(refs, f'No digest for {name}')
-            kept[name] = {'image':refs[0]}
+            kept[name] = {'image':image_lock(image,refs)}
         atomic(output, json.dumps({'services':kept}, indent=2)+'\n')
 
 

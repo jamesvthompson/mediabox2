@@ -30,6 +30,7 @@ import first_run
 import hardware
 import integrations
 import project
+import plex
 import recovery
 import releases
 import volumes
@@ -49,7 +50,7 @@ SHAREABLE = {'jellyfin','plex','emby','audiobookshelf','navidrome',
 STORAGE = ('enabledPaths','extra','optimized','members')
 ACTIONS = {'start','stop','restart','logs','doctor','benchmark','backup','backups',
            'restore','gpu-test','vpn-check','connect','jellyfin','probe','storage-check',
-           'setup-task','scan-updates','backup-policy','recover','manager-update','manager-rollback','retire-storage'}
+           'plex-claim','setup-task','scan-updates','backup-policy','recover','manager-update','manager-rollback','retire-storage'}
 SOCKET = Path('/run/mediabox/worker.sock')
 SNAPSHOT = re.compile(r'(?:auto-)?[0-9]{8}-[0-9]{6}-[a-z0-9_]{8}')
 plans = {}
@@ -391,6 +392,7 @@ def review(body):
     return dict(id='' if same else token,add=added,remove=removed,change=changed,services=ids,
                 paths=paths,ports=ports,access=access,resources=budget,autoConnect=link,
                 companions=[s for s in ids if s not in PUBLIC],updates=requested,
+                plexChannel=env['PMSTAG'] if 'plex' in ids else '',
                 unchanged=same,warnings=warnings,summary='No changes needed.' if same else
                 'Save settings without restarting applications.' if metadata else
                 'Start the new apps without stopping your existing services.' if incremental else
@@ -549,6 +551,8 @@ def action(body):
             old.call('up','-d','--wait','--wait-timeout','180',*names)
         save_pause(stopped()-set(resolve(names,APPS)))
         print('Started '+', '.join(names))
+    elif op=='plex-claim':
+        plex.claim(old,body)
     elif op=='jellyfin':
         setup_player(old,body)
     elif op=='storage-check':
@@ -581,7 +585,7 @@ def public_output(value, sensitive):
     for string in sensitive:
         if isinstance(string,str) and string:
             value = value.replace(string,'[hidden]')
-    value = re.sub(r'(?i)^.*(?:password|passphrase|api.?key|token|authorization|cookie|secret|bearer|credentials|://[^/ ]+@).*',
+    value = re.sub(r'(?i)^.*(?:password|passphrase|api.?key|token|authorization|cookie|secret|bearer|claim-[a-z0-9_-]{12,}|credentials|://[^/ ]+@).*',
                    '[private line omitted]',value,flags=re.M)
     return value[-16000:]
 
@@ -616,7 +620,7 @@ def execute(job, op, payload):
     with journal:
         job.update(status='running',message='Running')
     stream = io.StringIO()
-    sensitive = [payload.get('password'),payload.get('clientPassword')]
+    sensitive = [payload.get('password'),payload.get('clientPassword'),payload.get('claimCode')]
     try:
         with manager_upgrade.activity(op), contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
             if payload.get('kind')=='compose':
@@ -717,7 +721,7 @@ def dispatch(method,url,role,body):
         with stacks.scope(name):
             return view(role)
     require(role=='admin','Administrator required.')
-    if method=='GET' and route.path in ('/api/recovery','/api/diagnostics'):
+    if method=='GET' and route.path in ('/api/recovery','/api/diagnostics','/api/plex'):
         name = stacks.validate(query.get('stack',[stacks.DEFAULT])[0])
         require(not compose.record(name),'Choose a catalog stack.')
         with stacks.scope(name):
@@ -725,6 +729,9 @@ def dispatch(method,url,role,body):
                 return guidance.diagnostics(view(role))
             with gate:
                 require(not busy.is_set(),'Wait for the current task to finish.')
+                if route.path=='/api/plex':
+                    with project.locked():
+                        return plex.status(project.current(APPS))
                 return backup_tools.inspect(project_root(ROOT),query.get('snapshot',[''])[0])
     if method=='GET' and route.path=='/api/releases':
         args = parse_qs(route.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)

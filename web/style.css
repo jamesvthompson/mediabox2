@@ -187,6 +187,10 @@ meter::-webkit-meter-optimum-value { background:var(--primary) }
 .launch>a>.ico { margin-left:auto; color:var(--muted); width:16px }
 .launch>a:hover { color:var(--primary) }
 .launch>div>small { text-align:right; margin-left:auto }
+.launch .access { min-height:36px; padding:5px 0; border:0; box-shadow:none; color:var(--primary); text-align:left }
+.launch .access .ico { width:15px }
+#ssh-command { margin:10px 0 0; font: .94rem/1.5 ui-monospace,Menlo,Consolas,monospace; color:var(--ink); background:var(--paper); overflow-wrap:anywhere }
+#ssh-status { flex:1 1 150px }
 .app-meta { display:flex; flex-direction:column; align-items:flex-start; gap:4px }
 .app-name { font-size:1.02rem }
 .status { font-size:.82rem; font-weight:500; color:var(--muted); display:inline-flex; align-items:center; gap:6px }

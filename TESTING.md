@@ -41,7 +41,11 @@ python3 -m unittest ovpn.test_check -v
 
 Use disposable hosted runners for the installation suites. They create containers, start services and change test data. Keep personal credentials and real databases out of test fixtures.
 
+Plex tests cover all three image tags, Compose rendering, switching release channels, a running server's identity and rejection of invalid claim codes. Tests simulate account linking. Complete a real claim and verify the version on a subscribed test account separately. The Ubuntu guest also imports a populated copy of a stopped Jellyfin server, checking server, user and movie identifiers, watch history, original files and streamed bytes. The Sonarr test includes a saved tag.
+
 ## Sustained operation
+
+See [field testing](FIELD-TESTING.md) for the local hardware and migration checks and a monitor that includes the manager and player endpoints.
 
 On a dedicated test server, start the apps and confirm their health. Choose a period without planned restarts or scheduled backup pauses. From the reviewed checkout, run the following as an operator with local Docker access. Substitute the test stack names.
 

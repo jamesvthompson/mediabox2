@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import ssl
 import subprocess
 import sys
@@ -147,7 +148,7 @@ def jellyfin(host, path, auth='', body=None, video=False):
         client.close()
 
 
-def check_playback(host, first):
+def check_playback(host, first, *, mark_played=False):
     info = wait_for(lambda: jellyfin(host, '/System/Info/Public'), 'Jellyfin')
     assert info['StartupWizardCompleted']
     auth = 'MediaBrowser Client="Mediabox", Device="VM", DeviceId="ci-vm", Version="1.0"'
@@ -156,11 +157,18 @@ def check_playback(host, first):
     auth += ', Token="' + login['AccessToken'] + '"'
     if first:
         jellyfin(host, '/Library/Refresh', auth, {})
-    query = '/Items?Recursive=true&IncludeItemTypes=Movie&UserId=' + login['User']['Id']
+    user = login['User']['Id']
+    query = '/Items?Recursive=true&IncludeItemTypes=Movie&EnableUserData=true&UserId=' + user
     items = wait_for(lambda: jellyfin(host, query, auth)['Items'], 'Jellyfin library scan')
-    data = jellyfin(host, '/Videos/'+items[0]['Id']+'/stream.mp4?Static=true', auth, video=True)
+    movie = items[0]['Id']
+    if mark_played:
+        jellyfin(host, f'/Users/{user}/PlayedItems/{movie}', auth, {})
+        items = jellyfin(host, query, auth)['Items']
+        assert items[0]['UserData']['Played']
+    data = jellyfin(host, '/Videos/'+movie+'/stream.mp4?Static=true', auth, video=True)
     assert data == (MEDIA/'Movies/Mediabox Fixture (2026).mp4').read_bytes()
     print('Authenticated and streamed the original clip byte-for-byte')
+    return info['Id'], user, movie, items[0]['UserData']['Played']
 
 
 def install(api):
@@ -245,12 +253,20 @@ def check_sonarr(host, port, seed=False):
     assert info['instanceName'] == 'Sonarr Legacy TV'
     if seed:
         sonarr(host,port,'rootfolder',{'path':'/tv'})
+        sonarr(host,port,'tag',{'label':'legacy-family'})
     assert [row['path'] for row in sonarr(host,port,'rootfolder')] == ['/tv']
+    assert [row['label'] for row in sonarr(host,port,'tag')] == ['legacy-family']
 
 
 def original_inventory():
-    return {str(p.relative_to(OLD)): hashlib.sha256(p.read_bytes()).digest()
-            for p in OLD.rglob('*') if p.is_file()}
+    inventory = {}
+    for path in OLD.rglob('*'):
+        if path.is_symlink():
+            inventory[path.relative_to(OLD)] = os.readlink(path)
+        elif path.is_file():
+            with path.open('rb') as source:
+                inventory[path.relative_to(OLD)] = hashlib.file_digest(source, 'sha256').digest()
+    return inventory
 
 
 def import_legacy(api):
@@ -312,6 +328,37 @@ def import_legacy(api):
     print('Verified the original database after rollback and the imported stack after switching back')
 
 
+def import_player(api):
+    # Reuse only the disposable guest's populated, stopped server. Give the importer
+    # an independent copy in the original project layout, with one movie watched.
+    identity = check_playback(api.host, False, mark_played=True)
+    api.job('action', dict(stack='my-stack', action='stop'))
+    shutil.copytree(ROOT/'appdata/jellyfin', OLD/'jellyfin', symlinks=True)
+    with (OLD/'docker-compose.yml').open('a') as compose:
+        compose.write("""  jellyfin:
+    image: jellyfin/jellyfin
+    volumes:
+      - './jellyfin:/config'
+      - '${MOVIEDIR}:/media/movies:ro'
+""")
+    before = original_inventory()
+    name = 'imported-movies'
+    state = api.request('state?stack='+name)
+    assert not state['installed'] and 'jellyfin' in state['legacyInfo']['targets']
+    state['config']['enabledPaths'] = list(PATHS)
+    plan = api.request('plan', dict(stack=name, config=state['config'], legacy=str(OLD),
+                                   legacyServices=['jellyfin']))
+    assert plan['add'] == ['jellyfin'] and plan['paths']['MOVIEDIR'] == PATHS['MOVIEDIR']
+    api.job('apply', {'id': plan['id']})
+    installed = api.request('state?stack='+name)
+    assert installed['installed'] and not installed['jellyfinNew']
+    assert installed['config']['services'] == ['jellyfin']
+    assert check_playback(api.host, False) == identity
+    assert original_inventory() == before
+    assert PLAYER.read_text() not in json.dumps([state, plan, installed])
+    print('Imported Jellyfin retained server, account, movie and watched status with source unchanged')
+
+
 def main(stage):
     assert stage in ('fixture', 'install', 'reboot', 'missing', 'recovered')
     assert os.getuid() != 0 and Path('/var/lib/cloud/data/instance-id').read_text().strip() == 'mediabox-web-test'
@@ -342,6 +389,7 @@ def main(stage):
     check_playback(api.host, stage == 'install')
     if stage == 'recovered':
         import_legacy(api)
+        import_player(api)
         ADMIN.unlink()
 
 

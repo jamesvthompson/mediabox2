@@ -6,8 +6,9 @@ import subprocess
 import time
 
 
-def check(path):
-    image = re.search(r"^    image: (\S+)", path.read_text(), re.M)[1].replace(chr(36)+'{PMSTAG}', 'latest')
+def check(item):
+    path,channel = item
+    image = re.search(r"^    image: (\S+)", path.read_text(), re.M)[1].replace(chr(36)+'{PMSTAG}', channel)
     for delay in (0,5):
         time.sleep(delay)
         try:
@@ -22,6 +23,7 @@ def check(path):
 
 if __name__ == '__main__':
     files = sorted(p for p in Path('modules').glob('*.yml') if '-gpu' not in p.name)
+    files = [(p,c) for p in files for c in (('latest','public','beta') if p.stem=='plex' else ('latest',))]
     failed = []
     with ThreadPoolExecutor(max_workers=3) as pool:
         for module, success, info in pool.map(check,files):

@@ -16,10 +16,10 @@ import integrations
 from web_guest import Manager, ROOT
 
 
-def render(root, selected, gpu="none", preset=False):
+def render(root, selected, gpu="none", preset=False, channel='latest'):
     env = settings.defaults(root, "127.0.0.1", "127.0.0.0/8")
     env.update({k: "ci-dummy-value-2026" for k in settings.KEYS - env.keys()})
-    env.update(MB_STORAGE='{}', MEDIABOX_SERVICES=" ".join(selected), PLEX_GPU=gpu, JELLYFIN_GPU=gpu)
+    env.update(PMSTAG=channel, MB_STORAGE='{}', MEDIABOX_SERVICES=" ".join(selected), PLEX_GPU=gpu, JELLYFIN_GPU=gpu)
     args = ["docker", "compose", "-p", "mediabox", "-f", "compose.base.yml"]
     for name in selected:
         for file in hardware.fragments(env, name):
@@ -66,6 +66,8 @@ def render(root, selected, gpu="none", preset=False):
                 assert set(services[name]['networks']) == {'document-processing'}
             assert json.loads(result)['networks']['document-processing']['internal']
     if "plex" in services:
+        assert services['plex']['image']=='plexinc/pms-docker:'+channel
+        assert 'PLEX_CLAIM' not in services['plex'].get('environment',{})
         assert "ALLOWED_NETWORKS" not in services["plex"].get("environment", {})
 
 
@@ -83,6 +85,9 @@ def matrix(root):
             render(root, [name])
         else:
             render(root, settings.resolve([name, name], apps))
+        count += 1
+    for channel in ('public','beta'):
+        render(root, ['plex'], channel=channel)
         count += 1
     # Either the feature or its parent may be selected first.
     render(root, settings.resolve(['paperless', 'paperless-office'], apps))

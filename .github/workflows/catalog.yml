@@ -6,6 +6,7 @@ on:
     paths:
       - 'modules/*.yml'
       - 'lib/worker.py'
+      - 'lib/plex.py'
       - 'lib/settings.py'
       - 'lib/project.py'
       - 'manager/Dockerfile'
@@ -64,6 +65,8 @@ jobs:
                       selected.update({'delugevpn','qbittorrentvpn'})
                   if set(changed) & {'tests/network_smoke.py','lib/network_tools.py'}:
                       selected.update({'gluetun','tailscale'})
+                  if 'lib/plex.py' in changed:
+                      selected.add('plex')
                   if 'lib/advanced.py' in changed:
                       selected.update(advanced)
                   for app in public(apps):

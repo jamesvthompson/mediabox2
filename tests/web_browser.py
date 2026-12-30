@@ -257,7 +257,13 @@ def setup_choices(page):
     page.locator('#storage [data-do=back]').click()
     option('level','advanced').check()
     assert page.locator('.steps li').count()==4
+    assert not page.locator('#plex-release').is_visible()
     option('player','plex').check()
+    channel=page.locator('#plex-release select')
+    assert channel.input_value()=='latest'
+    channel.select_option('beta')
+    assert 'Plex Pass' in channel.locator('option:checked').inner_text()
+    check_width(page)
     players.click()
     page.locator('#extra-tools[open]').wait_for()
     assert page.locator('[data-tool=tracearr].suggested').count()==1
@@ -268,6 +274,7 @@ def setup_choices(page):
     option('client','gluetun').check()
     client.click()
     proceed.click()
+    assert page.locator('#storage [name=channel]').input_value()=='beta'
     page.locator('#review').click()
     page.locator('select[name=GLUETUN_PROVIDER]').select_option('proton-wg')
     assert option('client','gluetun').count()==0
@@ -549,9 +556,88 @@ def provision(page, admin, player):
     job(page, '#jellyfin button[type=submit]')
     assert not page.locator('#setup-jellyfin').count()
     verify_player(player)
+    private_access(page)
     page.locator('#logout').click()
     page.locator('#login').wait_for()
     page.close()
+
+
+def private_access(page):
+    stage('Opening private apps and checking next steps for a failed task')
+    # Exercise real catalog metadata without installing more apps or changing host ports.
+    endpoint = URL+'/api/state?stack=my-stack'
+    state = page.evaluate("async () => (await fetch('/api/state?stack=my-stack')).json()")
+    apps = {row['id']: row for row in state['apps']}
+    for name in ('mealie', 'filebrowser-quantum', 'calibre-web-automated', 'portainer'):
+        apps[name].update(selected=True, status='running', health='')
+    apps['plex'].update(selected=True, status='running', health='')
+    state['config']['channel']='beta'
+    state['updates']=dict(changed=['jellyfin'],unknown=[],checked='2026-01-01T12:00:00Z')
+    apps['portainer']['url'] = 'https://127.0.0.1:9443@invalid.example/'
+    apps['filebrowser-quantum'].update(url='http://127.0.0.1:8012/', published=['local:8012/tcp'])
+    state['jobs'] = [dict(id='failed-test', stack='my-stack', status='failed', action='start',
+                          message='Storage changed or missing at /mnt/library.', output='<b>details</b>')]
+    page.route(endpoint, lambda route: route.fulfill(json=state), times=1)
+    refresh = page.locator('[data-do=refresh]')
+    refresh.click()
+    page.locator('#job[data-key=failed-test]').click()
+    dialog = page.locator('#dialog')
+    assert 'Reconnect the original drives' in dialog.inner_text()
+    assert not dialog.locator('pre').is_visible()
+    dialog.locator('summary').click()
+    assert dialog.locator('pre').inner_text() == '<b>details</b>'
+    dialog.locator('[data-do=action][data-key=doctor]').click()
+    dialog.locator('#confirm-action').wait_for()
+    dialog.locator('[data-do=close]').first.click()
+    cards = page.locator('.launch')
+    stage('Checking Plex Pass account controls with a simulated account and no live credentials')
+    for claimed in (False,True):
+        page.route(URL+'/api/plex?stack=my-stack',lambda route: route.fulfill(json=dict(
+            claimed=claimed,revision='test',version='1.40.0')),times=1)
+        cards.locator('[data-do=app][data-key=plex]').click()
+        dialog.locator('[data-do=plex-account]').click()
+        dialog.locator('p').filter(has_text='Plex Pass').first.wait_for()
+        code=dialog.locator('[name=claimCode]')
+        if claimed:
+            assert not code.count() and 'already linked' in dialog.inner_text()
+        else:
+            assert code.get_attribute('type')=='password' and code.get_attribute('autocomplete')=='off'
+            assert dialog.locator('a').get_attribute('href')=='https://www.plex.tv/claim'
+            code.fill('invalid')
+            dialog.locator('button[type=submit]').click()
+            dialog.locator('#error').wait_for()
+            assert not code.input_value()
+        dialog.locator('[data-do=close]').first.click()
+    assert page.locator('[data-do=update-changed]').count()==1
+    assert cards.locator('[data-do=private-access]').count() == 3
+    assert not cards.locator('[data-do=private-access][data-key=portainer], a[href*="127.0.0.1"]').count()
+    cards.locator('[data-do=private-access][data-key=filebrowser-quantum]').click()
+    user = dialog.locator('[name=sshUser]')
+    command = dialog.locator('#ssh-command')
+    copy = dialog.locator('#ssh-copy')
+    for invalid in ('-v', 'user@other', 'name; echo x', '$(id)', 'a' * 33):
+        user.fill(invalid)
+        assert copy.is_disabled() and not command.input_value()
+    user.fill('home-admin')
+    expected = f'ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8012:127.0.0.1:8012 home-admin@{HOST}'
+    assert command.input_value() == expected
+    assert dialog.locator('a').get_attribute('href') == 'http://127.0.0.1:8012/'
+    page.evaluate("""Object.defineProperty(navigator,'clipboard',{configurable:true,
+        value:{writeText:async text=>{window.copied=text;}}})""")
+    copy.click()
+    assert page.evaluate('window.copied') == expected
+    page.evaluate('() => {navigator.clipboard.writeText=async()=>{throw new Error()}}')
+    copy.click()
+    dialog.locator('#ssh-status').filter(has_text='manually').wait_for()
+    assert command.evaluate('el => el.selectionStart===0 && el.selectionEnd===el.value.length')
+    page.evaluate('delete navigator.clipboard')
+    dialog.locator('summary').click()
+    assert 'local forwarding' in dialog.inner_text()
+    assert dialog.evaluate('el => el.scrollWidth <= el.clientWidth+1')
+    check_width(page)
+    dialog.locator('[data-do=close]').first.click()
+    refresh.click()
+    page.locator('#job[data-key=failed-test]').wait_for(state='detached')
 
 
 def launcher(page):
@@ -559,6 +645,7 @@ def launcher(page):
     page.locator(LAUNCH).wait_for()
     assert page.url == URL+'/#home/my-stack'
     check_scene(page)
+    private_access(page)
     menu = page.locator('#launcher-settings > summary')
     assert not page.locator('[data-do=update-all]').is_visible()
     menu.click()
@@ -691,12 +778,13 @@ def refresh_storage(page):
     movies.fill(edited)
     # Simulate a drive change for one response without touching the host filesystem.
     state = page.evaluate("async () => (await fetch('/api/state?stack=my-stack')).json()")
-    state['issues'] = ['Check the library disk']
+    state['issues'] = ['Check the library disk', 'Disk full at /mnt/library.']
     state['drives'] = [dict(path='/media/test', fs='ext4', readonly=True, free=2**30, total=2**32)]
     page.route(URL+'/api/state?stack=my-stack', lambda route: route.fulfill(json=state), times=1)
     refresh = page.locator('[data-do=refresh]')
     refresh.click()
     page.locator('#issues').filter(has_text='Check the library disk').wait_for()
+    assert 'Free space on the affected drive' in page.locator('#issues').inner_text()
     page.locator('#drives').filter(has_text='1 GiB free of 4 GiB').wait_for()
     assert 'Read only' in page.locator('#drives').inner_text()
     assert movies.input_value() == edited
@@ -772,7 +860,7 @@ def verify_household(page, password):
     assert page.locator('[data-launch]').count() == 1
     assert page.locator(LAUNCH).get_attribute('href') == f'http://{HOST}:8096/'
     page.goto(URL+'/#settings')
-    assert not page.locator('nav, [data-do=app], #launcher-settings, [data-do=update-all], '
+    assert not page.locator('nav, [data-do=app], [data-do=private-access], #launcher-settings, [data-do=update-all], '
                             '[data-do=catalog], #preferences, #sharing, #job').count()
     page.locator('#logout').click()
     page.locator('#login').wait_for()

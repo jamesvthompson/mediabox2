@@ -25,6 +25,17 @@ class Core(unittest.TestCase):
         self.env=settings.defaults(self.root,'192.0.2.180','192.0.2.128/25')
         self.env.update(MEDIABOX_SERVICES='jellyfin', MB_STORAGE='{}')
 
+    def test_lock_selects_the_requested_repository(self):
+        digest = '@sha256:'+'a'*64
+        plex = 'plexinc/pms-docker'+digest
+        other = 'unrelated/image'+digest
+        self.assertEqual(engine.image_lock('plexinc/pms-docker:beta',[other,plex]),plex)
+        self.assertEqual(engine.image_lock('postgres:18',['docker.io/library/postgres'+digest]),
+                         'docker.io/library/postgres'+digest)
+        for refs in (None,[other],[plex,'plexinc/pms-docker@sha256:'+'b'*64]):
+            with self.assertRaisesRegex(ValueError,'unique digest'):
+                engine.image_lock('plexinc/pms-docker:latest',refs)
+
     def test_single_source(self):
         data=self.env.copy()
         data['PIAPASS']="example $HOME= # ' and \\" + '"'

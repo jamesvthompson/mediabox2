@@ -178,6 +178,17 @@ def manager_test(app, guest=False):
     finally:
         settings.PROJECT.reset(context)
     ready(app,model)
+    if app == 'plex':
+        account = api.request('plex?stack=my-stack')
+        assert set(account)=={'version','claimed','revision'} and not account['claimed']
+        assert account['version'] and len(account['revision'])==64
+        rejected = api.job('action',dict(action='plex-claim',claimCode='invalid',revision=account['revision']),failure=True)
+        assert 'fresh claim code' in rejected
+        assert api.request('plex?stack=my-stack')==account
+        for channel in ('beta','public'):
+            change = api.request('plan',dict(config=dict(api.state()['config'],channel=channel)))
+            assert change['plexChannel']==channel and 'plex' in change['change']
+        print('Plex identity, invalid claim and changing channels verified without provider credentials')
     assert not any(model[name].get('ports') for name in private)
     if app == 'paperless-office':
         # Validate real extraction and PDF conversion from the private network.

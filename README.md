@@ -63,11 +63,22 @@ The five additional guides work without a player. Choose a project by what you w
 
 After installation, **Your apps** shows the stack's app links. Select an app to open it in a new tab and finish its own sign-in or setup. Returning to the manager's base URL opens the last catalog stack you visited in this browser when available. Use **Stacks** to switch or add projects.
 
-Expand **Finish setting up your apps** below the links. Complete sign-ins, test connections and choose backup settings. For media stacks, check playback on another device. Mark each task done as you finish it. The checklist hides when complete. Open **Settings → Setup checklist** to revisit it. Server-only apps show their local address under **How to open**.
+Expand **Finish setting up your apps** below the links. Complete sign-ins, test connections and choose backup settings. For media stacks, check playback on another device. Mark each task done as you finish it. The checklist hides when complete. Open **Settings → Setup checklist** to revisit it. For a server-only app, choose **How to open** and enter your Ubuntu username. Copy the SSH command to your own computer and open the local link while the tunnel is running. The app stays private. If a task fails, open it for suggested steps and diagnostics.
 
 The review displays CPU, RAM, free space, GPU selection and ports. Fresh media stacks can connect supported library apps automatically. Original imports and reused app folders keep their settings. Any links requiring sign-in remain in the checklist.
 
-As administrator, open **Settings → Add apps** to browse the catalog or **Settings → Update stack** to review updates for the current stack. Apply the changes when ready. To replace your only media server, add its replacement first.
+Use **Settings → Add apps** to browse the catalog. To replace your only media server, add its replacement first.
+
+**Settings → Check for updates** checks the current image tags without downloading layers or restarting apps. Choose **Review available updates** to update the changed apps and their managed services, or use **Maintenance → Update applications** for a full refresh. Most apps use `latest`. Each installation records the exact image digest so unrelated edits keep the same image. A check of a versioned tag will miss releases published only under a different tag.
+
+### Plex and Plex Pass
+
+1. Select Plex and choose **Latest**, **Public** or **Plex Pass · Beta**. Change it later in **Settings → Server settings → Playback**. Latest uses the server bundled with the image. Public and Beta check for server downloads when Plex starts, independently of image checks.
+2. Wait until Plex is running. Open **Plex account** from the setup checklist or the menu beside Plex. If the server is already linked, keep its existing account.
+3. Sign in at [plex.tv/claim](https://www.plex.tv/claim) with the account that should own this server. Paste the short-lived `claim-…` code into the masked box and select **Claim Plex**. Mediabox keeps this code out of its saved settings and task history. Plex stores its own account state, so keep your backups private.
+4. For Beta, use an active Plex Pass account. After linking, restart Plex when nobody is watching. Reopen **Plex account** to check the server version. If the code expires, request a fresh one. Original `PMSTAG=plexpass` imports select Beta.
+
+See [security and privacy](SECURITY.md) and [checks for your own server](FIELD-TESTING.md).
 
 Only one application can publish the same address, port and protocol at a time. Catalog templates supply standard ports. Choose **Advanced** to register your own Compose project with custom ports, builds or networks. [See how Mediabox handles conflicts and checks releases.](ECOSYSTEM.md#conflicts-and-maintenance)
 

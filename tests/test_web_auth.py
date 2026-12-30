@@ -94,6 +94,8 @@ class Web(unittest.TestCase):
             content = response.read()
             self.assertEqual(response.status,expected,(path,response.status))
             self.assertEqual(response.getheader('Cache-Control'),'no-store')
+            self.assertEqual(response.getheader('Referrer-Policy'),'same-origin')
+            self.assertEqual(response.getheader('Permissions-Policy'),'camera=(), microphone=(), geolocation=()')
             if not response.getheader('Content-Type').startswith('application/json'):
                 self.assertIn("frame-ancestors 'none'",response.getheader('Content-Security-Policy'))
                 return content
@@ -158,6 +160,34 @@ class Web(unittest.TestCase):
         self.assertEqual(self.backend.calls,[])
         self.assertEqual(self.req('/api/state')['role'],'admin')
 
+    def test_credentials_cannot_be_redirected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            directory=Path(folder)
+            (directory/'auth.json').symlink_to(directory/'missing')
+            with self.assertRaisesRegex(ValueError,'Links'):
+                edge.Access(directory)
+
+    def test_passwords_must_be_distinct_in_both_directions(self):
+        self.pair()
+        admin=(self.cookie,self.csrf)
+        result=self.req('/api/household',{'current':self.admin,'password':self.admin},400)
+        self.assertIn('different passwords', result['error'])
+        self.assertFalse(self.req('/api/session')['household'])
+        self.assertEqual((self.cookie,self.csrf),admin)
+        self.req('/api/household',{'current':self.admin,'password':self.other})
+        db=(self.home/'auth.json').read_bytes()
+        admin=(self.cookie,self.csrf)
+        self.cookie=''
+        self.req('/api/login',{'role':'household','password':self.other})
+        guest=self.cookie
+        self.cookie,self.csrf=admin
+        result=self.req('/api/password',{'current':self.admin,'password':self.other},400)
+        self.assertIn('different passwords',result['error'])
+        self.assertEqual((self.home/'auth.json').read_bytes(),db)
+        self.assertEqual(self.req('/api/session')['role'],'admin')
+        self.assertEqual(self.req('/api/session',Cookie=guest)['role'],'household')
+        self.assertEqual(self.backend.calls,[])
+
     def test_role_filter_and_revocation(self):
         self.pair()
         self.req('/api/household',{'current':'wrong','password':self.other},403)
@@ -169,8 +199,13 @@ class Web(unittest.TestCase):
         guest=(self.cookie,self.csrf)
         result=self.req('/api/state',**{'X-Mediabox-Role':'admin'})
         self.assertEqual(result['role'],'household')
+        self.req('/api/plan',{},403)
+        self.req('/api/apply',{},403)
         self.req('/api/action',{},403)
         self.req('/api/browse?path=/tmp',expected=403)
+        self.req('/api/diagnostics',expected=403)
+        self.req('/api/recovery',expected=403)
+        self.req('/api/regions',expected=403)
         self.req('/api/stacks',expected=403)
         self.req('/api/releases?apps=jellyfin',expected=403)
         self.req('/api/password',{'current':self.admin,'password':self.other},403)
