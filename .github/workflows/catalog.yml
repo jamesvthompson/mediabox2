@@ -14,6 +14,7 @@ on:
       - 'lib/benchmark.py'
       - 'tests/catalog_smoke.py'
       - 'tests/vpn_smoke.py'
+      - 'lib/vpncheck.py'
       - 'tests/network_smoke.py'
       - 'tests/web_fresh.sh'
       - 'tests/web_guest.py'
@@ -59,7 +60,7 @@ jobs:
                             'lib/recovery.py','lib/legacy.py','lib/guidance.py','lib/first_run.py','lib/integrations.py',
                             'lib/settings.py','lib/project.py','manager/Dockerfile','.github/workflows/catalog.yml'}
               if not set(changed) & full_suite:
-                  if 'tests/vpn_smoke.py' in changed:
+                  if set(changed) & {'tests/vpn_smoke.py','lib/vpncheck.py'}:
                       selected.update({'delugevpn','qbittorrentvpn'})
                   if set(changed) & {'tests/network_smoke.py','lib/network_tools.py'}:
                       selected.update({'gluetun','tailscale'})

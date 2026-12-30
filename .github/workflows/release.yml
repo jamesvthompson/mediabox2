@@ -10,12 +10,33 @@ on:
       - 'lib/manager_upgrade.py'
       - 'lib/worker.py'
       - 'tests/release_smoke.sh'
+      - 'tests/replacement_guest.py'
+      - 'lib/backup_tools.py'
+      - 'lib/recovery.py'
+      - 'lib/volumes.py'
       - 'tests/test_manager_upgrade.py'
       - 'tests/web_fresh.sh'
       - '.github/workflows/release.yml'
 permissions:
   contents: read
 jobs:
+  replacement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Recover an encrypted backup on another clean Ubuntu host with two mergerfs members
+        run: |
+          set -euo pipefail
+          umask 077
+          MB_TRANSFER=$(mktemp -d "$RUNNER_TEMP/mediabox-XXXXXXXX")
+          export MB_TRANSFER
+          trap 'rm -rf -- "$MB_TRANSFER"' EXIT
+          openssl rand -hex 32 > "$MB_TRANSFER/key"
+          MB_GUEST_APP=replacement-source bash tests/web_fresh.sh
+          MB_GUEST_APP=replacement-target bash tests/web_fresh.sh
   upgrade:
     runs-on: ubuntu-24.04
     timeout-minutes: 45

@@ -2,6 +2,7 @@
 import ipaddress
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import time
@@ -163,8 +164,11 @@ def check(stack, selected=()):
 
 def assert_isolated_fixture(cid):
     """Negative control for the disposable, offline app checks. No tunnel or external traffic."""
-    require(os.getenv('RUNNER_ENVIRONMENT') == 'github-hosted' and os.getenv('GITHUB_ACTIONS') == 'true'
-            and re.fullmatch('[a-f0-9]{64}',cid), 'Disposable runner required.')
+    hosted = os.getenv('RUNNER_ENVIRONMENT') == 'github-hosted' and os.getenv('GITHUB_ACTIONS') == 'true'
+    marker = Path('/var/lib/cloud/data/instance-id')
+    guest = (os.getenv('MB_FRESH_GUEST') == '1' and os.getuid() != 0 and marker.is_file()
+             and marker.read_text().strip() == 'mediabox-web-test')
+    require((hosted or guest) and re.fullmatch('[a-f0-9]{64}',cid), 'Disposable runner required.')
     end = time.monotonic()+10
     mode = _run(['docker','inspect','--format','{{.HostConfig.NetworkMode}}',cid], end, 'Inspect failed.')
     require(mode == 'none', 'Offline fixture must not have external networking.')

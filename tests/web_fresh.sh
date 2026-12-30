@@ -133,6 +133,21 @@ if [[ -z $app ]]; then
     options='--storage /mnt/media-test --legacy /home/ubuntu/old-media'
 fi
 guest "curl -fsSL --retry 4 https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh -o install.sh"
+if [[ $app == replacement-source || $app == replacement-target ]]; then
+    # Never upload fixtures or recovery keys. The runner only keeps them between two VM boots.
+    [[ -d ${MB_TRANSFER:?} && $MB_TRANSFER == "$RUNNER_TEMP"/mediabox-* ]]
+    guest 'sudo apt-get -qq -o Acquire::Retries=3 update && sudo apt-get -qq -o Acquire::Retries=3 -y install mergerfs'
+    tar -C "$src/tests" --exclude=__pycache__ -cf - web_guest.py replacement_guest.py | guest 'tar -xf -'
+    guest 'umask 077; cat > .recovery-test-key' < "$MB_TRANSFER/key"
+    if [[ $app == replacement-target ]]; then
+        guest 'tar -xf -' < "$MB_TRANSFER/backup.tar"
+    fi
+    guest "MB_FRESH_GUEST=1 MB_REPOSITORY=$GITHUB_REPOSITORY GITHUB_SHA=$GITHUB_SHA python3 -u replacement_guest.py ${app#replacement-}"
+    if [[ $app == replacement-source ]]; then
+        guest 'tar -cf - vault expected' > "$MB_TRANSFER/backup.tar"
+    fi
+    exit 0
+fi
 # Avoid logging the one-time code. Do not add the Ubuntu account to the Docker group.
 guest "set -o pipefail; MB_REPOSITORY=$GITHUB_REPOSITORY bash install.sh --accept-host-setup $options --revision $GITHUB_SHA | sed '/^One-use pairing code/,\$d'"
 if [[ $app == guided-* ]]; then

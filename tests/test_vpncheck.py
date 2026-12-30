@@ -139,6 +139,28 @@ class VPN(unittest.TestCase):
                 vpn._run(['curl'],39,'retry')
             call.assert_called_once()
 
+    def test_guest_fixture_requires_disposable_machine_and_offline_client(self):
+        with patch.dict(os.environ, {'MB_FRESH_GUEST':'1'}, clear=True), \
+                patch.object(vpn.os,'getuid',return_value=1000) as uid, \
+                patch.object(vpn.Path,'is_file',return_value=True), \
+                patch.object(vpn.Path,'read_text',return_value='ordinary-guest') as marker, \
+                patch.object(vpn,'_run',return_value='bridge') as run:
+            with self.assertRaisesRegex(ValueError,'Disposable'):
+                vpn.assert_isolated_fixture('b'*64)
+            marker.return_value='mediabox-web-test\n'
+            with self.assertRaisesRegex(ValueError,'Disposable'):
+                vpn.assert_isolated_fixture('bad')
+            uid.return_value=0
+            with self.assertRaisesRegex(ValueError,'Disposable'):
+                vpn.assert_isolated_fixture('b'*64)
+            run.assert_not_called()
+            uid.return_value=1000
+            with self.assertRaisesRegex(ValueError,'external'):
+                vpn.assert_isolated_fixture('b'*64)
+            run.side_effect=['none','[{"dev":"lo"}]',ValueError()]
+            with redirect_stdout(StringIO()):
+                vpn.assert_isolated_fixture('b'*64)
+
     def test_control_is_isolated(self):
         with patch.dict(os.environ,RUNNER_ENVIRONMENT='github-hosted',GITHUB_ACTIONS='true'):
             with patch.object(vpn,'_run',return_value='bridge'),self.assertRaisesRegex(ValueError,'external'):
